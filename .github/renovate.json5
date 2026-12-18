@@ -61,16 +61,17 @@
     "test/oracles/**",
   ],
 
-  // OSV-based vulnerability alerting, kept as belt-and-suspenders ONLY. The
-  // option is experimental in Renovate and empirically raised nothing on the
-  // hosted Mend app despite qualifying HSEC advisories with released fixes
-  // (verified 2026-07-18; see release-supply-chain.md), so the Haskell
+  // OSV-based vulnerability alerting stays OFF. Renovate writes the fixed
+  // version of an OSV advisory as an `allowedVersions` range of the form
+  // `>= X`, but the pvp versioning that the freeze arm below uses parses only
+  // `>=X && <Y`. So the first HSEC advisory with a fix on a freeze entry made
+  // the resolved config invalid, and Renovate stopped raising PRs for the
+  // whole repository (#1950). The flag had raised nothing on the hosted Mend
+  // app (verified 2026-07-18; see release-supply-chain.md). The Haskell
   // detection arm of record is the scheduled osv-scanner scan in security.yml
-  // (`task scan-osv`), not this flag. It stays enabled because it
-  // costs nothing and may begin working; if it ever raises a fix-PR that edits
-  // one line of the generated freeze, that PR fails checks.freeze-sync by
-  // design, and the real fix is a flake-side bump plus `task freeze`.
-  osvVulnerabilityAlerts: true,
+  // (`task scan-osv`), and it is unaffected. Re-enable only once Renovate's
+  // pvp versioning accepts the range it writes.
+  osvVulnerabilityAlerts: false,
 
   // A known-vulnerable dependency is the one case where waiting is the greater
   // risk, so a fix PR raised from an advisory skips the quarantine above.
@@ -96,7 +97,7 @@
   // transitive tree). The freeze is machine-generated (flake.nix `cabal-freeze`,
   // copied by `task freeze`), so its format is dead-uniform and this one-line
   // regex extracts the full resolved closure at exact versions, feeding the
-  // Dependency Dashboard inventory and the (uncredited) OSV alerting above.
+  // Dependency Dashboard inventory.
   // Caveat: the amazonka entries name the Hackage 2.0 release, while the real
   // source is the git rev pinned in flake.nix and cabal.project.
   customManagers: [
@@ -137,8 +138,8 @@
     // The freeze is a *generated* projection of the Nix package set; hand-edits
     // to single lines fight the generator and fail checks.freeze-sync. So
     // freeze deps surface on the Dependency Dashboard for visibility but never
-    // as routine update PRs; HSEC fix-PRs (osvVulnerabilityAlerts above) are
-    // still raised, as alarms whose real fix is flake-side.
+    // as routine update PRs. An HSEC advisory reaches the repo through the
+    // osv-scanner scan in security.yml instead, and its fix is flake-side.
     {
       matchFileNames: ["cabal.project.freeze"],
       semanticCommitType: "build",
