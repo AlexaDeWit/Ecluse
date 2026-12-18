@@ -84,6 +84,7 @@ Do not expire state records or referenced metadata companions. The state proves 
 Configure the mirror's sparse index root and approved upload API base using the keys in the configuration reference.
 Add `mirrorState.url` and give the proxy state-read and prefix-list permissions.
 Give the worker conditional-write permissions too. Preserve the same state prefix and target identity across restarts.
+The examples use the prefix `ecluse`. A deployment that already keeps state under another prefix keeps that prefix.
 
 **Example: Cargo mirror additions**
 

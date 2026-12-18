@@ -345,7 +345,11 @@ packagesOfPage eco = fmap catMaybes . traverse named
         Just raw | requiresName || isJust (nonBlank raw) -> Just <$> packageNameFrom eco (namespaceOf summary) raw
         Nothing | requiresName -> Left (protocolFault ("CodeArtifact returned a " <> show eco <> " package without a name"))
         _ -> Right Nothing
-    requiresName = eco `elem` [Cargo, RubyGems]
+    requiresName = case eco of
+        Cargo -> True
+        RubyGems -> True
+        Npm -> False
+        PyPI -> False
     namespaceOf summary = summary ^. CAL.packageSummary_namespace
 
 -- | Published and Unlisted versions remain installable. Other statuses are withdrawn.

@@ -36,6 +36,7 @@ Each ruling below binds the next ecosystem too. Raise a conflict with the owner 
 16. **No package may make a client fetch from outside Écluse.** First-party publication refuses dependency sources that point outside the registry. A default-active rule denies public versions that carry them. (#1895, #1910)
 
 Every name that crosses a boundary, such as a queue message or a store listing, goes through the ecosystem's own name grammar before Écluse acts on it.
+The SQS mirror job reader and the CodeArtifact listing reader switch on the ecosystem so that a refusal keeps its parse error, so a new ecosystem adds an arm to each.
 A listing whose public document lacks a recorded version answers with the versions the public still holds, on every ecosystem, and keeps `503` for a public outage. (#1939)
 
 ## 1. Establish the native contract
