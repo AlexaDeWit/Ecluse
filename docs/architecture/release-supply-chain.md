@@ -223,9 +223,10 @@ The scans report every finding. The repo hardcodes no ignore list, and acceptanc
 happens in GitHub's security surfaces. Detection is not remediation. The fix for a Haskell advisory
 is a flake-side bump (`flake.lock` or an overlay pin), then `task freeze`. Never hand-edit the
 generated freeze. Renovate's experimental `osvVulnerabilityAlerts` is off. It opened no fix PR
-against a pinned package. Its fixed-version constraint `>= X` does not parse under the pvp
-versioning of the freeze's regex manager, so one HSEC fix halted every Renovate update. The
-scheduled scan, whose runs are observable, is the only Haskell-closure detection arm.
+against a pinned package. The constraints it writes for a fix (`>= X`, or `> X` for a last-affected
+version) do not parse under the pvp versioning of the freeze's regex manager, so a single HSEC fix
+halts every Renovate update. The scheduled scan, whose runs are observable, is the only
+Haskell-closure detection arm.
 
 ## Posture scoring, OpenSSF Scorecard
 

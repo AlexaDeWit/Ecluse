@@ -70,12 +70,13 @@
   // OSV-based vulnerability alerting stays OFF. Renovate writes an OSV
   // advisory's fix as an `allowedVersions` constraint of the form `>= X`, or
   // `> X` for a last-affected version. The pvp versioning of the freeze's
-  // regex manager below parses only the `>=X && <Y` form, so the first HSEC
-  // advisory with a fix on a freeze entry made the resolved config invalid,
-  // and Renovate stopped raising PRs for the whole repository. The Haskell
-  // detection arm of record is the scheduled osv-scanner scan in security.yml
-  // (`task scan-osv`), and it is unaffected. Re-enable only once Renovate's
-  // pvp versioning accepts the `>= X` and `> X` constraints it writes.
+  // regex manager below accepts a range only as a lower and upper bound pair
+  // (`>=X && <Y`). So any HSEC advisory with a fix on a freeze entry makes the
+  // resolved config invalid, and Renovate then stops raising PRs for the whole
+  // repository. The Haskell detection arm of record is the scheduled
+  // osv-scanner scan in security.yml (`task scan-osv`), and it is unaffected.
+  // Re-enable only once Renovate's pvp versioning accepts the `>= X` and `> X`
+  // constraints it writes.
   osvVulnerabilityAlerts: false,
 
   // A known-vulnerable dependency is the one case where waiting is the greater
@@ -118,12 +119,13 @@
   ],
 
   // Some freeze entries have no Hackage release, so their lookup can only fail
-  // ("failed to look up hackage package rts"). rts and system-cxx-std-lib are
-  // GHC's virtual packages, ghc-platform and ghc-toolchain ship only inside
-  // the GHC source tree, and ecluse-lzma-managed is the in-repo package under
+  // ("Failed to look up hackage package ghc-platform: no-result"). rts and
+  // system-cxx-std-lib are GHC's wired-in and virtual packages, ghc-platform
+  // and ghc-toolchain are boot libraries built from the GHC source tree and
+  // never published, and ecluse-lzma-managed is the in-repo package under
   // vendor/lzma-managed. Everything else in the freeze, GHC-bundled or not,
-  // stays visible on the Dependency Dashboard, and the osv-scanner scan in
-  // security.yml covers its advisories.
+  // stays visible on the Dependency Dashboard. This list binds only Renovate:
+  // the osv-scanner scan in security.yml still reads every freeze entry.
   ignoreDeps: [
     "rts",
     "system-cxx-std-lib",
