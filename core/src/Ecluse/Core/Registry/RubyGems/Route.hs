@@ -12,20 +12,20 @@ module Ecluse.Core.Registry.RubyGems.Route (
 ) where
 
 import Data.List.NonEmpty qualified as NE
-import Network.HTTP.Types (status403, status404, status405, status500)
+import Network.HTTP.Types (status403, status404, status405, status500, status501)
 
 import Ecluse.Core.Registry.RubyGems.Handlers.CompactIndex (serveDirectory, serveInfo)
 import Ecluse.Core.Registry.RubyGems.Handlers.Coordinate (serveCompactSpec, serveGemArtifact)
 import Ecluse.Core.Registry.RubyGems.Project (gemFileStem, projectName)
 import Ecluse.Core.Registry.RubyGems.Route.Response (rubyContract, rubyReplies)
 import Ecluse.Core.Server.Context (MountRouter, ResponseAction (..), RouteAction (RouteAction))
-import Ecluse.Core.Server.Contract (BodySchema (SchemaOpaque), PassthroughBody (..), PassthroughResponse, RequestSpec (RequestSpec), ResponseChoice (..), ResponseContract, ResponseValue, chooseContract, emptyContract, passthroughContract, passthroughResponse, plainTextRefusal, responseValue)
+import Ecluse.Core.Server.Contract (BodySchema (SchemaOpaque, SchemaText), PassthroughBody (..), PassthroughResponse, RequestSpec (RequestSpec), ResponseChoice (..), ResponseContract, ResponseValue, chooseContract, emptyContract, mediaContract, passthroughContract, passthroughResponse, plainTextRefusal, responseValue)
 import Ecluse.Core.Server.Path (Filename, mkFilename, unFilename)
 import Ecluse.Core.Server.Pipeline.Packument (PackumentReplies (..))
 import Ecluse.Core.Server.Pipeline.Publish (PublishReplies (..), servePublish)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (TarballReplies (..))
 import Ecluse.Core.Server.Response (mkRefusal, renderRefusal)
-import Ecluse.Core.Server.Route (Capture (..), MediaNegotiation (AcceptsAnything), MethodMatch (MethodPost, MethodRead), PatternSeg (..), Route (Route), RouteName (RouteName), routerOf)
+import Ecluse.Core.Server.Route (Capture (..), MediaNegotiation (AcceptsAnything), MethodMatch (MethodDelete, MethodPost, MethodRead), PatternSeg (..), Route (Route), RouteName (RouteName), answering, routerOf)
 import Ecluse.Core.Server.RouteDescription (RouteSpec, catchAllSpecs, specsOf, unsupportedPathParam)
 
 -- | The same native route table drives dispatch and API documentation.
@@ -90,9 +90,33 @@ rubyGemsRoutes =
         "Validates the complete native archive and package identity before relaying unchanged bytes under publication authority. Disabled publication returns 405."
         (Just (RequestSpec "The complete built .gem archive." True (SchemaOpaque "application/octet-stream")))
         publishContract
+    , managementRoute "yank" MethodDelete (gemsSegs ["yank"]) "Yank a gem version (not supported)" "Écluse does not change a version's yank state, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns yank state, and a publisher yanks there."
+    , managementRoute "ownersListJson" MethodRead (ownerSegs "owners.json") "List a gem's owners (not supported)" ownersListDescription
+    , managementRoute "ownersListYaml" MethodRead (ownerSegs "owners.yaml") "List a gem's owners (not supported)" ownersListDescription
+    , managementRoute "ownersAdd" MethodPost (ownerSegs "owners") "Add a gem owner (not supported)" ownersChangeDescription
+    , managementRoute "ownersRemove" MethodDelete (ownerSegs "owners") "Remove a gem owner (not supported)" ownersChangeDescription
+    , managementRoute "searchJson" MethodRead (apiSegs ["search.json"]) "Search gems (not supported)" searchDescription
+    , managementRoute "searchYaml" MethodRead (apiSegs ["search.yaml"]) "Search gems (not supported)" searchDescription
     ]
   where
+    apiSegs = map SegLit . (["api", "v1"] <>)
+    gemsSegs = apiSegs . ("gems" :)
+    ownerSegs owners = gemsSegs [] <> [SegCap nameCapture, SegLit owners]
+    ownersListDescription = "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns a gem's owners."
+    ownersChangeDescription = "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. A publisher changes a gem's owners at the publication target."
+    searchDescription = "Search is a discovery convenience, not an install path, so Écluse returns `501` and points to the public registry's website."
     metadataFallback = packumentInternal rubyReplies [] (mkRefusal Nothing "internal server error")
+
+-- A registry management operation Écluse does not implement answers a documented @501@ that the gem client prints.
+managementRoute :: Text -> MethodMatch -> [PatternSeg Filename] -> Text -> Text -> Route Filename
+managementRoute name method segs summary description =
+    Route (RouteName name) method AcceptsAnything segs (answering managementAnswer) summary description Nothing managementContract
+
+managementContract :: ResponseContract (ResponseValue LByteString)
+managementContract = mediaContract status501 "Not implemented: Écluse relays publication only." (SchemaText "text/plain")
+
+managementAnswer :: ResponseValue LByteString
+managementAnswer = responseValue [("Cache-Control", "no-store")] "This registry supports publication only. Yank, ownership and search belong to the publication target or the public registry."
 
 nameCapture :: Capture Filename
 nameCapture = Capture "gem" "The native gem name." consume (\file -> [unFilename file])

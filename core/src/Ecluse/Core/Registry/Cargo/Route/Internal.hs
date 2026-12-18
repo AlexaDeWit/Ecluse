@@ -15,9 +15,10 @@ module Ecluse.Core.Registry.Cargo.Route.Internal (
     artifactReplies,
 ) where
 
+import Data.Aeson (encode, object, (.=))
 import Data.List.NonEmpty qualified as NE
 import Data.Text qualified as T
-import Network.HTTP.Types (ResponseHeaders, Status, status200, status304, status401, status403, status404, status405, status406, status500, status502, status503)
+import Network.HTTP.Types (ResponseHeaders, Status, status200, status304, status401, status403, status404, status405, status406, status500, status501, status502, status503)
 import Network.Wai (Request, ResponseReceived)
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
@@ -61,7 +62,7 @@ import Ecluse.Core.Server.Pipeline.Tarball (tarballAction)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (TarballReplies (..))
 import Ecluse.Core.Server.Response (Refusal, refusalHelpBytes, renderRefusal)
 import Ecluse.Core.Server.Response.Summary (detailedRejections)
-import Ecluse.Core.Server.Route (Capture (..), MediaNegotiation (AcceptsAnything), MethodMatch (MethodPut, MethodRead), PatternSeg (SegCap, SegLit), Route (Route), RouteName (RouteName), routerOf, safeSegment)
+import Ecluse.Core.Server.Route (Capture (..), MediaNegotiation (AcceptsAnything), MethodMatch (MethodDelete, MethodPut, MethodRead), PatternSeg (SegCap, SegLit), Route (Route), RouteName (RouteName), answering, routerOf, safeSegment)
 import Ecluse.Core.Server.RouteDescription (RouteSpec, catchAllSpecs, specsOf, unsupportedPathParam)
 import Ecluse.Core.Version (Version, mkVersion, renderVersion, versionKey, versionKeyIn)
 
@@ -104,9 +105,15 @@ cargoRoutes =
         (map SegLit ["api", "v1", "crates", "new"])
         (\_ captures -> RunPipeline (publishError publishReplies status500 [] "internal server error") (servePublish publishReplies Nothing) <$ guard (null captures))
         "Publish a first-party crate"
-        "Relays the validated native upload under the configured publication authority. Other registry management operations have no route."
+        "Relays the validated native upload under the configured publication authority. Other registry management operations answer `501`."
         (Just (RequestSpec "The native metadata and crate archive, with uint32 length framing." True (SchemaOpaque "application/octet-stream")))
         publishContract
+    , managementRoute "yank" MethodDelete (crateVersionSegs "yank") "Yank a crate version (not supported)" "Écluse does not change a version's yank state, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns yank state, and a publisher yanks there."
+    , managementRoute "unyank" MethodPut (crateVersionSegs "unyank") "Unyank a crate version (not supported)" "Écluse does not change a version's yank state, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns yank state, and a publisher unyanks there."
+    , managementRoute "ownersList" MethodRead ownerSegs "List a crate's owners (not supported)" "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns a crate's owners."
+    , managementRoute "ownersAdd" MethodPut ownerSegs "Add a crate owner (not supported)" "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. A publisher changes a crate's owners at the publication target."
+    , managementRoute "ownersRemove" MethodDelete ownerSegs "Remove a crate owner (not supported)" "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. A publisher changes a crate's owners at the publication target."
+    , managementRoute "search" MethodRead (map SegLit ["api", "v1", "crates"]) "Search crates (not supported)" "Search is a discovery convenience, not an install path, so Écluse returns `501` and points to the public registry's website."
     , Route
         (RouteName "index")
         MethodRead
@@ -118,6 +125,27 @@ cargoRoutes =
         Nothing
         indexContract
     ]
+
+-- A registry management operation Écluse does not implement answers a documented @501@ in Cargo's error surface.
+managementRoute :: Text -> MethodMatch -> [PatternSeg CargoCap] -> Text -> Text -> Route CargoCap
+managementRoute name method segs summary description =
+    Route (RouteName name) method AcceptsAnything segs (answering managementAnswer) summary description Nothing managementContract
+
+crateVersionSegs :: Text -> [PatternSeg CargoCap]
+crateVersionSegs action = map SegLit ["api", "v1", "crates"] <> [SegCap projectCapture, SegCap versionCapture, SegLit action]
+
+ownerSegs :: [PatternSeg CargoCap]
+ownerSegs = map SegLit ["api", "v1", "crates"] <> [SegCap projectCapture, SegLit "owners"]
+
+managementContract :: ResponseContract (ResponseValue LByteString)
+managementContract = mediaContract status501 "Not implemented: Écluse relays publication only." (SchemaOpaque "application/json")
+
+-- Cargo prints each @errors[].detail@ to the user.
+managementAnswer :: ResponseValue LByteString
+managementAnswer =
+    responseValue
+        [("Cache-Control", "no-store")]
+        (encode (object ["errors" .= [object ["detail" .= ("this registry supports publication only; yank, ownership and search belong to the publication target or the public registry" :: Text)]]]))
 
 -- | Require the native logical filename without inferring a version from hyphenated text.
 artifactCoordinate :: PackageName -> Version -> Text -> Maybe Filename
