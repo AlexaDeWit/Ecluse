@@ -39,7 +39,7 @@ Cargo's and RubyGems' yank, ownership and search routes answer a documented `501
 npm's owner and unpublish writes under `/-rev/` are not routed yet and still answer `404`.
 Every name that crosses a boundary, such as a queue message or a store listing, goes through the ecosystem's own name grammar before Écluse acts on it.
 The SQS mirror job reader and the CodeArtifact listing reader switch on the ecosystem so that a refusal keeps its parse error, so a new ecosystem adds an arm to each.
-A listing whose public document lacks a recorded version answers with the versions the public still holds, on every ecosystem, and keeps `503` for a public outage. (#1939)
+Beside a private `404`, the listing of a recorded name whose public document lacks a recorded version serves the versions the public still holds, or answers `404` when none remains, and keeps `503` for a public outage. (#1939)
 
 ## 1. Establish the native contract
 
