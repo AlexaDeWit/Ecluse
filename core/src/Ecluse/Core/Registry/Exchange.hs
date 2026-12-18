@@ -48,7 +48,7 @@ import Network.HTTP.Client (
     responseHeaders,
  )
 import Network.HTTP.Types.Status (statusCode)
-import UnliftIO (try)
+import UnliftIO (try, tryAny)
 
 import Ecluse.Core.Deadline (Deadlines, timeout)
 import Ecluse.Core.Fault (TransportCause (TransportTimeout), transportFault)
@@ -116,9 +116,12 @@ runExchangeUsing control client progress request readResponse =
                 ( withReadControl control (metered watch) $ \observed recordHeaders ->
                     withResponse client observed $ \response -> do
                         cooldown <- recordHeaders (responseStatus response) (responseHeaders response)
-                        case cooldown of
+                        result <- case cooldown of
                             Just retry -> pure (Left (FetchCooldown retry))
                             Nothing -> first FetchBoundExceeded <$> readResponse (meteredReader watch <$> response)
+                        unless (isSuccessStatus (statusCode (responseStatus response))) $
+                            drainUnread (ecDeadlines client) (brRead (responseBody response))
+                        pure result
                 )
         )
         <&> \case
@@ -127,6 +130,23 @@ runExchangeUsing control client progress request readResponse =
             Just (Right result) -> join result
   where
     metered watch = request{requestBody = meteredUpload watch (requestBody request)}
+
+-- Read what is left of a body outside 2xx so its connection returns to the pool. Past the bound or
+-- the wait, closing the response drops the connection instead, and the status stands either way.
+drainUnread :: Deadlines -> BodyReader -> IO ()
+drainUnread deadlines readChunk = void (tryAny (timeout deadlines drainWaitMicros (drain drainBytes)))
+  where
+    drain remaining = when (remaining >= 0) $ do
+        chunk <- readChunk
+        unless (BS.null chunk) (drain (remaining - BS.length chunk))
+
+-- A body outside 2xx is an error document, so a larger one is not worth reusing its connection for.
+drainBytes :: Int
+drainBytes = 16 * 1024
+
+-- The drain reads outside the progress floor, so it keeps its own short wait.
+drainWaitMicros :: Int
+drainWaitMicros = 1_000_000
 
 -- | Fail an action that outlives the floor's serve-path cap with the transport timeout, about one sweep late.
 withinServeCap :: Deadlines -> ProgressFloor -> (FetchFault -> e) -> IO (Either e a) -> IO (Either e a)

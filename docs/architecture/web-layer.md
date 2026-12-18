@@ -117,7 +117,9 @@ Four deadlines bound a request and its upstream exchanges: the 60-second request
 serve-path cap 10 seconds under it, the progress floor, and a fixed 30-second wait for a connection
 and then the response headers. As in http-client, that wait gives the headers what the connection
 left of it, counted from the end of any request body. When http-client retries on a new connection
-because a pooled one was stale, the retry keeps what is left of the same wait. One sweeper thread
+because a pooled one was stale, the retry keeps what is left of the same wait. A body outside 2xx
+is read only so its connection can return to the pool: up to 16 KiB, for at most a second, outside
+the progress floor, and past either the connection closes and the status stands. One sweeper thread
 checks every deadline in the process every 100 ms, so each one ends about 100 ms late: one tick,
 plus the sweep and scheduling. Arming a deadline adds it to a list for the arming thread's core, so
 request threads never wait on each other to arm one, as they would on GHC's process-wide timer
