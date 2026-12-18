@@ -228,6 +228,9 @@ integrationObligations =
         , "integration/mirror-view/native-037/covered"
         , "integration/mirror-view/native-038"
         ]
+        , "integration/mirror-view/native-039/held"
+        , "integration/mirror-view/native-039/empty"
+        , "integration/mirror-view/native-040"
     , required
         "integration/egress"
         "egress"

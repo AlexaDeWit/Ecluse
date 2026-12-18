@@ -406,6 +406,21 @@ pypiReads = describe "managed PyPI mirror reads" $ do
         view <- recordedDemoView
         withManagedProxy view False (native status404 []) otherProjectIndex $ \app ->
             for_ [artifactPath, artifactPath <> ".metadata"] $ \path -> recordedPathAnswers status503 path app
+
+    it (caseLabel "integration/mirror-view/native-039/held" "serves the public versions of a recorded project whose recorded version the public lacks beside a private 404") $ do
+        view <- recordedDemoView
+        rules <- prepare inertRuleDeps [atDefaultPrecedence (AllowByIdentity "demo")]
+        queue <- newTestMemoryQueue
+        withManagedProxyOver (queue, \deps -> deps{pdRules = rules}) view False (native status404 []) (projectVersions sourceEnvelope ["2.0"]) $ \app -> do
+            recordedPathAnswers status200 "/pypi/simple/demo/" app
+            response <- getPath "/pypi/simple/demo/" app
+            filenames <- either fail pure (servedFilenames response)
+            filenames `shouldSatisfy` (not . null)
+            filenames `shouldSatisfy` all (T.isPrefixOf "demo-2.0-")
+    it (caseLabel "integration/mirror-view/native-039/empty" "answers a recorded project 404 when the public project lists no version beside a private 404") $ do
+        view <- recordedDemoView
+        withManagedProxy view False (native status404 []) (projectVersions sourceEnvelope []) $
+            recordedPathAnswers status404 "/pypi/simple/demo/"
   where
     recordedDemoView = do
         inventory <- mirrorSample [1, 2] False "https://public.test/" "source"
@@ -451,6 +466,15 @@ cargoReads = describe "managed Cargo mirror reads" $ do
         adapter <- requiredAdapter Cargo
         withMountProxy Cargo adapter (\deps -> deps{pdEgressUrl = Right . loopbackRegistryUrl}) view crateDiscovery (crateIndex [original "2.0.0"]) $
             recordedPathAnswers status404 archivePath
+    it (caseLabel "integration/mirror-view/native-040" "serves the public rows of a recorded crate whose recorded versions the public lacks beside a private 404") $ do
+        view <- recordedCrateView
+        rules <- prepare inertRuleDeps [atDefaultPrecedence (AllowByIdentity "thing")]
+        adapter <- requiredAdapter Cargo
+        withMountProxy Cargo adapter (\deps -> deps{pdEgressUrl = Right . loopbackRegistryUrl, pdRules = rules}) view crateDiscovery (crateIndex [original "2.0.0"]) $ \app -> do
+            recordedPathAnswers status200 "/cargo/th/in/thing" app
+            response <- getPath "/cargo/th/in/thing" app
+            rows <- traverse (expectRight . Reference.indexValue) (Reference.referenceIndex (toStrict (simpleBody response)))
+            map Object rows `shouldBe` [original "2.0.0"]
   where
     archivePath = "/cargo/crates/thing/1.9.0/thing-1.9.0.crate"
     name = mkPackageName Cargo Nothing "thing"
@@ -509,12 +533,16 @@ rubyGemsReads = describe "managed RubyGems mirror reads" $ do
             withMountProxy RubyGems adapter rules view (native status404 []) (gemOrigin (encodeUtf8 (change release (decodeUtf8 original))) [release]) $ \app ->
                 for_ (platformCoordinates <> ["/rubygems/info/ecluse-fixture-platform"]) $ \path ->
                     recordedPathAnswers status503 path app
-    it (caseLabel "integration/mirror-view/native-036" "keeps a recorded gem's /info unavailable when the public gem lacks the version beside a private 404") $ do
+    it (caseLabel "integration/mirror-view/native-036" "serves the public rows of a recorded gem's /info when the public gem lacks the recorded version beside a private 404") $ do
         view <- recordedGemView
         rules <- allowing "ecluse-fixture-platform"
         adapter <- requiredAdapter RubyGems
-        withMountProxy RubyGems adapter rules view (native status404 []) (gemInfo laterOnlyInfo) $
-            recordedPathAnswers status503 "/rubygems/info/ecluse-fixture-platform"
+        withMountProxy RubyGems adapter rules view (native status404 []) (gemInfo laterOnlyInfo) $ \app -> do
+            recordedPathAnswers status200 "/rubygems/info/ecluse-fixture-platform" app
+            response <- getPath "/rubygems/info/ecluse-fixture-platform" app
+            served <- either (fail . toString) pure (referenceInfo (toStrict (simpleBody response)))
+            expected <- either (fail . toString) pure (referenceInfo laterOnlyInfo)
+            map unpositioned served `shouldMatchList` map unpositioned expected
     for_ [("gone", False, status404), ("covered", True, status200)] $ \(identifier, listed, expected) ->
         it (caseLabel ("integration/mirror-view/native-037/" <> identifier) "checks mirror coverage for the requested gem version only beside a private 404") $ do
             view <- recordedView =<< makeRubyStateProbeFixture "test/fixtures/rubygems" "ecluse-fixture-leaf"
@@ -558,6 +586,14 @@ recordedPathAnswers expected path app =
 sourceEnvelope, privateEnvelope :: Object
 sourceEnvelope = KeyMap.fromList [("name", String "demo"), ("meta", object ["api-version" .= ("1.0" :: Text)]), ("project-status", object ["status" .= ("active" :: Text)]), ("alternate-locations", fromListValue [String "https://alternate.test/simple/demo/"])]
 privateEnvelope = KeyMap.insert "project-status" (object ["status" .= ("archived" :: Text)]) sourceEnvelope
+
+-- The filenames a served PyPI project lists, in order.
+servedFilenames :: SResponse -> Either String [Text]
+servedFilenames response = do
+    value <- eitherDecode (simpleBody response)
+    case value of
+        Object fields | Just (Array files) <- KeyMap.lookup "files" fields -> Right [name | Object file <- toList files, Just (String name) <- [KeyMap.lookup "filename" file]]
+        _ -> Left "expected a project object with files"
 
 responseEnvelope :: SResponse -> Either String Object
 responseEnvelope response = do
