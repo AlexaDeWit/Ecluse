@@ -38,7 +38,7 @@ superviseBriefly disposition step =
     void . timeout 10_000_000 . tryAny $
         superviseLoopWithDelay (const (throwIO FirstFaultLogged)) (fastPolicy (const disposition)) (void step)
 
--- The backoff after the first logged fault, which ends a brief run instead of sleeping.
+-- Thrown by the backoff that follows the first logged fault, so a brief run ends instead of sleeping.
 data FirstFaultLogged = FirstFaultLogged
     deriving stock (Show)
 
