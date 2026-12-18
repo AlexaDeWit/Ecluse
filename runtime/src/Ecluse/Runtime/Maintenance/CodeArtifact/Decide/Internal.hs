@@ -75,7 +75,7 @@ import Ecluse.Core.Fault (
     transportFault,
     transportRetryable,
  )
-import Ecluse.Core.Package (PackageName, WireNameRefusal (..), mkPackageName, mkScope, pkgNamespace, unScope, unnamespacedWireName, unscopedName)
+import Ecluse.Core.Package (PackageName, WireNameRefusal (..), pkgNamespace, unScope, unnamespacedWireName, unscopedName)
 import Ecluse.Core.Registry (ParseError)
 import Ecluse.Core.Registry.Cargo.Project qualified as Cargo
 import Ecluse.Core.Registry.Maintenance (
@@ -116,6 +116,8 @@ import Ecluse.Core.Registry.Maintenance.Upstream (
     UnsafeReason (InsufficientPermissions),
     UpstreamSafety (Undecidable, Unsafe),
  )
+import Ecluse.Core.Registry.Npm.Project qualified as Npm
+import Ecluse.Core.Registry.PyPI.Project qualified as PyPI
 import Ecluse.Core.Registry.RubyGems.Project qualified as RubyGems
 import Ecluse.Core.Text (nonBlank, readDecimalText)
 import Ecluse.Core.Version (Version, renderVersion)
@@ -213,26 +215,25 @@ listPageLimit = 1000
 packageCoordinates :: PackageName -> (Maybe Text, Text)
 packageCoordinates name = (unScope <$> pkgNamespace name, unscopedName name)
 
--- | Parse native listing identities and refuse namespaces for formats that do not have them.
+{- | Parse native listing identities through each ecosystem's grammar, and refuse namespaces for formats that do not
+have them. CodeArtifact returns an npm scope as a namespace without its sigil.
+-}
 packageNameFrom :: Ecosystem -> Maybe Text -> Text -> Either StoreFault PackageName
-packageNameFrom eco namespace raw = case nativeGrammar eco of
-    Just parse -> nativePackageName eco parse namespace raw
-    Nothing -> Right (mkPackageName eco (mkScope <$> (nonBlank =<< namespace)) raw)
+packageNameFrom eco namespace raw = case eco of
+    Npm -> first (const (invalidName eco)) (Npm.projectName (maybe raw (\scope -> "@" <> scope <> "/" <> raw) (nonBlank =<< namespace)))
+    PyPI -> nativePackageName eco PyPI.projectName namespace raw
+    Cargo -> nativePackageName eco Cargo.projectName namespace raw
+    RubyGems -> nativePackageName eco RubyGems.projectName namespace raw
 
--- The ecosystems whose listings CodeArtifact must return as checked, unnamespaced native names.
-nativeGrammar :: Ecosystem -> Maybe (Text -> Either ParseError PackageName)
-nativeGrammar = \case
-    Cargo -> Just Cargo.projectName
-    RubyGems -> Just RubyGems.projectName
-    Npm -> Nothing
-    PyPI -> Nothing
+invalidName :: Ecosystem -> StoreFault
+invalidName eco = protocolFault ("CodeArtifact returned an invalid " <> show eco <> " package name")
 
 nativePackageName :: Ecosystem -> (Text -> Either ParseError PackageName) -> Maybe Text -> Text -> Either StoreFault PackageName
 nativePackageName eco parse namespace raw = first refusal (unnamespacedWireName parse namespace raw)
   where
     refusal = \case
         WireNamespaced -> protocolFault (show eco <> " packages cannot have a namespace")
-        WireNameUnusable _ -> protocolFault ("CodeArtifact returned an invalid " <> show eco <> " package name")
+        WireNameUnusable _ -> invalidName eco
 
 -- | List one bucket page. The prefix filters the package component, never its namespace.
 listPackagesRequest :: CodeArtifactStore -> NamePrefix -> Maybe Text -> CA.ListPackages
@@ -336,14 +337,19 @@ descriptionFault detail =
         , faultRetry = RetryFutile
         }
 
--- | Reject malformed native-grammar inventory. Other formats retain their absent-name filtering.
+-- | Reject malformed inventory under each ecosystem's grammar. npm and PyPI retain their absent-name filtering.
 packagesOfPage :: Ecosystem -> [CA.PackageSummary] -> Either StoreFault [PackageName]
 packagesOfPage eco = fmap catMaybes . traverse named
   where
-    named summary = case (nativeGrammar eco, summary ^. CAL.packageSummary_package) of
-        (Just parse, Just raw) -> Just <$> nativePackageName eco parse (namespaceOf summary) raw
-        (Just _, Nothing) -> Left (protocolFault ("CodeArtifact returned a " <> show eco <> " package without a name"))
-        (Nothing, raw) -> traverse (packageNameFrom eco (namespaceOf summary)) (nonBlank =<< raw)
+    named summary = case summary ^. CAL.packageSummary_package of
+        Just raw | requiresName || isJust (nonBlank raw) -> Just <$> packageNameFrom eco (namespaceOf summary) raw
+        Nothing | requiresName -> Left (protocolFault ("CodeArtifact returned a " <> show eco <> " package without a name"))
+        _ -> Right Nothing
+    requiresName = case eco of
+        Cargo -> True
+        RubyGems -> True
+        Npm -> False
+        PyPI -> False
     namespaceOf summary = summary ^. CAL.packageSummary_namespace
 
 -- | Published and Unlisted versions remain installable. Other statuses are withdrawn.

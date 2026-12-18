@@ -19,10 +19,19 @@ spec = describe "Ruby native route captures" $ do
             claimed method ["api", "v1", "dependencies"] `shouldBe` Nothing
             claimed method ["quick", "Marshal.4.8", "name-1.0-x86_64-linux-musl.gemspec.rz"] `shouldBe` Just (RouteName "compactSpec")
             claimed method ["gems", "name-1.0-x86_64-linux-musl.gem"] `shouldBe` Just (RouteName "artifact")
-        it "exposes no names, full-index or client-facing yank fallback" $ do
+        it "exposes no names or full-index fallback" $ do
             for_ [["info", "bad/name"], ["names"], ["specs.4.8.gz"], ["api", "v1", "gems", "yank"]] $ \path -> claimed method path `shouldBe` Nothing
-    it "claims only the native publication method" $ do
+        it "answers owner lists and search with the documented 501" $ do
+            claimed method ["api", "v1", "gems", "rack", "owners.json"] `shouldBe` Just (RouteName "ownersListJson")
+            claimed method ["api", "v1", "gems", "rack", "owners.yaml"] `shouldBe` Just (RouteName "ownersListYaml")
+            claimed method ["api", "v1", "search.json"] `shouldBe` Just (RouteName "searchJson")
+            claimed method ["api", "v1", "search.yaml"] `shouldBe` Just (RouteName "searchYaml")
+    it "claims the native publication method" $
         claimed methodPost ["api", "v1", "gems"] `shouldBe` Just (RouteName "publish")
-        claimed methodDelete ["api", "v1", "gems", "yank"] `shouldBe` Nothing
+    it "answers yank and owner changes with the documented 501" $ do
+        claimed methodDelete ["api", "v1", "gems", "yank"] `shouldBe` Just (RouteName "yank")
+        claimed methodPost ["api", "v1", "gems", "rack", "owners"] `shouldBe` Just (RouteName "ownersAdd")
+        claimed methodDelete ["api", "v1", "gems", "rack", "owners"] `shouldBe` Just (RouteName "ownersRemove")
+        claimed methodDelete ["api", "v1", "gems", "bad/name", "owners"] `shouldBe` Nothing
   where
     claimed method path = routeName . fst <$> matchRoute rubyGemsRoutes method [] path

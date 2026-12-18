@@ -29,7 +29,7 @@ import Ecluse.Test.Log (runJsonLog, runQuietKatip)
 import Ecluse.Test.Stub (closedAuthority, redirectSecrets, redirectedStatusException, refusedFetch, requestSecrets, signedRequest)
 import Ecluse.Test.Supervision (fastPolicy, superviseBriefly)
 
--- | A typed fault for the loop under test to throw, never stringly.
+-- A typed fault for the loop under test to throw, never stringly.
 newtype StepFault = StepFault Text
     deriving stock (Eq, Show)
 
@@ -161,6 +161,14 @@ spec = do
             logged `shouldSatisfy` T.isInfixOf (closedAuthority <> ": ConnectionFailure: ")
             logged `shouldSatisfy` T.isInfixOf ("(" <> renderTransportCause TransportUnreachable <> ")")
             for_ requestSecrets $ \secret -> logged `shouldSatisfy` (not . T.isInfixOf secret)
+
+    -- The loop logs a fault before it backs off, so a slow step's line is kept once and the run
+    -- ends there. 'superviseBriefly' relies on this order.
+    describe "superviseBriefly, a bounded supervised run for specs" $ do
+        for_ [(Transient, "iteration faulted"), (Permanent, "permanent fault, failing up")] $ \(disposition, line) ->
+            it ("keeps a slow step's first fault line and stops at it, " <> show disposition) $ do
+                logged <- runJsonLog (superviseBriefly disposition (threadDelay 400_000 >> throwIO (StepFault "slow")))
+                T.count line logged `shouldBe` 1
 
 requestedDelays :: [Bool] -> IO [Int]
 requestedDelays outcomes = do

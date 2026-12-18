@@ -1,9 +1,13 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 
 -- | Native compact companions and managed info files, each bound to its checked source rows.
 module Ecluse.Core.Registry.RubyGems.Mirror (
+    pattern RubyGemsMirrorRead,
+    rubyGemsReadFormat,
     rubyMirrorCompanion,
     rubyGemsMirrorDocuments,
     rubyGemsStateFormat,
@@ -16,6 +20,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 
 import Ecluse.Core.Deadline (inspectionDeadline)
+import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Mirror.Documents (MirrorDocuments (..), restoreFragments)
 import Ecluse.Core.Mirror.State (MirrorVersion, recordPackage)
 import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (..), noProjectEnvelope)
@@ -28,12 +33,29 @@ import Ecluse.Core.Registry.Metadata (VersionDoc (..))
 import Ecluse.Core.Registry.MirrorUpload
 import Ecluse.Core.Registry.Publish (MirrorCompanion (..))
 import Ecluse.Core.Registry.RubyGems.CompactSpec (compactSpecBytes, validateCompactSpec)
-import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..))
+import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..), restrictGemDocument)
 import Ecluse.Core.Registry.RubyGems.Project (coordinateFilename, gemFileStem)
 import Ecluse.Core.Registry.RubyGems.Request (compactSpecPath, gemPath)
-import Ecluse.Core.Registry.RubyGems.SourceState (gemSourceCompanions, gemSourceDecodeCharge, gemSourcePublishedAt, gemSourceValue, parseGemSource)
+import Ecluse.Core.Registry.RubyGems.SourceState (gemSourceCompanions, gemSourceDecodeCharge, gemSourcePublishedAt, gemSourceValue, parseGemSource, validateGemSource)
 import Ecluse.Core.Server.Cache.VersionWeight.Fields (retainedRawWeight)
 import Ecluse.Core.Server.Path (unFilename)
+
+-- | A RubyGems version's original info rows, with each row's exact source bytes.
+pattern RubyGemsMirrorRead :: GemDocument -> MirrorReadData
+pattern RubyGemsMirrorRead document <- (mirrorReadAs rubyGemsReadFormat -> Just document)
+    where
+        RubyGemsMirrorRead document = mirrorReadData rubyGemsReadFormat document
+
+-- | Rows keep their record coordinates, and validation reparses each row against its admitted artifact.
+rubyGemsReadFormat :: MirrorReadFormat GemDocument
+rubyGemsReadFormat =
+    MirrorReadFormat
+        { mrfEcosystem = RubyGems
+        , mrfDocument = fst rubyGemsCached
+        , mrfPaired = snd rubyGemsCached
+        , mrfRestrict = restrictGemDocument
+        , mrfValidate = \details -> first PublishSourceUnavailable . validateGemSource details
+        }
 
 -- | A companion cannot supply authority or substitute another platform's specification.
 rubyMirrorCompanion :: MirrorCompanion

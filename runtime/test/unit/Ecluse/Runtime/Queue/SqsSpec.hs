@@ -91,7 +91,7 @@ cargoJob =
         , jobTraceContext = Nothing
         }
 
--- The wire mapping must preserve namespaces outside npm.
+-- A namespaced PyPI job, which the queue boundary refuses.
 namespacedPypiJob :: MirrorJob
 namespacedPypiJob =
     pypiJob{jobPackage = mkPackageName PyPI (Just (mkScope "acme")) "Flask"}
@@ -137,9 +137,17 @@ spec = do
                 Left err -> err `shouldSatisfy` ("unusable npm name component" `T.isInfixOf`)
                 Right job -> expectationFailure ("expected a decode error, got " <> show job)
 
-        it "takes a PyPI name as given: PyPI has no scope grammar to read it through" $
-            -- The same spelling npm refuses, kept because no PyPI grammar rejects it.
-            decodeJob mirrorJobPackage mkRegistryUrl (jobBodyFor "pypi" "a b") `shouldSatisfy` isRight
+    describe "PyPI identity at the queue boundary" $ do
+        it "keeps a published project name with dots, dashes and underscores" $
+            fmap jobPackage (decodeJob mirrorJobPackage mkRegistryUrl (jobBodyFor "pypi" "Zope.Interface_2-x"))
+                `shouldBe` Right (mkPackageName PyPI Nothing "Zope.Interface_2-x")
+        it "refuses PyPI namespaces and names outside the project grammar" $
+            for_ ["scope/project", "a b", "bad!name", "-leading"] $ \raw ->
+                decodeJob mirrorJobPackage mkRegistryUrl (jobBodyFor "pypi" raw) `shouldSatisfy` isLeft
+        it "refuses whitespace namespaces instead of discarding them" $
+            mirrorJobPackage PyPI (Just " ") "project" `shouldSatisfy` isLeft
+        it "refuses an encoded namespaced job, because a PyPI name carries no namespace" $
+            decodeJob mirrorJobPackage mkRegistryUrl (encodeJob namespacedPypiJob) `shouldSatisfy` isLeft
 
     describe "Cargo identity at the queue boundary" $ do
         it "keeps published case, separators and raw prerelease versions" $
@@ -245,14 +253,13 @@ signatureRefusal _req respond =
             <> canonicalRequestMessage
             <> "</Message></Error><RequestId>req-1</RequestId></ErrorResponse>"
 
--- Namespaced non-npm names exercise the shared wire mapping.
+-- Each ecosystem's job survives the shared wire mapping.
 roundTripJobs :: [(Text, MirrorJob)]
 roundTripJobs =
     [ ("round-trips an unscoped npm job", npmJob)
     , ("round-trips a scoped npm job (namespace and bare name both recovered)", scopedJob)
     , ("round-trips a PyPI job (ecosystem carried through)", pypiJob)
     , ("round-trips a Cargo job with its native package and raw version", cargoJob)
-    , ("round-trips a namespaced non-npm job, so the namespace is not npm's alone", namespacedPypiJob)
     ]
 
 -- An unreadable policy still reports an attached terminus.

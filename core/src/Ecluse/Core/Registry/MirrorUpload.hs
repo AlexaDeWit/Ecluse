@@ -4,7 +4,10 @@
 
 -- | Complete mirror inventories and verified per-file upload data.
 module Ecluse.Core.Registry.MirrorUpload (
-    MirrorReadData (..),
+    MirrorReadFormat (..),
+    MirrorReadData,
+    mirrorReadData,
+    mirrorReadAs,
     mirrorReadDocument,
     MirrorInventory,
     ExpectedMirrorFile,

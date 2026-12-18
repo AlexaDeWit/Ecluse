@@ -544,8 +544,8 @@ mounts:
     # DenyExternalDependencies: The PyPI adapter does not read where a release's dependencies install from.
     # DenyIfDeprecated: The PyPI adapter supplies no deprecation flag.
     # AllowScope: A PyPI project name has no scope, so this rule can never match one.
-    # Move supported types from shared rules into mounts.npm.rules, or disable its configured
-    # entry with enabled: false under mounts.pypi.rules (ECLUSE_MOUNTS__PYPI__RULES).
+    # Move each type from shared rules into the rules of a mount that supports it, or disable
+    # its configured entry with enabled: false under mounts.pypi.rules (ECLUSE_MOUNTS__PYPI__RULES).
     publicUpstream:
       registry:
         url: https://pypi.org
@@ -558,6 +558,8 @@ mounts:
     #     type: DenyIfYanked
     #     appliesTo: [admission]
   # Cargo 1.74+ uses sparse HTTPS. Store index roots without the client's sparse+ marker.
+  # With advisories.url set, this mount reads cargo-osv-schema5.db under that prefix.
+  # Publish it with ecluse pilot compile --ecosystem cargo --out DIR --upload.
   cargo:
     publicUpstream:
       registry:
@@ -579,12 +581,32 @@ mounts:
     # acme_tools, but excludes acmeco. Cargo has no npm scope.
     # Prefix declarations must end in -* or _*. Exact names preserve each separator run.
     # firstParty: "acme-tools,acme-*"
+    # privateUpstream:
+    #   codeArtifact:
+    #     # The path must address the repository endpoint for this mount's format
+    #     # (/cargo/{repository}/ for cargo), and the load refuses anything else.
+    #     url: https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/cargo/internal/
+    # mirrorTarget:
+    #   codeArtifact:
+    #     url: https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/cargo/mirror/
+    #     uploadUrl: https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/cargo/mirror/
+    # A registry or verdaccio mirror target takes a static write token instead, set via
+    # ECLUSE_MOUNTS__CARGO__MIRROR_TARGET__REGISTRY__TOKEN (a secret).
+    # Where a client cargo publish is relayed. Opt-in: unset, PUT /cargo/api/v1/crates/new is 405.
+    # A configured token replaces the authenticated server.authToken on
+    # publishes and requires server.authToken. Without one, the caller's credential passes through.
+    # The boot refuses a target on any mount's publicUpstream host, as for npm.
+    # publicationTarget:
+    #   registry:
+    #     url: https://first-party.internal/index/
+    #     uploadUrl: https://first-party.internal/
+    #     token:
     # cargo blocks these rule types at boot, even through shared rules:
     # DenyInstallTimeExecution: Cargo's sparse index does not declare build scripts or procedural macros. This rule is unsupported for the ecosystem.
     # DenyIfDeprecated: Cargo's sparse index supplies no deprecation flag.
     # AllowScope: Cargo package names have no scope.
-    # Move supported types from shared rules into mounts.npm.rules, or disable its configured
-    # entry with enabled: false under mounts.cargo.rules (ECLUSE_MOUNTS__CARGO__RULES).
+    # Move each type from shared rules into the rules of a mount that supports it, or disable
+    # its configured entry with enabled: false under mounts.cargo.rules (ECLUSE_MOUNTS__CARGO__RULES).
     # ECLUSE_MOUNTS__CARGO__RULES refines the shared policy, then this shipped rule. It refuses at
     # admission, at precedence 300, and keeps stored copies. deny-external-dependencies refuses a
     # public crate whose normal or build dependency names a registry other than crates.io in its
@@ -595,6 +617,12 @@ mounts:
         appliesTo: [admission]
       # Disable it here with deny-external-dependencies: { enabled: false }, not under shared rules.
       # Or add an AllowByIdentity pin here with explicit precedence above 300.
+      # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
+      # It refuses a version whose index row is yanked. Requires appliesTo: [admission].
+      # Revocation reach refuses boot because stored metadata does not track later public yanks.
+      # deny-yanked:
+      #   type: DenyIfYanked
+      #   appliesTo: [admission]
   # Bundler 2.6.9 and 4.0.23 use /versions discovery and on-demand /info metadata.
   # Compact specifications and .gem downloads stay under this mount. No full specification index is served.
   # Native publication posts the original built .gem to /api/v1/gems below the target root.
@@ -609,12 +637,34 @@ mounts:
   # DenyIfDeprecated: RubyGems metadata supplies no supported deprecation flag.
   # AllowScope: RubyGems package names have no scope.
   # Active entries refuse boot, including rules inherited from the shared policy.
-  # Disable an incompatible entry under mounts.rubygems.rules or restrict it to another mount.
+  # Move each type from shared rules into the rules of a mount that supports it, or disable
+  # its configured entry with enabled: false under mounts.rubygems.rules (ECLUSE_MOUNTS__RUBYGEMS__RULES).
   # No client yank relay is supported. Dredger needs physical deletion capability.
+  # With advisories.url set, this mount reads rubygems-osv-schema5.db under that prefix.
+  # Publish it with ecluse pilot compile --ecosystem rubygems --out DIR --upload.
   rubygems:
     # Exact names preserve case, dots, hyphens and underscores. A prefix ends
     # with ., - or _ followed by *. Declaring ownership requires privateUpstream.
     # firstParty: "acme-tools,acme-*"
+    # privateUpstream:
+    #   codeArtifact:
+    #     # The path must address the repository endpoint for this mount's format
+    #     # (/ruby/{repository}/ for rubygems), and the load refuses anything else.
+    #     url: https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/ruby/internal/
+    # The upload address derives from url, so the load refuses uploadUrl here.
+    # mirrorTarget:
+    #   codeArtifact:
+    #     url: https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/ruby/mirror/
+    # A registry or verdaccio mirror target takes a static write token instead, set via
+    # ECLUSE_MOUNTS__RUBYGEMS__MIRROR_TARGET__REGISTRY__TOKEN (a secret).
+    # Where a client gem push is relayed. Opt-in: unset, POST /rubygems/api/v1/gems is 405.
+    # A configured token replaces the authenticated server.authToken on publishes and
+    # requires server.authToken. Without one, the caller's API key and OTP pass through.
+    # The boot refuses a target on any mount's publicUpstream host, as for npm.
+    # publicationTarget:
+    #   codeArtifact:
+    #     url: https://acme-123456789012.d.codeartifact.us-east-1.amazonaws.com/ruby/internal/
+    #     token:
     publicUpstream:
       registry:
         url: https://rubygems.org

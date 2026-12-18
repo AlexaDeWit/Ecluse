@@ -50,7 +50,7 @@ profiles =
     , pypiDredgerProfile
     , Profile "pypi/read" ["pypi"] ["http"] ["read", "client-install"]
     , Profile "pypi/advisories" ["pypi"] ["http", "s3"] ["read", "advisories", "client-install"]
-    , Profile "mixed/registry" ["npm", "pypi", "cargo"] ["verdaccio", "memory"] ["read", "mirror", "client-install"]
+    , Profile "mixed/registry" ["npm", "pypi", "cargo", "rubygems"] ["verdaccio", "memory"] ["read", "mirror", "client-install"]
     , Profile "npm/telemetry" ["npm"] ["verdaccio", "memory", "collector"] ["read", "mirror", "telemetry", "client-install"]
     , Profile "pypi/telemetry" ["pypi"] ["http", "collector"] ["read", "telemetry", "client-install"]
     ]

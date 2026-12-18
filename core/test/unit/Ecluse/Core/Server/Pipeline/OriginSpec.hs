@@ -61,7 +61,7 @@ import Ecluse.Core.Server.Cache (CacheConfig (cacheMaxEntries), MetadataCache, S
 import Ecluse.Core.Server.Cache.Backend (BackendStorage (LocalStorage), RetentionOperations (roInsert))
 import Ecluse.Core.Server.Cache.Provider (cacheProvider)
 import Ecluse.Core.Server.Cache.VersionWeight (weighVersion)
-import Ecluse.Core.Server.Context (MountBinding (..), MountRouter, PackumentDeps (..), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetadataCache), pdPrivateBase, pdPublicBaseUrl, runHandler)
+import Ecluse.Core.Server.Context (Handler, MountBinding (..), MountRouter, PackumentDeps (..), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetadataCache), pdPrivateBase, pdPublicBaseUrl, runHandler)
 import Ecluse.Core.Server.Pipeline.Origin (
     ObservedReadBoundExceeded (ObservedReadBoundExceeded),
     OriginMiss (MissAbsent, MissUnresolved),
@@ -249,16 +249,13 @@ runCargoFull = runFullRead ("cargo", cargoRouter, cargoCredential) cargoTestName
 runFullRead :: (Text, MountRouter, CredentialMapping) -> PackageName -> ServeRuntime -> PackumentDeps -> MemoryTicket -> Bool -> IO OriginResult
 runFullRead (prefix, router, credential) name runtime deps ticket public = do
     part <- newChargePart ticket
-    logEnv <- newTestLogEnv
-    let binding = MountBinding (prefix :| []) router credential deps Nothing
-    runHandler logEnv mempty (RequestCtx runtime binding) $
+    runMounted runtime (MountBinding (prefix :| []) router credential deps Nothing) $
         if public
             then fetchPublicOriginObserved (const pass) deps runtime ticket part name
             else fetchPrivateOriginObserved (const pass) deps runtime part Nothing name
 
--- A dense or minimal-body listing's bytes pay less than its floors, so its read keeps them once it completes.
--- Versions and files pay the release floor, and every other entry the finished document keeps the entry floor.
--- The dense npm document keeps its tags, and drops its timestamps, which name no version.
+-- A listing whose bytes pay less than its floors keeps them: the release floor per version or file, the
+-- entry floor per other kept entry. The dense npm document keeps its tags and drops its timestamps.
 keptFloorSpec :: Spec
 keptFloorSpec = describe "full npm and PyPI read payments" $
     for_ floorListings $ \(ecosystem, mount, name, (shape, body), (releases, others)) ->
@@ -441,11 +438,9 @@ selectedChargeSpec = describe "selected metadata read payments" $
 -- Read one npm version through the public or the private selected-metadata binding.
 runSelectedRead :: Bool -> ServeRuntime -> PackumentDeps -> MemoryTicket -> IO (Either MetadataError VersionRead)
 runSelectedRead public runtime deps ticket = do
-    logEnv <- newTestLogEnv
     base <- maybe (fail "the inert mount has no private base") pure (pdPrivateBase deps)
-    let binding = MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing
-        version = npmVersion "1.0.0"
-    runHandler logEnv mempty (RequestCtx runtime binding) $
+    let version = npmVersion "1.0.0"
+    runMounted runtime (MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing) $
         if public
             then withPublicMetadata runtime deps ticket leftpadName version liftIO
             else withPrivateMetadataClient runtime deps (Just ticket) base Nothing (\client -> fetchVersionMetadata client leftpadName version)
@@ -467,11 +462,14 @@ runCargoConsumer runtime deps ticket consume =
     runCargoRead runtime deps ticket (>>= traverse consume)
 
 runCargoRead :: ServeRuntime -> PackumentDeps -> MemoryTicket -> (IO (Either MetadataError VersionRead) -> IO a) -> IO a
-runCargoRead runtime deps ticket consume = do
-    logEnv <- newTestLogEnv
-    let binding = MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing
-    runHandler logEnv mempty (RequestCtx runtime binding) $
+runCargoRead runtime deps ticket consume =
+    runMounted runtime (MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing) $
         withPublicMetadata runtime deps ticket cargoTestName (cargoTestVersion "1.0.0") (liftIO . consume)
+
+runMounted :: ServeRuntime -> MountBinding -> Handler a -> IO a
+runMounted runtime binding action = do
+    logEnv <- newTestLogEnv
+    runHandler logEnv mempty (RequestCtx runtime binding) action
 
 -- These keys observe native feature-array storage and payload bytes, not every map fragment.
 data CargoRoots = CargoRoots
@@ -585,7 +583,6 @@ observedReadSpec = describe "observed full origin reads" $ do
     readObserved observe = withSweeper $ \deadlines ->
         testWithApplication (pure (\_ respond -> respond (responseLBS status200 [] (fromStrict malformed)))) $ \port -> do
             runtime <- testServeRuntime deadlines noopMetricsPort
-            logEnv <- newTestLogEnv
             let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) inertPackumentDeps
                 binding = MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing
             expectRight
@@ -594,5 +591,5 @@ observedReadSpec = describe "observed full origin reads" $ do
                     (srMemoryMeter runtime)
                     ( \ticket -> do
                         part <- newChargePart ticket
-                        runHandler logEnv mempty (RequestCtx runtime binding) (fetchPrivateOriginObserved observe deps runtime part Nothing leftpadName)
+                        runMounted runtime binding (fetchPrivateOriginObserved observe deps runtime part Nothing leftpadName)
                     )

@@ -416,11 +416,17 @@ mounts:
       deny-yanked:
         type: DenyIfYanked
         appliesTo: [admission]
+  cargo:
+    rules:
+      deny-yanked:
+        type: DenyIfYanked
+        appliesTo: [admission]
 ```
 
 Deprecation also marks obsolete packages and entire release lines. Enabling `DenyIfDeprecated`
 can refuse all versions that a dependency range selects, not only isolated withdrawn releases.
-The yank rule is the PyPI yank setting. There is no separate configuration key.
+The yank rule is the only yank setting for PyPI and Cargo. There is no separate configuration key.
+npm and RubyGems report no yank flag, so boot refuses the rule on those mounts.
 PyPI mirroring copies every supported wheel and source distribution admitted for a version.
 
 These rules check the flags available in the metadata read at admission time.

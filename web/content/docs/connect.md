@@ -103,6 +103,17 @@ source "https://packages.example.com/rubygems/"
 
 Configure the caller's Basic credentials through Bundler's credential settings or your approved secret provider.
 Keep credentials out of the Gemfile and committed Bundler configuration.
+For a CodeArtifact private repository, use username `aws` and the caller's token as the password, as for Python.
+Bundler reads credentials for a source host from an environment variable named after the host, with each dot written as a double underscore:
+
+**Bundler: credential from the environment**
+
+```bash
+export BUNDLE_PACKAGES__EXAMPLE__COM="aws:${CODEARTIFACT_AUTH_TOKEN}"
+bundle install
+```
+
+Omit the credential for a public-only proxy.
 Use ordinary `bundle lock`, `bundle install`, and `bundle update`, without `--full-index`.
 Bundler reads Compact Index `/versions` discovery and fetches admitted `/info` metadata for each required gem.
 Keep Bundler checksum validation enabled.
