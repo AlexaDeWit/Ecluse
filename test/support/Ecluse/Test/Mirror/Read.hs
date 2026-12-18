@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Managed read inputs shared by recurring benchmarks and isolated residency probes.
 module Ecluse.Test.Mirror.Read (
@@ -46,12 +47,12 @@ import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeF
 import Ecluse.Core.Registry.CachedDocument (CachedDoc, pypiPacked)
 import Ecluse.Core.Registry.Metadata (Manifest (..))
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
-import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, MirrorReadData (PyPIMirrorRead), inventoryDetails)
+import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, inventoryDetails)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Adapter (pypiAdapter)
 import Ecluse.Core.Registry.PyPI.Document (simpleDocument, simpleEnvelope, simpleFiles)
 import Ecluse.Core.Registry.PyPI.Metadata (projectPyPIPacked)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
+import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat, pattern PyPIMirrorRead)
 import Ecluse.Core.Security (Limits (maxMetadataBytes), defaultLimits)
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
 import Ecluse.Core.Server.Admission.Meter (MemoryMeter, charge, takeLargestCharge, withMemoryEntry)

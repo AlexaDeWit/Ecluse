@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Stored records preserve admission evidence and reject contradictory membership.
 module Ecluse.Core.Mirror.State.CodecSpec (spec) where
@@ -24,9 +25,9 @@ import Ecluse.Core.Package (Artifact (..), Availability (..), CodeExecSignal (..
 import Ecluse.Core.Package.Entry (EntryKey (SingletonEntry))
 import Ecluse.Core.Package.Hash (sha256Hex)
 import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat)
-import Ecluse.Core.Registry.MirrorUpload (MirrorReadData (NpmMirrorRead), inventoryDetails, inventoryFiles, inventoryReadData)
+import Ecluse.Core.Registry.MirrorUpload (inventoryDetails, inventoryFiles, inventoryReadData)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
-import Ecluse.Core.Registry.Npm.Mirror (npmStateFormat)
+import Ecluse.Core.Registry.Npm.Mirror (npmStateFormat, pattern NpmMirrorRead)
 import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
 import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsStateFormat)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (..), Limits (..), defaultLimits)

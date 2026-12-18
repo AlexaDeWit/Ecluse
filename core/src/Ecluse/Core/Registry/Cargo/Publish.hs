@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Cargo publication binds complete native metadata to unchanged verified archive bytes.
 module Ecluse.Core.Registry.Cargo.Publish (
@@ -31,7 +32,7 @@ import Ecluse.Core.Registry.Cargo.Discovery (cargoDiscovery, discoveryApi)
 import Ecluse.Core.Registry.Cargo.Document (cargoRecords)
 import Ecluse.Core.Registry.Cargo.Manifest (CargoPublishMetadata, checkDependencyRegistries, publishMetadataValue)
 import Ecluse.Core.Registry.Cargo.Metadata (prepareCargoRead, prepareCargoReadAs)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoMirrorDocuments, cargoStateFormat)
+import Ecluse.Core.Registry.Cargo.Mirror (cargoMirrorDocuments, cargoStateFormat, pattern CargoMirrorRead)
 import Ecluse.Core.Registry.Cargo.Project (projectName)
 import Ecluse.Core.Registry.Cargo.Publish.Body qualified as Body
 import Ecluse.Core.Registry.Cargo.Request (cargoIndexPath)

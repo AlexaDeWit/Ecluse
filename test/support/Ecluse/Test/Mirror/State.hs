@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Paired PyPI inventories, completed Cargo records and a managed view shared by state and serving tests.
 module Ecluse.Test.Mirror.State (
@@ -29,11 +30,12 @@ import Ecluse.Core.Mirror.State.Internal (StateRevision, retainVerifiedIdentity)
 import Ecluse.Core.Package
 import Ecluse.Core.Package.Entry (EntryKey (ArrayEntry, RecordEntry))
 import Ecluse.Core.Registry.Cargo.Document (cargoDocument)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat)
-import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, MirrorReadData (..), inventoryDetails, inventoryFiles, inventoryReadData, verifyMirrorBytes)
+import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat, pattern CargoMirrorRead)
+import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, MirrorReadData, inventoryDetails, inventoryFiles, inventoryReadData, verifyMirrorBytes)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Document (simpleDocument, simpleFiles)
 import Ecluse.Core.Security (defaultLimits)
+import Ecluse.Core.Registry.PyPI.Mirror (pattern PyPIMirrorRead)
 import Ecluse.Core.Server.Cache.Backend.Local (newLocalPool)
 import Ecluse.Core.Server.Cache.Types (StoreBudget (StoreBudget))
 import Ecluse.Core.Server.MirrorView (MirrorView, newMirrorRetention, newMirrorView)

@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 {- | npm mirror upload data, publication, and the first-party upload guard.
 The checked mirror upload data keeps publication fields paired with the admitted tarball.
@@ -58,6 +59,7 @@ import Ecluse.Core.Registry.MirrorUpload.Internal (checkedMirrorUploadData)
 import Ecluse.Core.Registry.Npm.Credential (npmCredential)
 import Ecluse.Core.Registry.Npm.DependencySource (externalDependencyOf, renderExternalDependency)
 import Ecluse.Core.Registry.Npm.Metadata (npmChargeFactors, prepareNpmRead)
+import Ecluse.Core.Registry.Npm.Mirror (pattern NpmMirrorRead)
 import Ecluse.Core.Registry.Npm.Project qualified as Project
 import Ecluse.Core.Registry.Npm.Request (MetadataForm (Abbreviated), jsonPutRequest, metadataRequest, packageUrl)
 import Ecluse.Core.Registry.Npm.VersionListReader (npmVersionListWalk)

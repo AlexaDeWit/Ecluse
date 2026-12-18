@@ -4,7 +4,10 @@
 
 -- | Checked version membership and verified bytes shared by mirror codecs and durable records.
 module Ecluse.Core.Registry.MirrorUpload.Internal (
-    MirrorReadData (..),
+    MirrorReadFormat (..),
+    MirrorReadData,
+    mirrorReadData,
+    mirrorReadAs,
     mirrorReadDocument,
     MirrorInventory,
     ExpectedMirrorFile,
@@ -22,6 +25,7 @@ module Ecluse.Core.Registry.MirrorUpload.Internal (
     inventoryReadData,
     expectedArtifact,
     expectedDescriptor,
+    expectedMirrorFile,
     verifyMirrorBytes,
     verifiedFile,
     verifiedBytes,
@@ -35,47 +39,64 @@ module Ecluse.Core.Registry.MirrorUpload.Internal (
 ) where
 
 import Control.Monad (foldM)
-import Data.Aeson (FromJSON (parseJSON), Object, Value (Object, String))
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (parseEither)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Typeable (cast)
+import Text.Show (showChar, showParen, showString, showsPrec)
 
-import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
-import Ecluse.Core.Package (Artifact (..), Hash, HashAlg (SHA256), PackageDetails (..), PackageInfo (infoVersions), PackageName, mkHash, pkgEcosystem)
+import Ecluse.Core.Ecosystem (Ecosystem)
+import Ecluse.Core.Package (Artifact (..), Hash, HashAlg (SHA256), PackageDetails (..), PackageName, mkHash, pkgEcosystem)
 import Ecluse.Core.Package.Entry (EntryKey, validEntryKey)
 import Ecluse.Core.Package.Hash (canonicalHashValue, computeDigest, hexDigestText)
 import Ecluse.Core.Package.Integrity (IntegrityResult (..), assertedAlg, authoritativeDigest, verifyIntegrity)
 import Ecluse.Core.Registry (MirrorArtifact (..), PublishFault (PublishIntegrityMismatch, PublishSourceUnavailable))
-import Ecluse.Core.Registry.CachedDocument (CachedDoc, cargoCached, npmCached, pypiSimpleCached, rubyGemsCached)
-import Ecluse.Core.Registry.Cargo.Document (CargoDocument)
-import Ecluse.Core.Registry.Cargo.SourceState (restrictCargoDocument, validateCargoSource)
+import Ecluse.Core.Registry.CachedDocument (CachedDoc)
 import Ecluse.Core.Registry.Metadata (VersionDoc (..))
-import Ecluse.Core.Registry.PyPI.Document (SimpleDocument, restrictSimpleFiles, simpleEnvelope, simpleFiles)
-import Ecluse.Core.Registry.PyPI.Project (fileCoordinate, projectFile, projectName, projectSimpleIndex)
-import Ecluse.Core.Registry.PyPI.Wire (IndexFile (ifEntryKey, ifFilename))
-import Ecluse.Core.Registry.RubyGems.Document (GemDocument, restrictGemDocument)
-import Ecluse.Core.Registry.RubyGems.SourceState (validateGemSource)
-import Ecluse.Core.Registry.ServedDocument (uniqueEntries)
 import Ecluse.Core.Server.Path (mkFilename, unFilename)
-import Ecluse.Core.Version (Version, renderVersion)
+import Ecluse.Core.Version (Version)
 
--- | Supported read fields retain their source coordinates independently of physical uploads.
-data MirrorReadData
-    = NpmMirrorRead Object
-    | PyPIMirrorRead SimpleDocument
-    | -- | Original crates.io rows. Their stored source identity never grants target transport authority.
-      CargoMirrorRead CargoDocument
-    | RubyGemsMirrorRead GemDocument
-    deriving stock (Eq, Show)
+{- | One ecosystem's operations on the read fields its adapter hands to mirror state. Each mirroring adapter declares its
+own beside its 'Ecluse.Core.Mirror.State.Format.MirrorStateFormat', so shared mirror code names no ecosystem.
+-}
+data MirrorReadFormat a = MirrorReadFormat
+    { mrfEcosystem :: Ecosystem
+    -- ^ The only ecosystem whose packages these fields may describe. It also tells two formats apart.
+    , mrfDocument :: a -> CachedDoc
+    -- ^ Restore the retained fields as the served document, without encoding or reparsing them.
+    , mrfPaired :: CachedDoc -> Maybe a
+    -- ^ Recover the fields from an admitted snapshot's document, so a check can prove the two are paired.
+    , mrfRestrict :: Set EntryKey -> a -> a
+    -- ^ Keep only the fields for these source coordinates.
+    , mrfValidate :: PackageDetails -> a -> Either PublishFault ()
+    -- ^ Prove the fields describe exactly these admitted facts. The shared check has already matched the ecosystem.
+    }
+
+{- | Supported read fields retain their source coordinates independently of physical uploads. The format that made
+them owns every operation on them.
+-}
+data MirrorReadData = forall a. (Eq a, Show a, Typeable a) => MirrorReadData (MirrorReadFormat a) a
+
+-- | Two read values are equal when the same ecosystem's format holds equal fields.
+instance Eq MirrorReadData where
+    MirrorReadData format value == MirrorReadData other value' = mrfEcosystem format == mrfEcosystem other && cast value == Just value'
+
+instance Show MirrorReadData where
+    showsPrec precedence (MirrorReadData format value) =
+        showParen (precedence > 10) (showString "MirrorReadData " . showsPrec 11 (mrfEcosystem format) . showChar ' ' . showsPrec 11 value)
+
+-- | Wrap one format's fields.
+mirrorReadData :: (Eq a, Show a, Typeable a) => MirrorReadFormat a -> a -> MirrorReadData
+mirrorReadData = MirrorReadData
+
+-- | The fields, when this format made them. Each adapter's pattern synonym matches through this.
+mirrorReadAs :: (Typeable a) => MirrorReadFormat a -> MirrorReadData -> Maybe a
+mirrorReadAs format (MirrorReadData other value)
+    | mrfEcosystem format == mrfEcosystem other = cast value
+    | otherwise = Nothing
 
 -- | Restore retained source fields without encoding or reparsing them.
 mirrorReadDocument :: MirrorReadData -> CachedDoc
-mirrorReadDocument = \case
-    NpmMirrorRead fields -> fst npmCached (Object fields)
-    PyPIMirrorRead document -> fst pypiSimpleCached document
-    CargoMirrorRead document -> fst cargoCached document
-    RubyGemsMirrorRead document -> fst rubyGemsCached document
+mirrorReadDocument (MirrorReadData format value) = mrfDocument format value
 
 -- | Membership comes from the complete paired version snapshot, never a requested-file subset.
 data MirrorInventory = MirrorInventory
@@ -159,17 +180,12 @@ checkedMirrorInventory name version doc readData = do
     unless (pkgName details == name && pkgVersion details == version) $
         refused "the source snapshot belongs to another package or version"
     raw <- maybeToRight (PublishSourceUnavailable "the source snapshot has no read metadata") (vdRaw doc)
-    unless
-        ( case readData of
-            NpmMirrorRead fields -> snd npmCached raw == Just (Object fields)
-            PyPIMirrorRead document -> snd pypiSimpleCached raw == Just document
-            CargoMirrorRead document -> snd cargoCached raw == Just document
-            RubyGemsMirrorRead document -> snd rubyGemsCached raw == Just document
-        )
-        $ refused "the read metadata is not paired with the admitted snapshot"
+    unless (paired raw readData) $
+        refused "the read metadata is not paired with the admitted snapshot"
     restoreMirrorInventory details (restrictReadData (Set.fromList (map artEntryKey (toList (pkgArtifacts details)))) readData)
   where
     details = vdDetails doc
+    paired raw (MirrorReadData format value) = mrfPaired format raw == Just value
 
 -- | Recheck a trusted durable record without reconstructing policy facts from publication fields.
 restoreMirrorInventory :: PackageDetails -> MirrorReadData -> Either PublishFault MirrorInventory
@@ -181,7 +197,7 @@ restoreMirrorInventory details readData = do
 restoreMirrorFragment :: PackageDetails -> MirrorReadData -> Either PublishFault (NonEmpty ExpectedMirrorFile)
 restoreMirrorFragment details readData = do
     validateReadData details readData
-    traverse expectedFile (pkgArtifacts details) >>= deduplicate
+    traverse expectedMirrorFile (pkgArtifacts details) >>= deduplicate
 
 -- | Retain only newly owned files and their original source coordinates for a durable fragment.
 splitMirrorInventory :: Set Text -> MirrorInventory -> Maybe (PackageDetails, MirrorReadData)
@@ -194,48 +210,16 @@ splitMirrorInventory filenames inventory = do
     details = inventoryDetails inventory
 
 restrictReadData :: Set EntryKey -> MirrorReadData -> MirrorReadData
-restrictReadData keys = \case
-    NpmMirrorRead fields -> NpmMirrorRead fields
-    PyPIMirrorRead document -> PyPIMirrorRead (restrictSimpleFiles keys document)
-    CargoMirrorRead document -> CargoMirrorRead (restrictCargoDocument keys document)
-    RubyGemsMirrorRead document -> RubyGemsMirrorRead (restrictGemDocument keys document)
+restrictReadData keys (MirrorReadData format value) = MirrorReadData format (mrfRestrict format keys value)
 
 validateReadData :: PackageDetails -> MirrorReadData -> Either PublishFault ()
-validateReadData details = \case
-    NpmMirrorRead _ -> unless (pkgEcosystem (pkgName details) == Npm) (refused "the source fields belong to another ecosystem")
-    PyPIMirrorRead document -> do
-        unless (pkgEcosystem (pkgName details) == PyPI) (refused "the source fields belong to another ecosystem")
-        let entries = uniqueEntries (simpleFiles document)
-            expectedKeys = Set.fromList (map artEntryKey (toList (pkgArtifacts details)))
-        unless (Map.keysSet entries == expectedKeys && Map.size entries == length (simpleFiles document) && Set.size expectedKeys == length (pkgArtifacts details)) $
-            refused "the source coordinates do not match the complete admitted entry set"
-        case KeyMap.lookup "name" (simpleEnvelope document) of
-            Nothing -> Right ()
-            Just (String name) | projectName name == Right (pkgName details) -> Right ()
-            _ -> refused "the source envelope belongs to another package"
-        traverse_ (validatePyPIEntry details entries) (pkgArtifacts details)
-    RubyGemsMirrorRead document -> do
-        unless (pkgEcosystem (pkgName details) == RubyGems) (refused "the source fields belong to another ecosystem")
-        first PublishSourceUnavailable (validateGemSource details document)
-    CargoMirrorRead document -> do
-        unless (pkgEcosystem (pkgName details) == Cargo) (refused "the source fields belong to another ecosystem")
-        first PublishSourceUnavailable (validateCargoSource details document)
+validateReadData details (MirrorReadData format value) = do
+    unless (pkgEcosystem (pkgName details) == mrfEcosystem format) (refused "the source fields belong to another ecosystem")
+    mrfValidate format details value
 
-validatePyPIEntry :: PackageDetails -> Map EntryKey Value -> Artifact -> Either PublishFault ()
-validatePyPIEntry details entries artifact = do
-    raw <- maybeToRight (PublishSourceUnavailable "a source coordinate is missing or ambiguous") (Map.lookup (artEntryKey artifact) entries)
-    decoded <- first (const (PublishSourceUnavailable "an admitted source file is malformed")) (parseEither parseJSON raw)
-    let file = decoded{ifEntryKey = artEntryKey artifact}
-        projected = projectSimpleIndex (pkgName details) [] [projectFile file (fileCoordinate (pkgName details) (ifFilename file))]
-    version <- maybeToRight (PublishSourceUnavailable "a source filename belongs to another package or version") (Map.lookup (renderVersion (pkgVersion details)) (infoVersions projected))
-    let actual :| _ = pkgArtifacts version
-    expected <- expectedFile artifact
-    actualExpected <- expectedFile actual
-    unless (expectedIdentityMatches expected actualExpected && actual{artUrl = artUrl artifact, artHashes = artHashes artifact, artSize = artSize artifact} == artifact) $
-        refused "the source file facts do not match the admitted artifact"
-
-expectedFile :: Artifact -> Either PublishFault ExpectedMirrorFile
-expectedFile artifact = do
+-- | Check one admitted artifact's filename and digest facts and pair them with it.
+expectedMirrorFile :: Artifact -> Either PublishFault ExpectedMirrorFile
+expectedMirrorFile artifact = do
     unless (validEntryKey (artEntryKey artifact)) (refused "an expected artifact has an invalid source coordinate")
     filename <- maybeToRight (PublishSourceUnavailable "an expected artifact has an invalid filename") (mkFilename (artFilename artifact))
     unless (all (isJust . canonicalHashValue) (artHashes artifact)) (refused "an expected artifact has a malformed digest")

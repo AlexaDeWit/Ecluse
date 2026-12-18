@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Managed mirrors preserve private authorisation and complete visibility through HTTP routes.
 module Ecluse.Core.Server.MirrorViewIntegrationSpec (spec) where
@@ -28,10 +29,11 @@ import Ecluse.Core.Package.Integrity (mkMinIntegrity)
 import Ecluse.Core.Queue (MirrorJob (jobPackage, jobTriggerFilename, jobVersion), MirrorQueue (enqueue))
 import Ecluse.Core.Registry.Adapter (RegistryAdapter)
 import Ecluse.Core.Registry.Cargo.Mirror (cargoMirrorDocuments, cargoStateFormat)
-import Ecluse.Core.Registry.MirrorUpload (MirrorReadData (..), inventoryFiles, inventoryReadData)
+import Ecluse.Core.Registry.MirrorUpload (inventoryFiles, inventoryReadData)
+import Ecluse.Core.Registry.Npm.Mirror (pattern NpmMirrorRead)
 import Ecluse.Core.Registry.PyPI.Adapter (pypiAdapter)
 import Ecluse.Core.Registry.PyPI.Document (simpleEnvelope, simpleFiles)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
+import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat, pattern PyPIMirrorRead)
 import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsMirrorDocuments, rubyGemsStateFormat)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), FailureAlignment (FailDeny), Rule (AllowByIdentity, DenyByIdentity, DenyIfCve), RuleVerdict (Deny))
@@ -594,8 +596,7 @@ nativeWith companion bytes status numbers request respond = case dropWhileEnd T.
         let body = case inventoryReadData inventory of
                 PyPIMirrorRead document -> encode (Object (KeyMap.insert "files" (fromListValue (map snd (simpleFiles document))) (simpleEnvelope document)))
                 NpmMirrorRead fields -> encode (Object fields)
-                CargoMirrorRead _ -> "unsupported fixture source"
-                RubyGemsMirrorRead _ -> "unsupported fixture source"
+                _ -> "unsupported fixture source"
         respond (responseLBS status [("Content-Type", "application/vnd.pypi.simple.v1+json")] body)
     _ -> respond (responseLBS status [] bytes)
 

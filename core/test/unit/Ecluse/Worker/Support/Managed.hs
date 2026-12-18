@@ -1,7 +1,8 @@
+{-# LANGUAGE ImportQualifiedPost #-}
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
-{-# LANGUAGE ImportQualifiedPost #-}
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Controlled native writes and durable records exercise the production worker orchestration.
 module Ecluse.Worker.Support.Managed (
@@ -26,12 +27,13 @@ import Ecluse.Core.Mirror.State.Internal (StateRevision (..), VerifiedCompanionB
 import Ecluse.Core.Package
 import Ecluse.Core.Queue (MirrorJob (..))
 import Ecluse.Core.Registry (PublishError (PublishError), PublishFault (PublishRejected, PublishSourceUnavailable))
-import Ecluse.Core.Registry.CachedDocument (cargoCached, pypiSimpleCached, rubyGemsCached)
+import Ecluse.Core.Registry.CachedDocument (pypiSimpleCached)
 import Ecluse.Core.Registry.Metadata (VersionDoc (..), VersionEvaluation (VersionPresent))
 import Ecluse.Core.Registry.MirrorUpload
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
+import Ecluse.Core.Registry.Npm.Mirror (pattern NpmMirrorRead)
 import Ecluse.Core.Registry.Publish.Internal (MirrorPublish (..), PreparedMirrorUpload (..), PreparedMirrorVersion (..))
-import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
+import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat, pattern PyPIMirrorRead)
 import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Worker.Job (JobOutcome, processJob)
 import Ecluse.Core.Worker.Types (WorkerMirrorState (..), WorkerPolicy (..), WorkerStateBudget (..))
@@ -110,10 +112,8 @@ sourceDocument :: MirrorInventory -> VersionDoc
 sourceDocument inventory = VersionDoc (inventoryDetails inventory) raw
   where
     raw = case inventoryReadData inventory of
-        PyPIMirrorRead document -> Just (fst pypiSimpleCached document)
         NpmMirrorRead _ -> Nothing
-        CargoMirrorRead document -> Just (fst cargoCached document)
-        RubyGemsMirrorRead document -> Just (fst rubyGemsCached document)
+        readData -> Just (mirrorReadDocument readData)
 
 fixtureStore :: StateTarget -> IORef (Maybe ProjectMirrorRecord) -> IORef Int -> IORef (Maybe MirrorStateFault) -> IORef (Map Text ByteString) -> MirrorState
 fixtureStore target record revision fault companions =

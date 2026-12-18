@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Retained graph growth checks are independent of the active-work accounting formula.
 module Ecluse.Core.Mirror.State.WeightSpec (spec) where
@@ -24,11 +25,11 @@ import Ecluse.Core.Mirror.State.Codec (chargedDecodeProjectRecord)
 import Ecluse.Core.Mirror.State.Internal
 import Ecluse.Core.Mirror.State.Weight
 import Ecluse.Core.Package
-import Ecluse.Core.Registry.MirrorUpload (MirrorReadData (RubyGemsMirrorRead), inventoryDetails)
+import Ecluse.Core.Registry.MirrorUpload (inventoryDetails)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (gemRows), GemRow (grSource))
-import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsStateFormat)
+import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsStateFormat, pattern RubyGemsMirrorRead)
 import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Server.Cache.Types (Source (Source), fullKey)
 import Ecluse.Core.Server.MemoryModel (saturatingCharge)
