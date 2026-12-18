@@ -254,9 +254,8 @@ runFullRead (prefix, router, credential) name runtime deps ticket public = do
             then fetchPublicOriginObserved (const pass) deps runtime ticket part name
             else fetchPrivateOriginObserved (const pass) deps runtime part Nothing name
 
--- A dense or minimal-body listing's bytes pay less than its floors, so its read keeps them once it completes.
--- Versions and files pay the release floor, and every other entry the finished document keeps the entry floor.
--- The dense npm document keeps its tags, and drops its timestamps, which name no version.
+-- A listing whose bytes pay less than its floors keeps them: the release floor per version or file, the
+-- entry floor per other kept entry. The dense npm document keeps its tags and drops its timestamps.
 keptFloorSpec :: Spec
 keptFloorSpec = describe "full npm and PyPI read payments" $
     for_ floorListings $ \(ecosystem, mount, name, (shape, body), (releases, others)) ->
