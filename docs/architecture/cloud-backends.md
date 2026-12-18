@@ -72,8 +72,8 @@ operator manual. Worker deletion remains outside this interface.
 
 Cargo and RubyGems records follow the same rules with their own source rows. A Cargo record keeps
 each original crates.io index row at its record coordinate, and a RubyGems record keeps each
-platform row with its compact-index object as a companion. Neither has a project envelope, and a
-record written in one ecosystem's format does not reopen in another's.
+platform row with its original compact specification (`.gemspec.rz`) as a companion. Neither has a
+project envelope, and a record written in one ecosystem's format does not reopen in another's.
 
 Physical uploads become visible incrementally. Écluse checks caller-authorised private metadata
 before one conditional project-state read. It combines private locations with retained source
