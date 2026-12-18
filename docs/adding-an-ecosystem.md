@@ -28,13 +28,15 @@ Each ruling below binds the next ecosystem too. Raise a conflict with the owner 
 8. **A client upload is read under the byte gate before it takes a serve CPU slot.** (#1894)
 9. **The threat model stays complete.** Extend every ecosystem list the change touches. An accepted residual that gains an ecosystem is the owner's call. (#1896)
 10. **A configuration key has one meaning on every ecosystem.** A registry-wide bound is a fixed, documented structural ceiling, never a reuse of a per-package limit. (#1902)
-11. **Refusal statuses match across ecosystems.** An exception needs a protocol reason, such as Cargo's credential-provider retry on `401`. Registry management operations that Écluse does not relay, such as yank, ownership and search, answer a documented `501` on every ecosystem, as npm's dist-tag routes do. (#1904)
+11. **Refusal statuses match across ecosystems.** An exception needs a protocol reason, such as Cargo's credential-provider retry on `401`. (#1904)
 12. **`url` reads and `uploadUrl` writes, on every target.** `uploadUrl` is required exactly where the protocol separates the read and write endpoints, and refused where the write address derives from `url`. (#1905)
 13. **A configured private upstream that fails stops serving.** It never falls back to public-only content, because a public namesake can silently replace a private package. First-party declarations cannot be relied on to close that gap. (#1906)
 14. **A count limit exists only where no byte, memory or deadline bound covers the work.** It refuses mid-stream. Prefer charging memory per entry to adding a count. (#1903)
 15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Mirror read data, first-party grammar and rule blocks come from the adapter, never from a closed sum over ecosystems in shared code. (#1909, #1925)
 16. **No package may make a client fetch from outside Écluse.** First-party publication refuses dependency sources that point outside the registry. A default-active rule denies public versions that carry them. (#1895, #1910)
 
+Cargo's and RubyGems' yank, ownership and search routes answer a documented `501` rather than the `404` of an unrouted path, as npm's search and dist-tag routes do.
+npm's owner and unpublish writes under `/-rev/` are not routed yet and still answer `404`.
 Every name that crosses a boundary, such as a queue message or a store listing, goes through the ecosystem's own name grammar before Écluse acts on it.
 The SQS mirror job reader and the CodeArtifact listing reader switch on the ecosystem so that a refusal keeps its parse error, so a new ecosystem adds an arm to each.
 A listing whose public document lacks a recorded version answers with the versions the public still holds, on every ecosystem, and keeps `503` for a public outage. (#1939)
