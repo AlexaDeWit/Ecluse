@@ -160,6 +160,19 @@ codecSpec = describe "the npm codec" $ do
                     ?~ "babel"
         packagesOfPage Npm [scoped] `shouldBe` Right [babelCore]
 
+    it "refuses an npm listing name outside the npm grammar" $ do
+        packageNameFrom Npm (Just "babel") "p@g" `shouldSatisfy` isLeft
+        packageNameFrom Npm Nothing "bad name" `shouldSatisfy` isLeft
+        packagesOfPage Npm [CA.newPackageSummary & CAL.packageSummary_package ?~ "bad name"] `shouldSatisfy` isLeft
+
+    it "reads PyPI listing names through the project grammar and refuses namespaces" $ do
+        packageNameFrom PyPI Nothing "zope.interface" `shouldBe` Right (mkPackageName PyPI Nothing "zope.interface")
+        packageNameFrom PyPI (Just "") "zope.interface" `shouldBe` Right (mkPackageName PyPI Nothing "zope.interface")
+        for_ [Just "scope", Just " "] $ \namespace ->
+            packageNameFrom PyPI namespace "valid-name" `shouldSatisfy` isLeft
+        for_ ["", "bad/name", "bad name", "-leading"] $ \raw ->
+            packageNameFrom PyPI Nothing raw `shouldSatisfy` isLeft
+
     it "retains Cargo's published case and separators without a namespace" $ do
         fmap renderPackageName (packageNameFrom Cargo Nothing "Published_Name") `shouldBe` Right "Published_Name"
         fmap renderPackageName (packageNameFrom Cargo (Just "") "Published_Name") `shouldBe` Right "Published_Name"

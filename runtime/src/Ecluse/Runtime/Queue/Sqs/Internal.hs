@@ -39,7 +39,7 @@ import Lens.Micro ((?~), (^.))
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
 import Ecluse.Core.Fault (TransportFault)
-import Ecluse.Core.Package (PackageName, WireNameRefusal (..), mkPackageName, mkScope, unnamespacedWireName)
+import Ecluse.Core.Package (PackageName, WireNameRefusal (..), unnamespacedWireName)
 import Ecluse.Core.Queue (
     DeadLetterTerminus (TerminusAbsent, TerminusAttached),
     DeliveryBudget (DeliveryBudget),
@@ -57,6 +57,7 @@ import Ecluse.Core.Queue.Lease (ReceiptLease, monotonicNow, receiptLease)
 import Ecluse.Core.Registry (parseErrorMessage)
 import Ecluse.Core.Registry.Cargo.Project qualified as Cargo
 import Ecluse.Core.Registry.Npm.Project (projectName)
+import Ecluse.Core.Registry.PyPI.Project qualified as PyPI
 import Ecluse.Core.Registry.RubyGems.Project qualified as RubyGems
 import Ecluse.Core.Security.Egress (RegistryUrl)
 import Ecluse.Core.Text (nonBlank, readDecimalText)
@@ -286,15 +287,13 @@ dropReasonLabel = \case
     MissingReceipt -> "missing receipt"
     UndecodableBody -> "undecodable body"
 
-{- | Read npm, Cargo and RubyGems identities through their grammars before the worker accepts them.
-PyPI names pass as given.
--}
+-- | Read every ecosystem's identity through its own grammar before the worker accepts it.
 mirrorJobPackage :: Ecosystem -> Maybe Text -> Text -> Either Text PackageName
 mirrorJobPackage eco namespace rawName = case eco of
     Npm -> first parseErrorMessage (projectName npmWireName)
     Cargo -> unnamespaced "Cargo" Cargo.projectName
     RubyGems -> unnamespaced "RubyGems" RubyGems.projectName
-    PyPI -> Right (mkPackageName eco (mkScope <$> namespace) rawName)
+    PyPI -> unnamespaced "PyPI" PyPI.projectName
   where
     npmWireName = maybe rawName (\ns -> "@" <> ns <> "/" <> rawName) namespace
     unnamespaced label parse = first (refusal label) (unnamespacedWireName parse namespace rawName)
