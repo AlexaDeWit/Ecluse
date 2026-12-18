@@ -466,10 +466,11 @@ serveMergedPackument serving evalCtx record privResult pubResult
             for_ dropped $ \(upstream, url, manifest) -> logVersionlessRefusal name upstream url (length (infoInvalidEntries (manifestInfo manifest)))
             noServeableVersions serving (ctxAdvisoryEtag evalCtx) refused [malformedEntries [upstream | (upstream, _, _) <- dropped]]
     origins = [("the private upstream", maybe "" registryUrlText (pdPrivateBaseUrl deps), privResult), ("the public upstream", registryUrlText (pdPublicBaseUrl deps), pubResult)]
-    -- Beside a private 404, a coordinate lookup releases the recorded versions the public document lacks too, so
-    -- their artifacts answer 404 as on Cargo and PyPI. A listing keeps them.
+    -- Beside a private 404, a recorded version the public document lacks is gone from both upstreams. It leaves the
+    -- coverage requirement, so a coordinate lookup answers 404 and a listing serves what the public still holds. A
+    -- public outage supplies no document and keeps every recorded version required.
     goneFromBoth pending = case originManifest pubResult of
-        Just manifest | isJust (psvAbsent serving), settledAbsence privResult -> Map.keysSet (Map.withoutKeys pending (Map.keysSet (infoVersions (manifestInfo manifest))))
+        Just manifest | settledAbsence privResult -> Map.keysSet (Map.withoutKeys pending (Map.keysSet (infoVersions (manifestInfo manifest))))
         _ -> Set.empty
     noRecordedCopy = either (const False) (\(_, managed, _) -> isNothing managed) views
     deps = psvDeps serving

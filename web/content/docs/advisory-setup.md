@@ -48,6 +48,18 @@ pilot compile --ecosystem npm --out /var/lib/ecluse/advisories --upload
 pilot compile --ecosystem pypi --out /var/lib/ecluse/advisories --upload
 ```
 
+**Container arguments: Cargo**
+
+```bash
+pilot compile --ecosystem cargo --out /var/lib/ecluse/advisories --upload
+```
+
+**Container arguments: RubyGems**
+
+```bash
+pilot compile --ecosystem rubygems --out /var/lib/ecluse/advisories --upload
+```
+
 Confirm each compile succeeds before starting admission roles that need its database. Then keep publication running on your chosen schedule.
 
 ## Understand what changes {#changes}

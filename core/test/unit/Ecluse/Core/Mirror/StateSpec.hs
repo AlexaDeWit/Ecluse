@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Interrupted copies retain every admitted identity and source fragment across conditional updates.
 module Ecluse.Core.Mirror.StateSpec (spec) where
@@ -23,7 +24,7 @@ import Ecluse.Core.Package.Entry (EntryKey (ArrayEntry))
 import Ecluse.Core.Registry.MirrorUpload
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Document (simpleEnvelope, simpleFiles)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
+import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat, pattern PyPIMirrorRead)
 import Ecluse.Core.Security (Limits (..), defaultLimits)
 import Ecluse.Core.Server.Admission.Meter (newChargeRegion)
 import Ecluse.Core.Server.MemoryModel (bufferedChunkCharge, decodedDocumentCharge)
@@ -211,9 +212,7 @@ spec = describe "durable mirror expectations" $ do
         for_ (Map.elems (recordVersions updated)) $ \version ->
             for_ (versionFragments version) $ \fragment -> case fragmentReadData fragment of
                 PyPIMirrorRead document -> simpleEnvelope document `shouldBe` mempty
-                NpmMirrorRead _ -> expectationFailure "unexpected npm fragment"
-                CargoMirrorRead _ -> expectationFailure "unexpected Cargo fragment"
-                RubyGemsMirrorRead _ -> expectationFailure "unexpected RubyGems fragment"
+                other -> expectationFailure ("unexpected fragment " <> show other)
         encoded <- expectRight (encodeProjectRecord pypiStateFormat defaultLimits updated)
         chargedDecodeProjectRecord pypiStateFormat (const (pure ())) defaultLimits target mirrorPackage encoded `shouldReturn` Right updated
         Map.keys (recordVersions updated) `shouldBe` ["1", "2"]

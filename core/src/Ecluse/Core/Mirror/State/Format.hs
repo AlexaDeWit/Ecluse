@@ -20,7 +20,7 @@ import Ecluse.Core.Package (PackageDetails)
 import Ecluse.Core.Registry (CompanionRequirement)
 import Ecluse.Core.Registry.MirrorUpload (MirrorReadData)
 
--- | One format's operations on its own 'MirrorReadData' constructor. Another format's read data yields the neutral result each field names.
+-- | One format's operations on the 'MirrorReadData' its own adapter made. Another format's read data yields the neutral result each field names.
 data MirrorStateFormat = MirrorStateFormat
     { msfKind :: Text
     -- ^ The @kind@ a stored source carries. A record whose source names another kind does not decode.

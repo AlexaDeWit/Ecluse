@@ -11,7 +11,7 @@ kind = "Guide"
 reference = "/docs/quick-start/"
 +++
 
-Python | [Switch to npm](@/docs/try-npm.md)
+Python | Switch to [npm](@/docs/try-npm.md), [Cargo](@/docs/try-cargo.md) or [RubyGems](@/docs/try-rubygems.md)
 
 ## 1. Start the proxy {#start}
 

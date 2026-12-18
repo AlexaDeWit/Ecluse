@@ -13,6 +13,35 @@ The [Cargo integration map](cargo-readiness.md) links its native contract and im
 | Configuration keys and defaults | [config/default.yaml](../config/default.yaml) |
 | Supported operator behaviour | [Operator manual](../web/content/docs/) |
 
+## Rulings every ecosystem follows
+
+The audit of Cargo (#1884) and RubyGems (#1890) found choices that the owner later corrected.
+Each ruling below binds the next ecosystem too. Raise a conflict with the owner before writing code that departs from one.
+
+1. **Écluse is the consumer's only source.** Each ecosystem has one merged view. A native rule that says a merge is "not allowed" is an owner decision, never a reason to split endpoints. Consumers never fetch from the public registry directly. (#1895)
+2. **Pulls read `privateUpstream` with the caller's credential.** The mirror target is write-only under Écluse's token. The publication target is never a read source. (#1895)
+3. **The serve path never inspects archives.** A rule whose fact is not in registry metadata refuses boot for that ecosystem through `adapterRuleBlocks`. It does not fetch artifacts on the serve path. (#1892)
+4. **A rule means the same on every ecosystem.** Make a rule act where it can, and rely on upstream where upstream already enforces it. Block a rule only when its fact cannot exist anywhere. (#1897)
+5. **Fault handling follows the merged-listing design.** One upstream's outage leaves the other's content available. A malformed entry is dropped on its own and logged. An input bound breach answers `502`. When nothing resolves, the answer is an error, never an empty `200`. (#1899, building on #23, #258 and #353)
+6. **Observability matches the other ecosystems.** Native reads go through the shared fetch recording (`recordedFetch`), cache metrics, spans, serve decisions and failure logs. No read path is silent. (#1899)
+7. **An archive read that authorises an action agrees with the client's and the target's reader.** Refuse an ambiguous archive, such as one with extended tar headers or a prefixed member name, rather than adding a reading dialect. (#1893)
+8. **A client upload is read under the byte gate before it takes a serve CPU slot.** (#1894)
+9. **The threat model stays complete.** Extend every ecosystem list the change touches. An accepted residual that gains an ecosystem is the owner's call. (#1896)
+10. **A configuration key has one meaning on every ecosystem.** A registry-wide bound is a fixed, documented structural ceiling, never a reuse of a per-package limit. (#1902)
+11. **Refusal statuses match across ecosystems.** An exception needs a protocol reason, such as Cargo's credential-provider retry on `401`. (#1904)
+12. **`url` reads and `uploadUrl` writes, on every target.** `uploadUrl` is required exactly where the protocol separates the read and write endpoints, and refused where the write address derives from `url`. (#1905)
+13. **A configured private upstream that fails stops serving.** It never falls back to public-only content, because a public namesake can silently replace a private package. First-party declarations cannot be relied on to close that gap. (#1906)
+14. **A count limit exists only where no byte, memory or deadline bound covers the work.** It refuses mid-stream. Prefer charging memory per entry to adding a count. (#1903)
+15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Mirror read data, first-party grammar and rule blocks come from the adapter, never from a closed sum over ecosystems in shared code. (#1909, #1925)
+16. **No package may make a client fetch from outside Écluse.** First-party publication refuses dependency sources that point outside the registry. A default-active rule denies public versions that carry them. (#1895, #1910)
+
+Cargo's and RubyGems' yank, ownership and search routes answer a documented `501` rather than the `404` of an unrouted path, as npm's search and dist-tag routes do.
+npm's owner and unpublish writes under `/-rev/` are not routed yet and still answer `404`.
+Every name in a queue message or a store listing goes through the ecosystem's own name grammar before Écluse acts on it.
+The SQS mirror job reader and the CodeArtifact listing reader each switch on the ecosystem, so a new ecosystem adds an arm to each.
+The SQS reader's refusal keeps the parse error, and the CodeArtifact reader's names the ecosystem.
+Beside a private `404`, the listing of a recorded name whose public document lacks a recorded version serves the versions the public still holds, or answers `404` when none remains, and keeps `503` for a public outage. (#1939)
+
 ## 1. Establish the native contract
 
 Read the registry and client specifications before choosing an existing adapter to copy.
@@ -152,7 +181,7 @@ Do not add a dormant codec or publish helper without an active caller.
 
 Declare `AdapterPublish.publishMirrorRequirements`, `publishUploadEndpoint` and `publishIdentity` in [Adapter.Capability](../core/src/Ecluse/Core/Registry/Adapter/Capability.hs).
 `MirrorRequirements` selects cached or charged worker reads and native or durable version state.
-It also carries the format's [MirrorStateFormat](../core/src/Ecluse/Core/Mirror/State/Format.hs), which every mirroring adapter declares for its `MirrorReadData` constructor.
+It also carries the format's [MirrorStateFormat](../core/src/Ecluse/Core/Mirror/State/Format.hs), which every mirroring adapter declares beside its read format.
 The format says how mirror state stores, decodes, charges and weighs the retained read data, which project fields a record keeps once, and which files need a metadata companion.
 Durable version state also carries the format's [MirrorDocuments](../core/src/Ecluse/Core/Mirror/Documents.hs): the restore, ordering, entry rekeying and listing assembly of managed documents.
 Composition binds the state format to the mount's state store, mirror view and worker, and the documents to the mirror view. Mirror state names no ecosystem.
@@ -190,8 +219,10 @@ npm is the one-tarball instance. PyPI includes every wheel, sdist, and declared 
 Cargo pairs one verified archive with its retained original index row and source identity.
 Native target publication cannot prove those source fields. See [Cargo integration](architecture/registry-model.md#cargo-integration).
 Native archive extraction and publication formats stay separate when their meanings differ.
-[MirrorUpload.mirrorReadDocument](../core/src/Ecluse/Core/Registry/MirrorUpload/Internal.hs) reconstructs retained native source documents without encoding or reparsing.
-A new format adds its `MirrorReadData` constructor there, with its pairing, restriction and validation.
+Each mirroring adapter declares a [MirrorReadFormat](../core/src/Ecluse/Core/Registry/MirrorUpload/Internal.hs) in its own `Mirror` module, with a pattern synonym that wraps and matches its `MirrorReadData`.
+The format restores the retained native source document without encoding or reparsing, pairs it with an admitted snapshot, restricts it to selected coordinates, and validates it against the admitted facts.
+Shared mirror code checks the ecosystem first and names no format, so a new ecosystem adds no constructor or branch there.
+Pin a new format's pairing, matching and refusals in the [mirror upload spec](../core/test/unit/Ecluse/Core/Registry/MirrorUpload/InternalSpec.hs).
 The [state codec](../core/src/Ecluse/Core/Mirror/State/Codec.hs) persists and restores native payloads through the declared state format.
 A durable-state declaration does not add another protocol's source reconstruction or completion proof.
 Neither the worker nor a completion mechanism gains Dredger's deletion authority.

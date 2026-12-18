@@ -154,7 +154,7 @@ npmTelemetryFixture =
             concreteMetadata "npm/telemetry-read" "npm/telemetry" ["read", "mirror", "telemetry", "client-install"] ["npm", "node"] ["proxy", "nginx", "verdaccio", "collector"]
         }
 
--- | Alternating npm and pip clients behind one proxy.
+-- | Alternating npm, pip, Cargo and Bundler clients behind one proxy.
 mixedRegistryFixture :: ConcreteFixture Group
 mixedRegistryFixture =
     ConcreteFixture
@@ -170,7 +170,7 @@ mixedRegistryFixture =
                     [ Case "mixed/alternating-clients" ["mixed"]
                     ]
                 , groupCapabilities = ["read", "mirror", "client-install"]
-                , groupPrerequisites = ["docker", "image", "openssl", "tar", "npm", "node", "python3", "pip", "cargo", "rustc"]
+                , groupPrerequisites = ["docker", "image", "openssl", "tar", "npm", "node", "python3", "pip", "cargo", "rustc", "ruby", "bundler-4.0.23"]
                 , groupResources = ["proxy", "nginx", "verdaccio"]
                 , groupIsolation = ["docker-daemon-exclusive", "group-mutable-state", "serial-cases"]
                 }

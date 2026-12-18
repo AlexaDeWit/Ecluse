@@ -560,7 +560,7 @@ The native modules retain scenario providers. The fixed suite declarations regis
 
 | Case ID | Original assertion |
 |---|---|
-| `mixed/alternating-clients` | serves npm, pip and Cargo installs before a second npm install |
+| `mixed/alternating-clients` | serves npm, pip, Cargo and Bundler installs before a second npm install |
 
 ## Integration registration and native traceability
 

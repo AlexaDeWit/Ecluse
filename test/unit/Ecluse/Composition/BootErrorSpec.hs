@@ -157,6 +157,9 @@ renderBootErrorSpec = describe "renderBootError" $
             `shouldNotSatisfy` infixed "AWS_ENDPOINT_URL_SQS"
         renderBootError (CodeArtifactMintFailed ("ECLUSE_MOUNTS__NPM__MIRROR_TARGET" :| []) "AccessDenied") `shouldSatisfy` infixed "transient"
         renderBootError (FirstPartyMissing Npm) `shouldSatisfy` infixed "ECLUSE_MOUNTS__NPM__FIRST_PARTY"
+        for_ [(Npm, "at least one scope "), (PyPI, "at least one distribution or prefix "), (Cargo, "at least one crate or prefix "), (RubyGems, "at least one gem or prefix ")] $ \(eco, shape) -> do
+            renderBootError (FirstPartyMissing eco) `shouldSatisfy` infixed shape
+            renderBootError (FirstPartyMissing eco) `shouldNotSatisfy` infixed (if eco == Npm then "PyPI" else "npm")
         renderBootError (MirrorCompanionMismatch RubyGems) `shouldSatisfy` infixed "ECLUSE_MOUNTS__RUBYGEMS__MIRROR_TARGET"
         renderBootError (MirrorCompanionMismatch RubyGems) `shouldSatisfy` infixed "native metadata companions"
         renderBootError (PublishStaticCredentialNeedsEdge Npm TagVerdaccio) `shouldSatisfy` infixed "ECLUSE_MOUNTS__NPM__PUBLICATION_TARGET__VERDACCIO__TOKEN"

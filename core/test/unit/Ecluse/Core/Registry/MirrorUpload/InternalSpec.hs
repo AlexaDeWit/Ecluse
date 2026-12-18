@@ -1,11 +1,12 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Whole-version membership, retained source coordinates, and verified publication bytes.
 module Ecluse.Core.Registry.MirrorUpload.InternalSpec (spec) where
 
-import Data.Aeson (Value (Bool, Null, Object, String), object, (.=))
+import Data.Aeson (Object, Value (Bool, Null, Object, String), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
@@ -13,21 +14,49 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Test.Hspec
 
-import Ecluse.Core.Package (Artifact (..), CoreMetadata (MetadataAvailable), Hash, HashAlg (SHA1, SHA256, SHA512, SRI), PackageDetails (..), hashAlg, hashValue, renderHashAlg)
+import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
+import Ecluse.Core.Package (Artifact (..), CoreMetadata (MetadataAvailable), Hash, HashAlg (SHA1, SHA256, SHA512, SRI), PackageDetails (..), hashAlg, hashValue, mkPackageName, renderHashAlg)
 import Ecluse.Core.Package.Entry (EntryKey (ArrayEntry, RecordEntry))
 import Ecluse.Core.Registry (PublishFault (PublishSourceUnavailable))
 import Ecluse.Core.Registry.CachedDocument (cargoCached, pypiSimpleCached)
 import Ecluse.Core.Registry.Cargo.Document (cargoDocument, cargoRecords)
+import Ecluse.Core.Registry.Cargo.Mirror (cargoReadFormat, pattern CargoMirrorRead)
 import Ecluse.Core.Registry.Metadata (VersionDoc (..))
 import Ecluse.Core.Registry.MirrorUpload.Internal
+import Ecluse.Core.Registry.Npm.Mirror (npmReadFormat, pattern NpmMirrorRead)
 import Ecluse.Core.Registry.PyPI.Document (simpleDocument, simpleEnvelope, simpleFiles)
-import Ecluse.Test.Package (hexSha256Of, hexSha512Of, pypiVersion, sampleArtifact, sampleDetails, sriSha256Of, unsafeHash, unscopedPyPI, validSha1)
+import Ecluse.Core.Registry.PyPI.Mirror (pypiReadFormat, pattern PyPIMirrorRead)
+import Ecluse.Core.Registry.RubyGems.Document (GemDocument (GemDocument))
+import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsReadFormat, pattern RubyGemsMirrorRead)
+import Ecluse.Test.Package (hexSha256Of, hexSha512Of, npmVersion, pypiVersion, sampleArtifact, sampleDetails, sriSha256Of, unsafeHash, unscopedNpm, unscopedPyPI, validSha1)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestRecord)
 import Ecluse.Test.Registry.Cargo.Publish (cargoSourceVersion)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
 spec = do
+    describe "adapter-declared read formats" $ do
+        it "pairs each format's restored document with the same fields" $ do
+            pairedAgain npmReadFormat npmFields
+            pairedAgain pypiReadFormat (simpleDocument mempty [(ArrayEntry 0, object ["filename" .= wheelName])])
+            pairedAgain cargoReadFormat (cargoDocument [(RecordEntry 7, cargoTestRecord "1.0.0")])
+            pairedAgain rubyGemsReadFormat gemFields
+        it "matches each format's fields only through its own pattern" $
+            for_ (zip [0 :: Int ..] readSamples) $ \(index, readData) ->
+                [match readData | match <- readMatchers] `shouldBe` [position == index | position <- [0 .. length readMatchers - 1]]
+        it "compares fields only within one format" $
+            for_ (zip [0 :: Int ..] readSamples) $ \(index, readData) ->
+                [readData == other | other <- readSamples] `shouldBe` [position == index | position <- [0 .. length readSamples - 1]]
+        it "restricts coordinates through each format's own rule" $ do
+            mrfRestrict npmReadFormat Set.empty npmFields `shouldBe` npmFields
+            mrfRestrict pypiReadFormat (Set.singleton (ArrayEntry 7)) (simpleDocument mempty [(ArrayEntry 0, Null), (ArrayEntry 7, Bool True)])
+                `shouldBe` simpleDocument mempty [(ArrayEntry 7, Bool True)]
+            mrfRestrict cargoReadFormat Set.empty (cargoDocument [(RecordEntry 7, Null)]) `shouldBe` cargoDocument []
+        it "refuses each format's fields for a package of another ecosystem before its own validation" $ do
+            let npmDetails = sampleDetails (unscopedNpm "demo") (npmVersion "1.0.0")
+                pypiDetails = sampleDetails (unscopedPyPI "demo") (pypiVersion "1")
+            for_ [(pypiDetails, NpmMirrorRead npmFields), (npmDetails, PyPIMirrorRead (simpleDocument mempty [])), (npmDetails, CargoMirrorRead (cargoDocument [])), (npmDetails, RubyGemsMirrorRead gemFields)] $ \(details, readData) ->
+                restoreMirrorFragment details readData `shouldBe` Left (PublishSourceUnavailable "the source fields belong to another ecosystem")
     describe "Cargo durable source facts" $ do
         it "preserves the exact row, coordinate, filename and checksum in a selected fragment" $ do
             let row = cargoTestRecord "1.0.0"
@@ -213,6 +242,28 @@ spec = do
         expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel"), unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
         expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SRI (sriSha256Of "wheel")]} `shouldBe` True
         expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+
+npmFields :: Object
+npmFields = KeyMap.fromList [("name", String "demo"), ("version", String "1.0.0")]
+
+gemFields :: GemDocument
+gemFields = GemDocument (mkPackageName RubyGems Nothing "demo") "---\n" []
+
+-- | One sample per format, in the order of 'readMatchers'.
+readSamples :: [MirrorReadData]
+readSamples = [NpmMirrorRead npmFields, PyPIMirrorRead (simpleDocument mempty []), CargoMirrorRead (cargoDocument []), RubyGemsMirrorRead gemFields]
+
+readMatchers :: [MirrorReadData -> Bool]
+readMatchers =
+    [ \case NpmMirrorRead _ -> True; _ -> False
+    , \case PyPIMirrorRead _ -> True; _ -> False
+    , \case CargoMirrorRead _ -> True; _ -> False
+    , \case RubyGemsMirrorRead _ -> True; _ -> False
+    ]
+
+-- | The document a format restores reads back as the same fields, so a pairing check accepts it.
+pairedAgain :: (Eq a, Show a) => MirrorReadFormat a -> a -> Expectation
+pairedAgain format fields = mrfPaired format (mrfDocument format fields) `shouldBe` Just fields
 
 wheelName, sdistName :: Text
 wheelName = "demo-1.0-py3-none-any.whl"

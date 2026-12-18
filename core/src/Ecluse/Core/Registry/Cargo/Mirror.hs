@@ -1,15 +1,20 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 
 -- | Managed index files restore each retained row unchanged.
 module Ecluse.Core.Registry.Cargo.Mirror (
+    pattern CargoMirrorRead,
+    cargoReadFormat,
     cargoMirrorDocuments,
     cargoStateFormat,
 ) where
 
 import Data.Aeson (object, (.:), (.=))
 
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
 import Ecluse.Core.Mirror.Documents (MirrorDocuments (..))
 import Ecluse.Core.Mirror.State (MirrorVersion, fragmentDetails, fragmentReadData, versionFragments)
 import Ecluse.Core.Mirror.State.Codec (forceSourceEntries, parseSourceEntries, sourceEntries, sourceEntriesCharge)
@@ -17,13 +22,31 @@ import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (..), noProjectEnvelop
 import Ecluse.Core.Mirror.State.Weight (fragmentShellAllowance, sourceEntriesWeight)
 import Ecluse.Core.Package (Artifact (..), PackageDetails (pkgArtifacts))
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
+import Ecluse.Core.Registry (PublishFault (PublishSourceUnavailable))
 import Ecluse.Core.Registry.CachedDocument (cargoCached, cargoPacked)
-import Ecluse.Core.Registry.Cargo.Document (cargoDocument, cargoRecords, packCargoDocument)
+import Ecluse.Core.Registry.Cargo.Document (CargoDocument, cargoDocument, cargoRecords, packCargoDocument)
 import Ecluse.Core.Registry.Cargo.Manifest (cratesIoIndex)
-import Ecluse.Core.Registry.Cargo.SourceState (cargoSourceCompanions)
+import Ecluse.Core.Registry.Cargo.SourceState (cargoSourceCompanions, restrictCargoDocument, validateCargoSource)
 import Ecluse.Core.Registry.Metadata (VersionDoc (..))
-import Ecluse.Core.Registry.MirrorUpload (MirrorReadData (CargoMirrorRead))
+import Ecluse.Core.Registry.MirrorUpload (MirrorReadData, MirrorReadFormat (..), mirrorReadAs, mirrorReadData)
 import Ecluse.Core.Server.Cache.VersionWeight.Fields (retainedRawWeight)
+
+-- | Original crates.io rows. Their stored source identity never grants target transport authority.
+pattern CargoMirrorRead :: CargoDocument -> MirrorReadData
+pattern CargoMirrorRead document <- (mirrorReadAs cargoReadFormat -> Just document)
+    where
+        CargoMirrorRead document = mirrorReadData cargoReadFormat document
+
+-- | Rows keep their record coordinates, and validation checks each row against its admitted artifact.
+cargoReadFormat :: MirrorReadFormat CargoDocument
+cargoReadFormat =
+    MirrorReadFormat
+        { mrfEcosystem = Cargo
+        , mrfDocument = fst cargoCached
+        , mrfPaired = snd cargoCached
+        , mrfRestrict = restrictCargoDocument
+        , mrfValidate = \details -> first PublishSourceUnavailable . validateCargoSource details
+        }
 
 -- | Versions follow their original index positions, so a restored row keeps its original record coordinate until rebasing.
 cargoMirrorDocuments :: MirrorDocuments

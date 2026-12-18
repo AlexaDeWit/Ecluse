@@ -147,7 +147,8 @@ That identity does not select Git transport when source replacement uses a spars
 
 Cargo appends `/api/v1/crates/new` to `api`, producing `PUT /cargo/api/v1/crates/new`.
 Do not append another `/api` to the configured client registry.
-The proxy supports publication, not registry management operations such as yank or unyank.
+The proxy supports publication, not registry management operations.
+Yank, unyank, owner and search requests under `/api/v1/crates` answer `501`, as npm's dist-tag and search routes do.
 
 Écluse discovers an upstream registry only after the operation obtains its caller or service credential.
 Boot performs no registry discovery, and private discovery stays local to the request.
@@ -214,6 +215,7 @@ Git and local-path dependencies do not acquire registry admission guarantees.
 | `GET /quick/Marshal.4.8/<coordinate>.gemspec.rz` | Returns the exact admitted coordinate's validated native compact specification. |
 | `GET /gems/<coordinate>.gem` | Applies artifact admission and relays the selected archive. |
 | `POST /api/v1/gems` | Validates and relays an unchanged first-party `.gem` archive. Returns `405` without configured publication. |
+| `DELETE /api/v1/gems/yank`, `POST` and `DELETE /api/v1/gems/<gem>/owners`, `GET` of its `.json` and `.yaml` lists, and `GET /api/v1/search.json` or `.yaml` | Return `501`. Yank, ownership and search belong to the publication target or the public registry. |
 
 Read routes also accept `HEAD` under their response contracts.
 Bundler verifies streamed archives against the SHA-256 values from admitted `/info` metadata, including the first installation without a lockfile.
@@ -260,6 +262,8 @@ Dependencies, version constraints, required Ruby and RubyGems versions, checksum
 Malformed records and conflicting coordinates cannot supply an admitted version.
 Native builds remain allowed. RubyGems blocks active `DenyInstallTimeExecution`, `DenyIfYanked`, `DenyExternalDependencies`, `DenyIfDeprecated`, and `AllowScope` rules at boot.
 Unknown installation metadata does not prove that an archive executes no code.
+The age rule uses the newest archive upload time of the raw version. Missing or invalid time stays unknown.
+OSV `RubyGems` advisories use the existing freshness, malicious-package, and exact-fix rules.
 
 Private reads preserve the caller's complete Basic credential pair.
 A caller's publication keeps its complete native API-key header value and an optional validated `OTP` header.

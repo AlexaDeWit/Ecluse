@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Paired PyPI inventories, completed Cargo records and a managed view shared by state and serving tests.
 module Ecluse.Test.Mirror.State (
@@ -10,6 +11,7 @@ module Ecluse.Test.Mirror.State (
     mirrorSample,
     mirrorSource,
     withMirrorEnvelope,
+    cargoMirrorInventory,
     cargoMirrorRecord,
     mirrorViewWith,
 ) where
@@ -29,10 +31,11 @@ import Ecluse.Core.Mirror.State.Internal (StateRevision, retainVerifiedIdentity)
 import Ecluse.Core.Package
 import Ecluse.Core.Package.Entry (EntryKey (ArrayEntry, RecordEntry))
 import Ecluse.Core.Registry.Cargo.Document (cargoDocument)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat)
-import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, MirrorReadData (..), inventoryDetails, inventoryFiles, inventoryReadData, verifyMirrorBytes)
+import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat, pattern CargoMirrorRead)
+import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, MirrorReadData, inventoryDetails, inventoryFiles, inventoryReadData, verifyMirrorBytes)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Document (simpleDocument, simpleFiles)
+import Ecluse.Core.Registry.PyPI.Mirror (pattern PyPIMirrorRead)
 import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Server.Cache.Backend.Local (newLocalPool)
 import Ecluse.Core.Server.Cache.Types (StoreBudget (StoreBudget))
@@ -91,22 +94,31 @@ withMirrorEnvelope envelope inventory = case inventoryReadData inventory of
 
 -- | Complete one Cargo version per original index row at its position. Rows carry the fixture publication time and this archive's checksum.
 cargoMirrorRecord :: StateTarget -> PackageName -> ByteString -> [(Int, Value)] -> IO ProjectMirrorRecord
-cargoMirrorRecord target name archive rows = do
-    checksum <- expectRight (mkHash SHA256 (hexSha256Of archive))
-    foldM (retainRow checksum) Nothing rows >>= maybe (fail "no Cargo rows to retain") pure
+cargoMirrorRecord target name archive rows =
+    foldM retainRow Nothing rows >>= maybe (fail "no Cargo rows to retain") pure
   where
-    retainRow checksum previous (position, row) = do
-        version <- case row of
-            Object fields | Just (String vers) <- KeyMap.lookup "vers" fields -> pure vers
-            _ -> fail "Cargo row lacks its version"
-        let filename = renderPackageName name <> "-" <> version <> ".crate"
-            artifact = Artifact (RecordEntry position) filename ("https://static.crates.io/crates/" <> renderPackageName name <> "/" <> filename) [checksum] Nothing Nothing
-            details = PackageDetails name (mkVersion Cargo version) (Just (UTCTime (fromGregorian 2020 1 1) 0)) CodeExecUnknown DependencySourcesUnknown Available (artifact :| [])
-        inventory <- expectRight (restoreMirrorInventory details (CargoMirrorRead (cargoDocument [(RecordEntry position, row)])))
+    retainRow previous (position, row) = do
+        inventory <- cargoMirrorInventory name archive position row
         expected <- expectRight (extendProjectRecord cargoStateFormat defaultLimits target inventory previous)
+        version <- cargoRowVersion row
         let file :| _ = inventoryFiles inventory
         verified <- expectRight (verifyMirrorBytes file archive)
         Just <$> expectRight (retainVerifiedIdentity (mkVersion Cargo version) verified expected)
+
+-- | One admitted Cargo version for an original index row at its position, with this archive's checksum.
+cargoMirrorInventory :: PackageName -> ByteString -> Int -> Value -> IO MirrorInventory
+cargoMirrorInventory name archive position row = do
+    checksum <- expectRight (mkHash SHA256 (hexSha256Of archive))
+    version <- cargoRowVersion row
+    let filename = renderPackageName name <> "-" <> version <> ".crate"
+        artifact = Artifact (RecordEntry position) filename ("https://static.crates.io/crates/" <> renderPackageName name <> "/" <> filename) [checksum] Nothing Nothing
+        details = PackageDetails name (mkVersion Cargo version) (Just (UTCTime (fromGregorian 2020 1 1) 0)) CodeExecUnknown DependencySourcesUnknown Available (artifact :| [])
+    expectRight (restoreMirrorInventory details (CargoMirrorRead (cargoDocument [(RecordEntry position, row)])))
+
+cargoRowVersion :: Value -> IO Text
+cargoRowVersion = \case
+    Object fields | Just (String vers) <- KeyMap.lookup "vers" fields -> pure vers
+    _ -> fail "Cargo row lacks its version"
 
 -- | A bounded managed view with a supplied reader and no write or companion capabilities.
 mirrorViewWith :: MirrorStateFormat -> MirrorDocuments -> StateTarget -> (PackageName -> Maybe StateRevision -> IO (Either MirrorStateFault StateRead)) -> IO MirrorView

@@ -15,11 +15,12 @@ import Test.Hspec
 import UnliftIO.Async (concurrently)
 import UnliftIO.STM (checkSTM)
 
-import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, PyPI))
 import Ecluse.Core.Fault (TransportCause (TransportUnreachable), transportFault)
 import Ecluse.Core.Mirror.State
 import Ecluse.Core.Mirror.State.Internal (CompanionRef (..), projectKey)
-import Ecluse.Core.Package (Artifact (..), HashAlg (SHA256), PackageDetails (..), mkHash)
+import Ecluse.Core.Package (Artifact (..), HashAlg (SHA256), PackageDetails (..), mkHash, mkPackageName)
+import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat)
 import Ecluse.Core.Registry.MirrorUpload (inventoryDetails, inventoryFiles)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
@@ -34,6 +35,7 @@ import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Mirror.State
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Poll (retryingIO)
+import Ecluse.Test.Registry.Cargo.Fixtures (CargoRelease (releaseArchive), cargoIndexRecord, minimalCargoRelease)
 import Ecluse.Test.Support (expectRight)
 
 spec :: MinistackPool -> Spec
@@ -141,6 +143,25 @@ spec pool = aroundAll (withMinistack pool) $ describe "durable project mirror st
         msReadProject malformed (const pass) mirrorPackage Nothing >>= (`shouldSatisfy` invalidState)
         limited <- fresh "lost" defaultLimits{maxMetadataBytes = 8}
         msReadProject limited (const pass) mirrorPackage Nothing >>= (`shouldSatisfy` boundedState)
+
+    it (caseLabel "integration/mirror-state-s3/native-003" "persists Cargo crates.io rows and reopens them only under the Cargo format") $ \container -> withSweeper $ \deadlines -> do
+        let endpoint = Just (endpointFor container)
+            bucket = "mirror-state-cargo"
+            target = stateTarget "https://private.test/cargo"
+            name = mkPackageName Cargo Nothing "thing"
+            release = minimalCargoRelease "thing" "1.0.0"
+            fresh format = newS3MirrorState endpoint deadlines defaultLimits format bucket "cargo" target
+        env <- buildS3Env endpoint
+        retryingIO 21 500_000 (void (runResourceT (AWS.send env (S3.newCreateBucket (S3.BucketName bucket)))))
+        inventory <- cargoMirrorInventory name (releaseArchive release) 0 (cargoIndexRecord release)
+        store <- fresh cargoStateFormat
+        (_, initial) <- recordExpectedInventory cargoStateFormat defaultLimits (const pass) target store inventory >>= expectRight
+        reopened <- fresh cargoStateFormat
+        msReadProject reopened (const pass) name Nothing >>= expectRight >>= \case
+            StateLoaded _ record -> record `shouldBe` initial
+            other -> expectationFailure ("expected the Cargo record, got " <> show other)
+        otherFormat <- fresh pypiStateFormat
+        msReadProject otherFormat (const pass) name Nothing >>= (`shouldSatisfy` invalidState)
 
 loaded :: MirrorState -> IO (StateRevision, ProjectMirrorRecord)
 loaded store =

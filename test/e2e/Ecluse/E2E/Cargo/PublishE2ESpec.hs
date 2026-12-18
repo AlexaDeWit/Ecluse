@@ -112,7 +112,7 @@ yankDriver observed registry =
         { nonUploadRelease = cargoPublishFixture proxy currentCargo cargoRetainedName
         , nonUploadWrite = cargoPrivateConsumer proxy currentCargo cargoRetainedName cargoVersion $ \project ->
             runCargo project ["yank", "--registry", "ecluse-test", "--version", toString cargoVersion, toString cargoRetainedName]
-        , nonUploadRefusal = ["404"]
+        , nonUploadRefusal = ["501", "supports publication only"]
         , nonUploadDestination = do
             files <- cargoRegistryFiles registry
             requests <- readTVarIO (registryRequests registry)

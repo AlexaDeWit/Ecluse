@@ -264,7 +264,9 @@ track which input a survivor came from, so assembly can select its retained sour
   answers `404` on its listing too once no recorded version survives in the mirror, for example
   after a takedown and a Dredger deletion of the stored copies. Its artifacts answer `404` once the
   private upstream answers `404` for the name or for the stored artifact and the public upstream
-  lacks the version, and `503` while the public upstream is unavailable. The managed path serves
+  lacks the version, and `503` while the public upstream is unavailable. Beside a private `404`,
+  its listing drops a recorded version the public document lacks and serves the versions the
+  public upstream still holds, or answers `404` when none remains. The managed path serves
   public bytes only for a version the mirror coverage check allows. A failed public read beside a private `404` leaves the question open, so the public
   cause answers: `503` with the public `Retry-After` when the public upstream is unavailable, and
   `502` when its reply is invalid or unusable. A private `404` beside a public document whose every version the gate refuses is

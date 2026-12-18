@@ -1,0 +1,16 @@
+{
+  "id": "GHSA-native-gem-0001",
+  "summary": "Fixture: a RubyGems range whose bounds carry zero padding.",
+  "database_specific": { "severity": "MODERATE" },
+  "affected": [
+    {
+      "package": { "name": "acme-gem", "ecosystem": "RubyGems" },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [{ "introduced": "2.0" }, { "fixed": "2.5.1" }]
+        }
+      ]
+    }
+  ]
+}

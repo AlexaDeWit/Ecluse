@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Native state probes reopen checked source rows and independently stored compact objects.
 module Ecluse.Test.Mirror.RubyGems (
@@ -31,7 +32,7 @@ import Ecluse.Core.Registry.Publish (MirrorCompanion (mcValidate))
 import Ecluse.Core.Registry.RubyGems.Archive (checkGemArchive, gemArchiveSpecification, inspectGemArchive)
 import Ecluse.Core.Registry.RubyGems.CompactSpec (checkGemSpecification)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..), selectGemVersion)
-import Ecluse.Core.Registry.RubyGems.Mirror (mirrorRow, rubyGemsStateFormat, rubyMirrorCompanion)
+import Ecluse.Core.Registry.RubyGems.Mirror (mirrorRow, rubyGemsStateFormat, rubyMirrorCompanion, pattern RubyGemsMirrorRead)
 import Ecluse.Core.Registry.RubyGems.Project (coordinateFilename, coordinatePlatform, coordinateVersion, projectName, unGemPlatform)
 import Ecluse.Core.Registry.RubyGems.Wire (decodeInfoRow)
 import Ecluse.Core.Security (Limits (maxMetadataBytes), defaultLimits)

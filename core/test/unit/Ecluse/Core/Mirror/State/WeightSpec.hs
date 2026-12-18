@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Retained graph growth checks are independent of the active-work accounting formula.
 module Ecluse.Core.Mirror.State.WeightSpec (spec) where
@@ -21,14 +22,18 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
 import Ecluse.Core.Mirror.State.Codec (chargedDecodeProjectRecord)
+import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (msfSourceWeight))
 import Ecluse.Core.Mirror.State.Internal
 import Ecluse.Core.Mirror.State.Weight
 import Ecluse.Core.Package
-import Ecluse.Core.Registry.MirrorUpload (MirrorReadData (RubyGemsMirrorRead), inventoryDetails)
+import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
+import Ecluse.Core.Registry.Cargo.Document (cargoDocument)
+import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat, pattern CargoMirrorRead)
+import Ecluse.Core.Registry.MirrorUpload (inventoryDetails)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (gemRows), GemRow (grSource))
-import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsStateFormat)
+import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsStateFormat, pattern RubyGemsMirrorRead)
 import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Server.Cache.Types (Source (Source), fullKey)
 import Ecluse.Core.Server.MemoryModel (saturatingCharge)
@@ -36,11 +41,13 @@ import Ecluse.Core.Server.MirrorView (mirrorRetentionWeight)
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Mirror.RubyGems
 import Ecluse.Test.Mirror.State
+import Ecluse.Test.Registry.Cargo.Metadata (cargoTestRecord)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
 spec = describe "durable graph accounting" $ do
     nativeStateWeightSpec
+    cargoStateWeightSpec
     it "grows with admitted files and fragments but leaves repeated admission unchanged" $ do
         initialInventory <- mirrorSample [1] False "https://first.test/" "original"
         next <- mirrorSample [2] False "https://first.test/" "original"
@@ -108,6 +115,24 @@ spec = describe "durable graph accounting" $ do
         mirrorRetentionWeight key (StateRevision target mirrorPackage (encodeUtf8 (T.replicate 65536 "x"))) 0
             - mirrorRetentionWeight key revision 0
             `shouldBe` 65532
+
+cargoStateWeightSpec :: Spec
+cargoStateWeightSpec = describe "Cargo crates.io rows" $ do
+    let weigh rows = msfSourceWeight cargoStateFormat (CargoMirrorRead (cargoDocument rows))
+        row = cargoTestRecord "1.0.0"
+        padded = case row of
+            Object fields -> Object (KeyMap.insert (Key.fromText "padding") (String (T.replicate 4096 "x")) fields)
+            other -> other
+    it "charges every retained row" $
+        weigh [(RecordEntry 0, row), (RecordEntry 1, row)] `shouldSatisfy` (> weigh [(RecordEntry 0, row)])
+    it "charges labelled row padding at least byte for byte" $
+        weigh [(RecordEntry 0, padded)] - weigh [(RecordEntry 0, row)] `shouldSatisfy` (>= 4096)
+    it "charges nothing for another ecosystem's read data" $ do
+        initialInventory <- mirrorSample [1] False "https://first.test/" "original"
+        record <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target initialInventory Nothing)
+        version <- maybe (fail "missing fixture version") pure (recordVersion mirrorVersion record)
+        let StoredMirrorFragment _ source _ = NE.head (storedFragments version)
+        msfSourceWeight cargoStateFormat source `shouldBe` 0
 
 nativeStateWeightSpec :: Spec
 nativeStateWeightSpec = describe "genuine RubyGems state" $ beforeAll rubyStateProbeFixture $ do

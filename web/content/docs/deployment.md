@@ -289,9 +289,11 @@ when their tables have the same columns. New consumers select only epoch 5 keys 
 or alias an old artifact. Old consumers continue selecting epoch 4 during a mixed rollout. If
 an epoch 5 artifact is absent, the existing first-sync, readiness and alarm behaviour applies.
 
-An enabled `pypi` mount reads `pypi-osv-schema5.db` under the `advisories.url` prefix.
-The npm artifact cannot supply PyPI advisory decisions. Publish the PyPI artifact with
-`ecluse pilot compile --ecosystem pypi --out DIR --upload` before you enable PyPI advisory denies.
+Each enabled mount reads its own ecosystem's artifact under the `advisories.url` prefix:
+`pypi-osv-schema5.db` for `pypi`, `cargo-osv-schema5.db` for `cargo` and `rubygems-osv-schema5.db`
+for `rubygems`. The npm artifact cannot supply another ecosystem's advisory decisions. Publish each
+artifact with `ecluse pilot compile --ecosystem <name> --out DIR --upload` before you enable that
+mount's advisory denies.
 See [per-mount readiness](@/docs/operations.md#health-probes) for routing and availability signals.
 
 **Failed and empty compilations.** A corrupt or truncated export aborts the compile without
