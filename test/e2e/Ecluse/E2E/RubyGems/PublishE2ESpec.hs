@@ -87,7 +87,7 @@ yankDriver observed registry release =
     NonUploadDriver
         { nonUploadRelease = publishObserved observed registry release
         , nonUploadWrite = yankObserved observed registry release
-        , nonUploadRefusal = ["404"]
+        , nonUploadRefusal = ["501", "supports publication only"]
         , nonUploadDestination = do
             stored <- rubyRegistryFiles registry "rubygems-private"
             uploads <- readTVarIO (rubyRegistryUploads registry)
@@ -95,7 +95,7 @@ yankDriver observed registry release =
         , nonUploadSettle = pass
         }
 
--- RubyGems yank prints only the response body and exits zero on an empty 404.
+-- RubyGems yank prints only the response body and exits zero, so the documented 501 is read from a direct request.
 yankObserved :: ObservedNativeProxy -> RubyRegistry -> RubyRelease -> IO ClientResult
 yankObserved observed registry release = do
     before <- nativeTraffic observed
@@ -104,10 +104,10 @@ yankObserved observed registry release = do
         rubyGemCommand project rubyRegistryToken ["yank", toString (releaseName release), "--version", toString (releaseVersion release)]
     crExit native `shouldBe` ExitSuccess
     response <- proxyRequest "DELETE" [("Authorization", encodeUtf8 rubyRegistryToken), ("Content-Type", "application/x-www-form-urlencoded")] body proxy path
-    responseStatus response `shouldBe` 404
+    responseStatus response `shouldBe` 501
     traffic <- nativeTraffic observed >>= nativeTrafficSince before
     [(nativeRequestScheme request, nativeRequestHost request, nativeRequestMethod request, nativeRequestPath request, nativeRequestStatus request) | request <- nativeClientRequests traffic]
-        `shouldBe` replicate 2 ("https", T.drop 8 (e2eBaseUrl proxy), "DELETE", path, 404)
+        `shouldBe` replicate 2 ("https", T.drop 8 (e2eBaseUrl proxy), "DELETE", path, 501)
     readTVarIO (rubyRegistryHeaders registry) `shouldReturn` headersBefore
     pure
         ClientResult

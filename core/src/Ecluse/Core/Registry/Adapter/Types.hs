@@ -44,7 +44,7 @@ data RegistryAdapter = RegistryAdapter
     , adapterProjectName :: ProjectName
     {- ^ The ecosystem's own name parser for callers that turn a raw string into a
     'Ecluse.Core.Package.PackageName'. The SQS and CodeArtifact readers call each ecosystem's
-    grammar directly, so their refusals keep the parse error.
+    grammar directly, and the SQS reader's refusal keeps the parse error.
     -}
     , adapterFirstParty :: FirstPartyDeclaration
     -- ^ How the mount's @firstParty@ entries read and which names they own.
