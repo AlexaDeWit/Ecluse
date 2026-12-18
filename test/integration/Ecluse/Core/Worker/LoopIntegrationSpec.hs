@@ -15,8 +15,9 @@ import UnliftIO.Concurrent (threadDelay)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm))
 import Ecluse.Core.Package (Artifact (artFilename), HashAlg (SRI), PackageDetails (pkgArtifacts), mkPackageName)
 import Ecluse.Core.Queue (
+    DeliveryBudget (DeliveryBudget),
     MirrorJob (..),
-    MirrorQueue (ack, enqueue, receive),
+    MirrorQueue (ack, deliveryBudget, enqueue, receive),
     Seconds (Seconds),
  )
 import Ecluse.Core.Registry.Metadata (VersionDoc (vdDetails), VersionEvaluation (VersionPresent))
@@ -124,7 +125,8 @@ spec pool =
                     -- the job is released for retry and publishes again rather than being acknowledged.
                     withObservedMirrorTarget ForgetsPublication status409 $ \mirrorUrl publishLog _ -> withSweeper $ \deadlines -> do
                         queue <- freshQueue container "worker-unproven-conflict" defaultQueueOptions
-                        (observedQueue, acknowledged) <- observeAcknowledgement queue
+                        -- Retiring a spent delivery also acknowledges, so lift the budget past what the run can reach.
+                        (observedQueue, acknowledged) <- observeAcknowledgement queue{deliveryBudget = DeliveryBudget 1000}
                         env <- newQueueEnv deadlines observedQueue
                         policies <- faithfulPolicies deadlines mirrorUrl
                         expectRightIO (enqueue queue job)
