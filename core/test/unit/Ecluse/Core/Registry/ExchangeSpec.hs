@@ -309,7 +309,7 @@ twoReadsOf answer = do
             outcomes <- replicateM 2 (withSuccessBody client progress (const (pure (Right ()))) request)
             (outcomes,) <$> readIORef opened
 
--- A stall long enough that finishing before it proves the floor fired.
+-- A stall long enough that finishing before it proves a deadline fired.
 stallMicros :: Int
 stallMicros = 20_000_000
 

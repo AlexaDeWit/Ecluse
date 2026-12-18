@@ -48,7 +48,7 @@ import Network.HTTP.Client (
     responseHeaders,
  )
 import Network.HTTP.Types.Status (statusCode)
-import UnliftIO (try, tryAny)
+import UnliftIO (throwIO, try, tryAny)
 
 import Ecluse.Core.Deadline (Deadlines, timeout)
 import Ecluse.Core.Fault (TransportCause (TransportTimeout), transportFault)
@@ -62,7 +62,7 @@ import Ecluse.Core.Registry (
     isSuccessStatus,
  )
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
-import Ecluse.Core.Registry.Progress (meteredReader, meteredUpload, watched)
+import Ecluse.Core.Registry.Progress (isProgressFloorFailure, meteredReader, meteredUpload, watched)
 import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled), withReadControl)
 import Ecluse.Core.Registry.ResponseWait (withResponse)
 import Ecluse.Core.Security (
@@ -132,9 +132,12 @@ runExchangeUsing control client progress request readResponse =
     metered watch = request{requestBody = meteredUpload watch (requestBody request)}
 
 -- Read what is left of a body outside 2xx so its connection returns to the pool. Past the bound or
--- the wait, closing the response drops the connection instead, and the status stands either way.
+-- the wait, closing the response drops the connection, and a failure there is dropped unless the floor's.
 drainUnread :: Deadlines -> BodyReader -> IO ()
-drainUnread deadlines readChunk = void (tryAny (timeout deadlines drainWaitMicros (drain drainBytes)))
+drainUnread deadlines readChunk =
+    tryAny (timeout deadlines drainWaitMicros (drain drainBytes)) >>= \case
+        Left fault | isProgressFloorFailure fault -> throwIO fault
+        _ -> pass
   where
     drain remaining = when (remaining >= 0) $ do
         chunk <- readChunk

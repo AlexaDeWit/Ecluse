@@ -325,7 +325,7 @@ share, because a trusted tarball hit streams outside admission, which makes its 
 steady-state inbound hit fan-out.
 
 When an exchange other than the artifact stream gets a reply outside 2xx and leaves its body unread,
-Écluse reads about 16 KiB more for at most a second, outside the progress floor, so the connection
+Écluse reads about 16 KiB more for about a second, outside the progress floor, so the connection
 can return to its pool. Past either bound, Écluse closes the connection, and the status stands.
 
 ## Error model
