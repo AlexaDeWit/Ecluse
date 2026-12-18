@@ -224,8 +224,8 @@ happens in GitHub's security surfaces. Detection is not remediation. The fix for
 is a flake-side bump (`flake.lock` or an overlay pin), then `task freeze`. Never hand-edit the
 generated freeze. Renovate's experimental `osvVulnerabilityAlerts` is off. The constraints it writes
 for a fix (`>= X`, or `> X` for a last-affected version) do not parse under the pvp versioning of the
-freeze's regex manager, and Renovate's npm semver fallback rejects a four-part version, so one HSEC
-fix to a four-part version would halt every Renovate update. The scheduled scan, whose runs are
+freeze's regex manager. Renovate's npm semver fallback then rejects any four-part version, so one
+HSEC fix to a four-part version would halt every Renovate update. The scheduled scan, whose runs are
 observable, is the only Haskell-closure detection arm.
 
 ## Posture scoring, OpenSSF Scorecard

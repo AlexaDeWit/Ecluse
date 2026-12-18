@@ -73,7 +73,7 @@
   // regex manager below accepts a range only as a lower and upper bound pair
   // (`>=X && <Y`), and Renovate's npm semver fallback rejects a version of
   // four or more parts. So an HSEC advisory that affects a freeze pin and names
-  // such a fix version, as most Hackage versions are, makes the resolved config
+  // such a fix version, as many Hackage versions are, makes the resolved config
   // invalid, and Renovate then stops raising PRs for the whole repository. The
   // Haskell detection arm of record is the scheduled osv-scanner scan in
   // security.yml (`task scan-osv`), and it is unaffected.
