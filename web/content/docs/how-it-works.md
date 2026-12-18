@@ -105,6 +105,8 @@ npm and PyPI listings require a usable filename in each artifact URL.
 They omit `.` and `..` names and filenames with a backslash or control character.
 The check also applies after one percent decode and refuses encoded separators or invalid UTF-8.
 A release disappears when no file survives.
+Cargo and RubyGems listings carry no upstream artifact URL. Écluse builds each archive location from the
+validated native name, version and, for RubyGems, platform, so the same unsafe names fail that grammar instead.
 
 PyPI mirroring retains the supported file inventory and consumer metadata. Its worker extracts native
 upload fields from verified archives. [PyPI uploads and mirror state](@/docs/configuration.md#pypi-uploads-and-mirror-state)

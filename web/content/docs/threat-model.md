@@ -56,14 +56,14 @@ An explicit private authentication refusal stops the request. First-party names 
 {{ diagram(name="artifact-downloads", alt="The client downloads through the proxy. The proxy prefers the authorised private source, gates a public fallback, and queues an admitted public artifact GET when mirroring is configured.") }}
 
 Related threats: [caller credential disclosure](#threat-4), [SSRF](#threat-5), [first-party dependency confusion](#threat-103), and [private-namespace shadowing during an outage](#threat-123).
-[How it works](@/docs/how-it-works.md#a-request-step-by-step) explains the npm and PyPI differences.
+[How it works](@/docs/how-it-works.md#a-request-step-by-step) explains how each ecosystem differs.
 
 ## First-party publication
 
 Publication goes to A under the publisher's credential or the configured static publication token.
 The proxy checks the namespace and upload identity before relaying a new release.
 
-{{ diagram(name="first-party-publication", alt="The publisher sends a new npm release or PyPI upload to the proxy. Authentication, namespace, body, and filename checks precede the credential-bearing relay to first-party store A.") }}
+{{ diagram(name="first-party-publication", alt="The publisher sends a new npm release, PyPI upload, Cargo crate, or RubyGems gem to the proxy. Authentication, namespace, body, and identity checks precede the credential-bearing relay to first-party store A.") }}
 
 Related threats: [package shadowing](#threat-6) and [misdirected publication credentials](#threat-29).
 

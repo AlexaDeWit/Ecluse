@@ -70,6 +70,11 @@ creation and replacement. It retains expected files, supported consumer fields, 
 evidence and declared companion bytes. Its permissions and retention requirements are in the
 operator manual. Worker deletion remains outside this interface.
 
+Cargo and RubyGems records follow the same rules with their own source rows. A Cargo record keeps
+each original crates.io index row at its record coordinate, and a RubyGems record keeps each
+platform row with its compact-index object as a companion. Neither has a project envelope, and a
+record written in one ecosystem's format does not reopen in another's.
+
 Physical uploads become visible incrementally. Écluse checks caller-authorised private metadata
 before one conditional project-state read. It combines private locations with retained source
 fields only when current target identities prove the full expected view. An incomplete version
@@ -194,9 +199,10 @@ implementations supply their operations through these records, alongside the
    their own, and each backend builds one directly, so `ecluse dredger --dry-run` reaches no write
    at all.
 
-`MirrorState` is a separate interface for durable managed PyPI completion evidence and
-retained read data. It does not store package archives. Its consistency and retention
-requirements are described in [durable PyPI read data](#durable-pypi-read-data).
+`MirrorState` is a separate interface for durable managed completion evidence and retained read
+data. PyPI, Cargo and RubyGems mirrors require it, and each adapter supplies its own record format.
+It does not store package archives. Its consistency and retention requirements are described in
+[durable PyPI read data](#durable-pypi-read-data).
 
 The sweep joins actual mirror and private-cache inventories within the declared mount.
 It hands each target's selected versions to its backend once, with a callback that reassesses

@@ -16,6 +16,7 @@ reference = "/docs/pypi-setup/#completion-outages-and-recovery"
 An admitted public artifact GET can enqueue mirroring. The job identifies the version. The worker reads current metadata and re-evaluates current policy before copying.
 
 For PyPI, the job covers every supported wheel and source distribution in the admitted version, plus declared metadata companions.
+For Cargo, it covers the version's `.crate` archive and its admitted index row. For RubyGems, it covers every supported platform archive of the admitted raw version, with its original compact specification.
 
 ## Partial copies do not form a complete release {#partial}
 
@@ -51,3 +52,13 @@ A target version that reaches `/cargo/` through `privateUpstream` without a dura
 Current private-upstream authorisation and discovery supply archive addresses. Retained source records grant no new credential or host authority.
 
 Cargo's discovery document is answered locally, so a new client reaches the index during an outage like an already configured one.
+
+## RubyGems retains platform and source records {#rubygems}
+
+RubyGems completion pairs every supported platform archive of an admitted raw version with its retained compact specification and source facts.
+The worker verifies exact archives and native identities without running Ruby or extracting files to disk.
+Current inventory, verified digests and retained companions prove completion. A duplicate upload response or a version name does not.
+The target's own publication times and native metadata cannot replace the retained public facts.
+The [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes what the state proves and which archives the mirror skips.
+
+A target version that reaches `/rubygems/` through `privateUpstream` without a durable record is served as trusted private content, as on PyPI and Cargo.

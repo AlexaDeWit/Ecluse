@@ -61,7 +61,7 @@ PyPI needs an explicit native upload endpoint and durable state in addition to i
 
 ```yaml
 mirrorState:
-  url: s3://your-mirror-state-bucket/pypi
+  url: s3://your-mirror-state-bucket/ecluse
 mounts:
   pypi:
     privateUpstream:
@@ -73,6 +73,8 @@ mounts:
         uploadUrl: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/pypi/mirror/
 ```
 
+One `mirrorState.url` holds the state of every mirrored mount, so PyPI, Cargo and RubyGems share it.
+
 The proxy needs state reads and prefix listing. The worker also needs conditional writes. Both use the same bucket, prefix, and target identity.
 
 Do not expire state records or referenced metadata companions. The state proves which files form a complete version. Package archives remain in the registry.
@@ -83,6 +85,22 @@ Configure the mirror's sparse index root and approved upload API base using the 
 Add `mirrorState.url` and give the proxy state-read and prefix-list permissions.
 Give the worker conditional-write permissions too. Preserve the same state prefix and target identity across restarts.
 
+**Example: Cargo mirror additions**
+
+```yaml
+mirrorState:
+  url: s3://your-mirror-state-bucket/ecluse
+mounts:
+  cargo:
+    privateUpstream:
+      codeArtifact:
+        url: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/cargo/internal/
+    mirrorTarget:
+      codeArtifact:
+        url: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/cargo/mirror/
+        uploadUrl: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/cargo/mirror/
+```
+
 Do not expire or discard these state records.
 A successful upload or a present archive cannot replace them, as the [Cargo protocol reference](@/docs/protocol-support.md#cargo) explains.
 
@@ -92,13 +110,29 @@ Collapsed storage remains supported subject to existing endpoint checks and role
 ## For RubyGems, retain platform and source records {#rubygems}
 
 RubyGems mirroring requires `mirrorState.url`, with the same proxy and worker state permissions as Cargo.
+
+**Example: RubyGems mirror additions**
+
+```yaml
+mirrorState:
+  url: s3://your-mirror-state-bucket/ecluse
+mounts:
+  rubygems:
+    privateUpstream:
+      codeArtifact:
+        url: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/ruby/internal/
+    mirrorTarget:
+      codeArtifact:
+        url: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/ruby/mirror/
+```
+
 Preserve the same state prefix and target identity across restarts, and do not expire or discard these records.
 The [configuration reference](@/docs/configuration.md#the-configuration-reference) owns the keys.
 The [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes what the state proves.
 
 ## Verify a complete copy {#verify}
 
-An admitted artifact download triggers background mirroring. The worker checks current policy before copying. For PyPI, it copies every supported distribution in the admitted version.
+An admitted artifact download triggers background mirroring. The worker checks current policy before copying. For PyPI, it copies every supported distribution in the admitted version. For Cargo, it copies the `.crate` archive with its original index record. For RubyGems, it copies every supported platform archive in the admitted version with its compact specification.
 
 Confirm completion before relying on the mirror during an outage. Then verify a private read with fresh client state.
 

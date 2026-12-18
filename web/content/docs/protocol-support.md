@@ -262,6 +262,8 @@ Dependencies, version constraints, required Ruby and RubyGems versions, checksum
 Malformed records and conflicting coordinates cannot supply an admitted version.
 Native builds remain allowed. RubyGems blocks active `DenyInstallTimeExecution`, `DenyIfYanked`, `DenyExternalDependencies`, `DenyIfDeprecated`, and `AllowScope` rules at boot.
 Unknown installation metadata does not prove that an archive executes no code.
+The age rule uses the newest archive upload time of the raw version. Missing or invalid time stays unknown.
+OSV `RubyGems` advisories use the existing freshness, malicious-package, and exact-fix rules.
 
 Private reads preserve the caller's complete Basic credential pair.
 A caller's publication keeps its complete native API-key header value and an optional validated `OTP` header.
