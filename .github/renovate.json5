@@ -7,8 +7,8 @@
   // "Renovate Community Cloud" app (free for public repos). Deliberately out of
   // scope: the version pins inside flake.nix (callHackageDirect, fetchFromGitHub,
   // fetchurl); each is a hash-pinned, hand-audited choice a bot cannot bump
-  // without also recomputing the hash, and the Haskell ones still reach OSV
-  // alerting through the freeze arm below.
+  // without also recomputing the hash, and the Haskell ones still reach the
+  // osv-scanner scan in security.yml through the generated freeze.
   extends: [
     "config:recommended",
     // Keep every GitHub Action pinned to a full-length commit SHA with the
@@ -67,16 +67,15 @@
     "test/oracles/**",
   ],
 
-  // OSV-based vulnerability alerting stays OFF. Renovate writes the fixed
-  // version of an OSV advisory as an `allowedVersions` range of the form
-  // `>= X`, but the pvp versioning that the freeze arm below uses parses only
-  // `>=X && <Y`. So the first HSEC advisory with a fix on a freeze entry made
-  // the resolved config invalid, and Renovate stopped raising PRs for the
-  // whole repository (#1950). The flag had raised nothing on the hosted Mend
-  // app (verified 2026-07-18; see release-supply-chain.md). The Haskell
+  // OSV-based vulnerability alerting stays OFF. Renovate writes an OSV
+  // advisory's fix as an `allowedVersions` constraint of the form `>= X`, or
+  // `> X` for a last-affected version. The pvp versioning of the freeze's
+  // regex manager below parses only the `>=X && <Y` form, so the first HSEC
+  // advisory with a fix on a freeze entry made the resolved config invalid,
+  // and Renovate stopped raising PRs for the whole repository. The Haskell
   // detection arm of record is the scheduled osv-scanner scan in security.yml
   // (`task scan-osv`), and it is unaffected. Re-enable only once Renovate's
-  // pvp versioning accepts the range it writes.
+  // pvp versioning accepts the `>= X` and `> X` constraints it writes.
   osvVulnerabilityAlerts: false,
 
   // A known-vulnerable dependency is the one case where waiting is the greater
