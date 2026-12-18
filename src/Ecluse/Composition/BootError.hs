@@ -31,7 +31,8 @@ import Ecluse.Config (
 import Ecluse.Config.Resolve (mountDocRef, mountKeyRef)
 import Ecluse.Core.Credential (Secret)
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
-import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterRuleBlocks), adapterFor)
+import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterFirstParty, adapterRuleBlocks), adapterFor)
+import Ecluse.Core.Registry.FirstParty (FirstPartyDeclaration (FirstPartyDeclaration), FirstPartyNames (namesListNoun))
 import Ecluse.Core.Registry.Maintenance.Upstream (
     ExternalConnection (externalConnectionText),
     PermissionName (permissionNameText),
@@ -244,7 +245,12 @@ renderBootError = \case
             <> ecosystemName eco
             <> " protocol: a publish would have no adapter to relay through, so the mount is refused rather than served with a publish route that refuses every attempt."
     FirstPartyMissing eco ->
-        mountKeyRef eco "publicationTarget" <> " is set but " <> mountKeyRef eco "firstParty" <> " is not: a publication target needs the namespaces this deployment owns, written in the ecosystem's own shape (npm scopes such as @acme, PyPI distribution names and acme-* prefixes), for the anti-shadowing guard."
+        mountKeyRef eco "publicationTarget"
+            <> " is set but "
+            <> mountKeyRef eco "firstParty"
+            <> " is not: a publication target needs the namespaces this deployment owns, at least one "
+            <> firstPartyListNoun eco
+            <> " in the ecosystem's own grammar, for the anti-shadowing guard."
     FirstPartyWithoutPrivateUpstream eco ->
         mountKeyRef eco "firstParty"
             <> " is set but "
@@ -371,6 +377,12 @@ renderBootError = \case
         "ECLUSE_LIMITS__MIN_PROGRESS_BYTES (limits.minProgressBytes) is "
             <> show configured
             <> ": the bytes an upstream must deliver in each progress window must be a positive count"
+
+-- | What a first-party declaration must name, in the mount adapter's own words.
+firstPartyListNoun :: Ecosystem -> Text
+firstPartyListNoun eco = case adapterFirstParty <$> adapterFor eco of
+    Just (FirstPartyDeclaration names) -> namesListNoun names
+    Nothing -> "first-party name"
 
 -- Move a blocked shared rule into the rules of every mount whose adapter supports its type.
 sharedRuleRemedy :: RuleType -> Text
