@@ -61,7 +61,7 @@ import Ecluse.Core.Server.Cache (CacheConfig (cacheMaxEntries), MetadataCache, S
 import Ecluse.Core.Server.Cache.Backend (BackendStorage (LocalStorage), RetentionOperations (roInsert))
 import Ecluse.Core.Server.Cache.Provider (cacheProvider)
 import Ecluse.Core.Server.Cache.VersionWeight (weighVersion)
-import Ecluse.Core.Server.Context (MountBinding (..), MountRouter, PackumentDeps (..), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetadataCache), pdPrivateBase, pdPublicBaseUrl, runHandler)
+import Ecluse.Core.Server.Context (Handler, MountBinding (..), MountRouter, PackumentDeps (..), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetadataCache), pdPrivateBase, pdPublicBaseUrl, runHandler)
 import Ecluse.Core.Server.Pipeline.Origin (
     ObservedReadBoundExceeded (ObservedReadBoundExceeded),
     OriginMiss (MissAbsent, MissUnresolved),
@@ -249,9 +249,7 @@ runCargoFull = runFullRead ("cargo", cargoRouter, cargoCredential) cargoTestName
 runFullRead :: (Text, MountRouter, CredentialMapping) -> PackageName -> ServeRuntime -> PackumentDeps -> MemoryTicket -> Bool -> IO OriginResult
 runFullRead (prefix, router, credential) name runtime deps ticket public = do
     part <- newChargePart ticket
-    logEnv <- newTestLogEnv
-    let binding = MountBinding (prefix :| []) router credential deps Nothing
-    runHandler logEnv mempty (RequestCtx runtime binding) $
+    runMounted runtime (MountBinding (prefix :| []) router credential deps Nothing) $
         if public
             then fetchPublicOriginObserved (const pass) deps runtime ticket part name
             else fetchPrivateOriginObserved (const pass) deps runtime part Nothing name
@@ -441,11 +439,9 @@ selectedChargeSpec = describe "selected metadata read payments" $
 -- Read one npm version through the public or the private selected-metadata binding.
 runSelectedRead :: Bool -> ServeRuntime -> PackumentDeps -> MemoryTicket -> IO (Either MetadataError VersionRead)
 runSelectedRead public runtime deps ticket = do
-    logEnv <- newTestLogEnv
     base <- maybe (fail "the inert mount has no private base") pure (pdPrivateBase deps)
-    let binding = MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing
-        version = npmVersion "1.0.0"
-    runHandler logEnv mempty (RequestCtx runtime binding) $
+    let version = npmVersion "1.0.0"
+    runMounted runtime (MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing) $
         if public
             then withPublicMetadata runtime deps ticket leftpadName version liftIO
             else withPrivateMetadataClient runtime deps (Just ticket) base Nothing (\client -> fetchVersionMetadata client leftpadName version)
@@ -467,11 +463,15 @@ runCargoConsumer runtime deps ticket consume =
     runCargoRead runtime deps ticket (>>= traverse consume)
 
 runCargoRead :: ServeRuntime -> PackumentDeps -> MemoryTicket -> (IO (Either MetadataError VersionRead) -> IO a) -> IO a
-runCargoRead runtime deps ticket consume = do
-    logEnv <- newTestLogEnv
-    let binding = MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing
-    runHandler logEnv mempty (RequestCtx runtime binding) $
+runCargoRead runtime deps ticket consume =
+    runMounted runtime (MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing) $
         withPublicMetadata runtime deps ticket cargoTestName (cargoTestVersion "1.0.0") (liftIO . consume)
+
+-- Run a handler as a request to the given mount, logging to a fresh test log.
+runMounted :: ServeRuntime -> MountBinding -> Handler a -> IO a
+runMounted runtime binding action = do
+    logEnv <- newTestLogEnv
+    runHandler logEnv mempty (RequestCtx runtime binding) action
 
 -- These keys observe native feature-array storage and payload bytes, not every map fragment.
 data CargoRoots = CargoRoots

@@ -71,7 +71,7 @@ spec = describe "scanTar" $ do
 
 -- | Select every regular file, so each bound is checked against retained content.
 scan :: Limits -> [ByteString] -> IO (Either ParseError (Map Text ByteString))
-scan limits chunks = fmap tarContents <$> scanTar limits (const pass) (const (Right True)) ($ yieldMany chunks)
+scan = scanSelecting (const True)
 
 -- | The selected members together with whether every member kept its raw header name.
 evidence :: ByteString -> IO (Either ParseError (Map Text ByteString, Bool))
