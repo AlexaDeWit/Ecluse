@@ -69,11 +69,11 @@ spec = describe "scanTar" $ do
         for_ [14, 345] $ \offset ->
             evidence (patchFirstHeader offset "\NULx" plain) `shouldReturn` Right (selected, False)
 
--- | Select every regular file, so each bound is checked against retained content.
+-- Select every regular file, so each bound is checked against retained content.
 scan :: Limits -> [ByteString] -> IO (Either ParseError (Map Text ByteString))
-scan limits chunks = fmap tarContents <$> scanTar limits (const pass) (const (Right True)) ($ yieldMany chunks)
+scan = scanSelecting (const True)
 
--- | The selected members together with whether every member kept its raw header name.
+-- The selected members together with whether every member kept its raw header name.
 evidence :: ByteString -> IO (Either ParseError (Map Text ByteString, Bool))
 evidence bytes = fmap (\tar -> (tarContents tar, tarRawNames tar)) <$> scanTar defaultLimits (const pass) (const (Right True)) ($ yieldMany [bytes])
 
@@ -83,6 +83,7 @@ payload = "Generic tar payload.\n"
 selected :: Map Text ByteString
 selected = Map.singleton "example-1/data" payload
 
--- | Select only the members whose path parts satisfy the predicate, so an unselected member still meets each bound.
+-- Select only the members whose path parts satisfy the predicate, so an unselected member still meets
+-- each bound.
 scanSelecting :: ([Text] -> Bool) -> Limits -> [ByteString] -> IO (Either ParseError (Map Text ByteString))
 scanSelecting keep limits chunks = fmap tarContents <$> scanTar limits (const pass) (Right . keep) ($ yieldMany chunks)
