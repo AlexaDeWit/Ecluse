@@ -104,7 +104,7 @@ rubyGemsRoutes =
     ownerSegs owners = gemsSegs [] <> [SegCap nameCapture, SegLit owners]
     ownersListDescription = "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns a gem's owners."
     ownersChangeDescription = "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. A publisher changes a gem's owners at the publication target."
-    searchDescription = "Search is a discovery convenience, not an install path, so Écluse returns `501` and points to the public registry's website."
+    searchDescription = "Search is a discovery convenience, not an install path, so Écluse returns `501`. Use the public registry's website to discover gems."
     metadataFallback = packumentInternal rubyReplies [] (mkRefusal Nothing "internal server error")
 
 -- A registry management operation Écluse does not implement answers a documented @501@ that the gem client prints.

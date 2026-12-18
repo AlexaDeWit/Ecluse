@@ -215,7 +215,7 @@ Git and local-path dependencies do not acquire registry admission guarantees.
 | `GET /quick/Marshal.4.8/<coordinate>.gemspec.rz` | Returns the exact admitted coordinate's validated native compact specification. |
 | `GET /gems/<coordinate>.gem` | Applies artifact admission and relays the selected archive. |
 | `POST /api/v1/gems` | Validates and relays an unchanged first-party `.gem` archive. Returns `405` without configured publication. |
-| `DELETE /api/v1/gems/yank`, `/api/v1/gems/<gem>/owners` and its `.json` and `.yaml` lists, and `GET /api/v1/search.json` or `.yaml` | Return `501`. Yank, ownership and search belong to the publication target or the public registry. |
+| `DELETE /api/v1/gems/yank`, `POST` and `DELETE /api/v1/gems/<gem>/owners`, `GET` of its `.json` and `.yaml` lists, and `GET /api/v1/search.json` or `.yaml` | Return `501`. Yank, ownership and search belong to the publication target or the public registry. |
 
 Read routes also accept `HEAD` under their response contracts.
 Bundler verifies streamed archives against the SHA-256 values from admitted `/info` metadata, including the first installation without a lockfile.

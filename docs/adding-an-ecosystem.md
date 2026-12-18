@@ -32,7 +32,7 @@ Each ruling below binds the next ecosystem too. Raise a conflict with the owner 
 12. **`url` reads and `uploadUrl` writes, on every target.** `uploadUrl` is required exactly where the protocol separates the read and write endpoints, and refused where the write address derives from `url`. (#1905)
 13. **A configured private upstream that fails stops serving.** It never falls back to public-only content, because a public namesake can silently replace a private package. First-party declarations cannot be relied on to close that gap. (#1906)
 14. **A count limit exists only where no byte, memory or deadline bound covers the work.** It refuses mid-stream. Prefer charging memory per entry to adding a count. (#1903)
-15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Shared code holds no closed sum over ecosystems: mirror read data, first-party grammar and rule blocks all come from the adapter. (#1909, #1925)
+15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Mirror read data, first-party grammar and rule blocks come from the adapter, never from a closed sum over ecosystems in shared code. (#1909, #1925)
 16. **No package may make a client fetch from outside Écluse.** First-party publication refuses dependency sources that point outside the registry. A default-active rule denies public versions that carry them. (#1895, #1910)
 
 Every name that crosses a boundary, such as a queue message or a store listing, goes through the ecosystem's own name grammar before Écluse acts on it.

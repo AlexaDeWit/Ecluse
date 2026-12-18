@@ -113,7 +113,7 @@ cargoRoutes =
     , managementRoute "ownersList" MethodRead ownerSegs "List a crate's owners (not supported)" "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. The publication target owns a crate's owners."
     , managementRoute "ownersAdd" MethodPut ownerSegs "Add a crate owner (not supported)" "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. A publisher changes a crate's owners at the publication target."
     , managementRoute "ownersRemove" MethodDelete ownerSegs "Remove a crate owner (not supported)" "Écluse keeps no ownership records, so it returns `501` rather than the `404` an unrouted path takes. A publisher changes a crate's owners at the publication target."
-    , managementRoute "search" MethodRead (map SegLit ["api", "v1", "crates"]) "Search crates (not supported)" "Search is a discovery convenience, not an install path, so Écluse returns `501` and points to the public registry's website."
+    , managementRoute "search" MethodRead (map SegLit ["api", "v1", "crates"]) "Search crates (not supported)" "Search is a discovery convenience, not an install path, so Écluse returns `501`. Use the public registry's website to discover crates."
     , Route
         (RouteName "index")
         MethodRead
