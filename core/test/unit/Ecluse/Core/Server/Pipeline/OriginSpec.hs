@@ -467,7 +467,6 @@ runCargoRead runtime deps ticket consume =
     runMounted runtime (MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing) $
         withPublicMetadata runtime deps ticket cargoTestName (cargoTestVersion "1.0.0") (liftIO . consume)
 
--- Run a handler as a request to the given mount, logging to a fresh test log.
 runMounted :: ServeRuntime -> MountBinding -> Handler a -> IO a
 runMounted runtime binding action = do
     logEnv <- newTestLogEnv
@@ -585,7 +584,6 @@ observedReadSpec = describe "observed full origin reads" $ do
     readObserved observe = withSweeper $ \deadlines ->
         testWithApplication (pure (\_ respond -> respond (responseLBS status200 [] (fromStrict malformed)))) $ \port -> do
             runtime <- testServeRuntime deadlines noopMetricsPort
-            logEnv <- newTestLogEnv
             let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) inertPackumentDeps
                 binding = MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing
             expectRight
@@ -594,5 +592,5 @@ observedReadSpec = describe "observed full origin reads" $ do
                     (srMemoryMeter runtime)
                     ( \ticket -> do
                         part <- newChargePart ticket
-                        runHandler logEnv mempty (RequestCtx runtime binding) (fetchPrivateOriginObserved observe deps runtime part Nothing leftpadName)
+                        runMounted runtime binding (fetchPrivateOriginObserved observe deps runtime part Nothing leftpadName)
                     )
