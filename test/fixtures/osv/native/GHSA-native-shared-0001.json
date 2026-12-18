@@ -1,0 +1,34 @@
+{
+  "id": "GHSA-native-shared-0001",
+  "summary": "Fixture: one advisory naming the same package in crates.io, RubyGems, and npm.",
+  "database_specific": { "severity": "LOW" },
+  "affected": [
+    {
+      "package": { "name": "shared-name", "ecosystem": "crates.io" },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [{ "introduced": "0" }, { "fixed": "3.0.0" }]
+        }
+      ]
+    },
+    {
+      "package": { "name": "shared-name", "ecosystem": "RubyGems" },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [{ "introduced": "0" }, { "fixed": "4.0.0" }]
+        }
+      ]
+    },
+    {
+      "package": { "name": "shared-name", "ecosystem": "npm" },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [{ "introduced": "0" }, { "fixed": "5.0.0" }]
+        }
+      ]
+    }
+  ]
+}

@@ -114,6 +114,7 @@ integrationObligations =
         ( map
             ("integration.serving.rubygems." <>)
             ["default-denial", "identity-precedence", "authorised-union", "quarantine-private-authority", "private-divergence", "private-availability", "public-integrity", "trusted-integrity", "artifact-integrity", "artifact-head", "conditional-coherence", "metadata-gzip", "metadata-gzip-validators", "metadata-gzip-refusal", "metadata-gzip-opt-out", "metadata-gzip-policy", "artifact-uncoded"]
+            <> map ("integration/rubygems/native-" <>) ["001", "002", "003", "004", "005"]
         )
     , required
         "integration/cargo"
@@ -227,10 +228,10 @@ integrationObligations =
         , "integration/mirror-view/native-037/gone"
         , "integration/mirror-view/native-037/covered"
         , "integration/mirror-view/native-038"
-        ]
         , "integration/mirror-view/native-039/held"
         , "integration/mirror-view/native-039/empty"
         , "integration/mirror-view/native-040"
+        ]
     , required
         "integration/egress"
         "egress"
@@ -407,6 +408,9 @@ integrationObligations =
         , "integration/publication/native-pypi-014"
         , "integration/publication/native-pypi-015"
         , "integration/publication/native-pypi-016"
+        , "integration/publication/rubygems-001"
+        , "integration/publication/rubygems-002"
+        , "integration/publication/rubygems-003"
         ]
     , required
         "integration/pipeline-faults"
@@ -538,6 +542,7 @@ integrationObligations =
         ["mirror-state"]
         [ "integration/mirror-state-s3/native-001"
         , "integration/mirror-state-s3/native-002"
+        , "integration/mirror-state-s3/native-003"
         ]
     , required
         "integration/advisory-export"

@@ -74,6 +74,7 @@ extra-source-files:
   bench/corpus/cargo/README.md
   test/fixtures/osv/v1/*.json
   test/fixtures/osv/v2/*.json
+  test/fixtures/osv/native/*.json
   test/fixtures/osv/withdrawal/*.json
   test/fixtures/osv/malicious/*.json
   test/fixtures/osv/malicious/README.md
@@ -1218,6 +1219,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Osv.CompileSpec
     Ecluse.Core.Osv.EcosystemSpec
     Ecluse.Core.Osv.EpssSpec
+    Ecluse.Core.Osv.NativeCorpusSpec
     Ecluse.Core.Osv.ProvenanceSpec
     Ecluse.Core.Osv.Publication.EnvelopeSpec
     Ecluse.Core.Osv.Publication.TypesSpec
@@ -1320,6 +1322,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.RubyGems.PublishSpec
     Ecluse.Core.Registry.RubyGems.RequestSpec
     Ecluse.Core.Registry.RubyGems.RouteSpec
+    Ecluse.Core.Registry.RubyGems.Route.ResponseSpec
     Ecluse.Core.Registry.RubyGems.ServingSpec
     Ecluse.Core.Registry.RubyGems.SourceStateSpec
     Ecluse.Core.Server.Pipeline.PublishSpec
@@ -1351,6 +1354,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.Cargo.ArchiveSpec
     Ecluse.Core.Registry.Cargo.ManifestSpec
     Ecluse.Core.Registry.Cargo.SourceSpec
+    Ecluse.Core.Registry.Cargo.SourceStateSpec
     Ecluse.Core.Registry.Cargo.TargetSpec
     Ecluse.Core.Registry.Cargo.PublishSpec
     Ecluse.Core.Registry.Cargo.Publish.BodySpec

@@ -38,7 +38,7 @@ import UnliftIO.Concurrent (threadDelay)
 
 import Ecluse.Core.Credential (ClientCredential (ClientCredential), Secret, bareCredential, mkSecret)
 import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
 import Ecluse.Core.Package (mkScope)
 import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterProjectName))
 import Ecluse.Core.Registry.Cargo.Adapter (cargoAdapter)
@@ -51,6 +51,9 @@ import Ecluse.Core.Registry.PyPI.Adapter (pypiAdapter, pypiPublish)
 import Ecluse.Core.Registry.PyPI.Project (canonicalName)
 import Ecluse.Core.Registry.PyPI.Publish.Multipart (pypiFileUploadOnly, pypiSdistNameForm)
 import Ecluse.Core.Registry.Request (nativePresentation)
+import Ecluse.Core.Registry.RubyGems.Adapter (rubyGemsAdapter)
+import Ecluse.Core.Registry.RubyGems.Project qualified as RubyGems
+import Ecluse.Core.Registry.RubyGems.Publish (rubyPublish)
 import Ecluse.Core.Security (defaultLimits, maxMetadataBytes, maxPublishRequestBytes)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Admission.Bytes (ByteAdmission, newByteAdmission, newByteAdmissionTuned)
@@ -157,6 +160,7 @@ widget = "@acme/widget"
 spec :: Spec
 spec = do
     cargoPublishSpec
+    rubyGemsPublishSpec
     pypiPublishSpec
     npmPublishSpec
 
@@ -739,3 +743,54 @@ cargoTargetReply captured =
     let root = selfBaseUrlOf (capHeaders captured)
         discovery = Aeson.object ["dl" .= (root <> "/files/{crate}/{version}/download"), "api" .= (root <> "/registry"), "auth-required" .= True]
      in (mkStatus 200 "OK", [(hContentType, "application/json")], if capMethod captured == "PUT" then "{\"warnings\":{\"other\":[\"owned warning\"]}}" else Aeson.encode discovery)
+
+rubyGemsPublishSpec :: Spec
+rubyGemsPublishSpec = describe "first-party RubyGems publication relay" $ do
+    it (caseLabel "integration/publication/rubygems-001" "relays the original gem bytes with the publisher's key and returns the target's reply") $
+        withRoutedStub (const (mkStatus 200 "OK", [], "owned native reply")) $ \stub -> withSweeper $ \deadlines -> do
+            archive <- readFileBS rubyGemsArchive
+            app <- rubyGemsProxy deadlines stub (const True)
+            reply <- rubyGemsPost (fromStrict archive) app
+            status reply `shouldBe` 200
+            simpleBody reply `shouldBe` "owned native reply"
+            captures <- allCaptured stub
+            map capPath captures `shouldBe` ["/registry/api/v1/gems"]
+            map (headerValue "Authorization") captures `shouldBe` [Just "native-api-key"]
+            map capBody captures `shouldBe` [archive]
+    it (caseLabel "integration/publication/rubygems-002" "refuses a gem outside the first-party names with 403 before any upstream request") $
+        withRoutedStub (const (mkStatus 200 "OK", [], "owned native reply")) $ \stub -> withSweeper $ \deadlines -> do
+            archive <- readFileBS rubyGemsArchive
+            app <- rubyGemsProxy deadlines stub (const False)
+            reply <- rubyGemsPost (fromStrict archive) app
+            status reply `shouldBe` 403
+            allCaptured stub `shouldReturn` []
+    it (caseLabel "integration/publication/rubygems-003" "refuses a body that is not a gem archive with 400 before any upstream request") $
+        withRoutedStub (const (mkStatus 200 "OK", [], "owned native reply")) $ \stub -> withSweeper $ \deadlines -> do
+            app <- rubyGemsProxy deadlines stub (const True)
+            reply <- rubyGemsPost "not a gem archive" app
+            status reply `shouldBe` 400
+            allCaptured stub `shouldReturn` []
+
+rubyGemsArchive :: FilePath
+rubyGemsArchive = "test/fixtures/rubygems/gems/ecluse-fixture-root-1.0.0.gem"
+
+rubyGemsProxy :: Deadlines -> Stub -> (Bool -> Bool) -> IO Application
+rubyGemsProxy deadlines stub allow = do
+    env <- newTestEnv deadlines
+    budget <- newByteAdmission deadlines (128 * 1024 * 1024)
+    let factors = ChargeFactors 1000 1000 1000
+        deps = (inertDepsFor (rubyGemsAdapter factors)){pdMountBaseUrl = "https://proxy.test/rubygems"}
+        publication =
+            (publishDepsAt (stubPort stub) Nothing budget)
+                { pubReadUrl = loopbackRegistryUrl (stubBaseUrl stub <> "/registry")
+                , pubTargetUrl = loopbackRegistryUrl (stubBaseUrl stub <> "/registry")
+                , pubProjectName = rightToMaybe . RubyGems.projectName
+                , pubAllowed = \name -> allow (RubyGems.projectName "ecluse-fixture-root" == Right name)
+                , pubAdapter = rubyPublish factors
+                }
+    pure (application (mkServerConfig (maybeToList (mountBindingFor RubyGems deps (Just publication)))) env)
+
+rubyGemsPost :: LByteString -> Application -> IO SResponse
+rubyGemsPost bytes = runSession (srequest (SRequest request bytes))
+  where
+    request = setPath defaultRequest{requestMethod = methodPost, requestHeaders = [(hAuthorization, "native-api-key"), (hContentType, "application/octet-stream")]} "/rubygems/api/v1/gems"

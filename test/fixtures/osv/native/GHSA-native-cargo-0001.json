@@ -1,0 +1,16 @@
+{
+  "id": "GHSA-native-cargo-0001",
+  "summary": "Fixture: a crates.io range under a mixed-case crate name.",
+  "database_specific": { "severity": "HIGH" },
+  "affected": [
+    {
+      "package": { "name": "Acme_Tools", "ecosystem": "crates.io" },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [{ "introduced": "0" }, { "fixed": "1.2.0" }]
+        }
+      ]
+    }
+  ]
+}

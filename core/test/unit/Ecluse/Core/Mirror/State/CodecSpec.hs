@@ -227,6 +227,12 @@ formatSpec = describe "each durable format" $ do
             chargedDecodeProjectRecord format (const pass) defaultLimits owner (recordPackage record) (LBS.toStrict (encode changed))
                 >>= (`shouldSatisfy` invalidBecause (label <> " record has an unexpected project envelope"))
 
+    it "refuses to reopen a Cargo record under another ecosystem's format" $ do
+        (owner, record) <- cargoSample
+        bytes <- expectRight (encodeProjectRecord cargoStateFormat defaultLimits record)
+        chargedDecodeProjectRecord pypiStateFormat (const pass) defaultLimits owner (recordPackage record) bytes
+            >>= (`shouldSatisfy` invalidBecause "unknown source shape")
+
     it "verifies a declared companion only where its artifact declares one" $ do
         declared <- mirrorSample [1] True "https://first.test/" "original"
         undeclared <- mirrorSample [1] False "https://first.test/" "original"

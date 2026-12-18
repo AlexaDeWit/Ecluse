@@ -11,6 +11,7 @@ module Ecluse.Test.Osv (
     -- * The corpus
     CorpusVersion (..),
     osvCorpusZip,
+    nativeCorpusZip,
     osvZipOf,
 
     -- * Hostile artifacts
@@ -94,6 +95,22 @@ osvCorpusFiles v = traverse readEntry (files v)
     readEntry rel = do
         bytes <- readFileLBS (corpusRoot </> rel)
         pure (takeFileName rel, bytes)
+
+-- | The crates.io and RubyGems corpus. One advisory also names the same package in npm, so each compile shows it keeps its own rows.
+nativeCorpusFiles :: [FilePath]
+nativeCorpusFiles =
+    [ "native/GHSA-native-cargo-0001.json"
+    , "native/GHSA-native-gem-0001.json"
+    , "native/GHSA-native-shared-0001.json"
+    ]
+
+-- | The osv.dev-shaped export of the crates.io and RubyGems corpus.
+nativeCorpusZip :: IO LByteString
+nativeCorpusZip = do
+    entries <- forM nativeCorpusFiles $ \rel -> do
+        bytes <- readFileLBS (corpusRoot </> rel)
+        pure (toText (takeFileName rel), bytes)
+    osvZipOf entries
 
 {- | Assemble the osv.dev-shaped export, a flat zip of advisory JSON files, for a corpus version.
 The entry timestamp is fixed, so the archive is deterministic.

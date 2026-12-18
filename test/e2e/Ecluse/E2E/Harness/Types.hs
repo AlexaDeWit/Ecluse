@@ -93,7 +93,7 @@ dredgerTopology = npmTopology{topologyAws = True}
 
 -- | The shared proxy serves every supported ecosystem in one process.
 mixedTopology :: Topology
-mixedTopology = npmTopology{topologyMounts = [Npm, PyPI, Cargo]}
+mixedTopology = npmTopology{topologyMounts = [Npm, PyPI, Cargo, RubyGems]}
 
 -- | Resolve a required client capability before constructing a project.
 clientEndpoint :: Ecosystem -> E2E -> IO Text
