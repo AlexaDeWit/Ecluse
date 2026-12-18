@@ -28,17 +28,16 @@ fastPolicy classify =
         , spBackoff = BackoffSchedule{bsBaseMicros = 1_000, bsCapMicros = 8_000}
         }
 
-{- | Run @step@ under 'fastPolicy', classing its fault as @disposition@, until the loop logs that
-fault. A permanent fault fails up after its line, and a transient one stops at the backoff that
-follows its line, so a slow step never cuts the line off. Ten seconds bound a step that never
-faults.
+{- | Run @step@ under 'fastPolicy', every fault taking @disposition@, and end once the loop logs its
+first fault, or after ten seconds if it never faults.
 -}
 superviseBriefly :: (MonadUnliftIO m, KatipContext m) => FaultDisposition -> m a -> m ()
 superviseBriefly disposition step =
     void . timeout 10_000_000 . tryAny $
         superviseLoopWithDelay (const (throwIO FirstFaultLogged)) (fastPolicy (const disposition)) (void step)
 
--- Thrown by the backoff that follows the first logged fault, so a brief run ends instead of sleeping.
+-- Thrown by the backoff, which the loop calls only after it logs a fault, so a brief run ends at
+-- that line instead of sleeping or cutting it off.
 data FirstFaultLogged = FirstFaultLogged
     deriving stock (Show)
 

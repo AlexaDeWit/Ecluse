@@ -162,12 +162,13 @@ spec = do
             logged `shouldSatisfy` T.isInfixOf ("(" <> renderTransportCause TransportUnreachable <> ")")
             for_ requestSecrets $ \secret -> logged `shouldSatisfy` (not . T.isInfixOf secret)
 
-    -- A step slower than any fixed window still has its line kept, and the run ends at that
-    -- line rather than retrying, so a spec's negative assertions see exactly one fault.
+    -- A step slower than the old 300 ms window still has its line kept, and the run ends at that
+    -- line rather than retrying. This pins the loop's order, logging a fault before it backs off,
+    -- which the test-support helper relies on.
     describe "superviseBriefly, a bounded supervised run for specs" $ do
         for_ [(Transient, "iteration faulted"), (Permanent, "permanent fault, failing up")] $ \(disposition, line) ->
             it ("keeps a slow step's first fault line and stops at it, " <> show disposition) $ do
-                logged <- runJsonLog (superviseBriefly disposition (threadDelay 500_000 >> throwIO (StepFault "slow")))
+                logged <- runJsonLog (superviseBriefly disposition (threadDelay 400_000 >> throwIO (StepFault "slow")))
                 T.count line logged `shouldBe` 1
 
 requestedDelays :: [Bool] -> IO [Int]
