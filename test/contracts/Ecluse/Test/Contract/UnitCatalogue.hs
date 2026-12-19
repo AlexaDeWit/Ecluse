@@ -156,6 +156,7 @@ metadataFetchLaws =
     , "held-malformed"
     , "held-name-mismatch"
     , "held-version-bound"
+    , "metered-version-bound"
     ]
 
 -- | Caller-bound formats owe native name and origin evidence instead of absent wire identity fields.

@@ -44,7 +44,8 @@ RubyGems' caller-bound framing replaces held-name-mismatch with held-origin-mism
 | held-byte-bound | Full and selected BodyTooLarge MetadataBodyLimit 64 |
 | held-malformed | Full and selected undecodable |
 | held-name-mismatch | Full and selected self-reported other identity |
-| held-version-bound | Full TooManyVersions 2 1 |
+| held-version-bound | Full TooManyVersions 2 1 on every ecosystem, through an origin no memory meter holds |
+| metered-version-bound | Full TooManyVersions 2 1 on Cargo and RubyGems through an origin a memory meter holds. npm and PyPI read both releases there, because their per-entry floor replaces the count |
 
 The full and selected held-read versus response assertions remain inside the contract's bothWays helper for every held case. These were not moved into a provider callback.
 The fetch obligations define the required cases for each ecosystem, including Cargo record framing.
@@ -68,7 +69,7 @@ RubyGems runs the caller-bound variant, with name-binding and origin-binding in 
 | malformed | Both native full and selected "reports an undecodable body" examples |
 | missing-name | Native full and npm selected "reports an absent top-level name as undecodable". PyPI selected counterpart added |
 | name-mismatch | Native full and selected self-reported different-name errors remain MetadataNameMismatch, not decode errors |
-| version-bound | Native full and selected version/release/file count examples remain TooManyVersions 2 1. Both selected present versions now run |
+| version-bound | Native full and selected version/release/file count examples remain TooManyVersions 2 1 on Cargo and RubyGems. npm and PyPI project both under a memory meter and select each, because their per-entry floor replaces the count and a selection keeps one release. Both selected present versions now run |
 | missing-version | Both native missing-release examples remain Right Nothing |
 | selected-parity | Exact domain PackageDetails equality between the production full read and the production selected read, nonempty expected two-version map. Native rich/corpus and grouping parity remain |
 
@@ -198,7 +199,7 @@ The live version-ordering smoke fetches the `smokeNames` packages in `bench/corp
 | RubyGems live index identity and gem evidence | `live/rubygems/rake` through `Contract.RegistrySmoke`, followed by its native archive checks | `rake` 13.2.1, no invalid rows, exact filename, package/version identity, one advertised SHA-256, status 200, non-empty bytes, integrity verification, archive coordinate and checksum checks, 1 MiB gem bound. |
 | Cargo live discovery, sparse index and crate evidence | `live/cargo/serde` through `Contract.RegistrySmoke` | crates.io discovery, `serde` 1.0.200, no invalid rows, exact filename, package/version identity, one advertised SHA-256, status 200, non-empty bytes, integrity verification, 1 MiB crate bound. |
 | npm repeated release keys, members, dependencies, and selected containers | `retention/npm/{selected,full}/{keys,members,dependencies}` and `retention/npm/selected/containers` through `Contract.Retention` | Original generators, 2,000 and 16,000 repeats, original read operations, chunking, GC sampling, and strict 256 KiB growth allowance. |
-| PyPI repeated containers/members, unselected releases, and past-limit files | `retention/pypi/selected/{containers,members,other-releases}`, `retention/pypi/full/{members,past-limit}` through `Contract.Retention` | Original generators and read modes. Each selected input still proves exactly one kept file before sampling. The past-limit case uses `maxVersionCount = 2`, and the read refuses at the third file. |
+| PyPI repeated containers/members and unselected releases | `retention/pypi/selected/{containers,members,other-releases}`, `retention/pypi/full/members` through `Contract.Retention` | Original generators and read modes. Each selected input still proves exactly one kept file before sampling. The past-limit case left: a served PyPI listing pays the per-entry floor and has no count, and the `held-version-bound` fetch case covers the count an unmetered read keeps. |
 | Benchmark and allocation provider registration | `Ecluse.Test.EcosystemBench.checkBenchmarkCoverage`, enforced by `ecosystemBenches` | Reviewed native obligations and concrete providers must match the production adapter registry. Missing, duplicate, and unshipped providers fail before corpus loading. Empty corpora fail. |
 | Load read and stress registration | `readLoadContract` with `LoadReadDriver`, checked by `Ecluse.BenchLoad.Scenarios.checkFixtureCoverage` before `runDriver` | Each ecosystem owes the shared routine read and stress laws. `requiredLoadLaws` supplies independent requirements, and `loadCoverageGaps` names omitted scenarios. Existing native extensions, floor checks, and verdicts remain. |
 

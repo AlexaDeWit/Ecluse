@@ -16,7 +16,7 @@ import Ecluse.Core.Package (PackageDetails (pkgArtifacts), PackageInfo (infoVers
 import Ecluse.Core.Registry.Metadata (MetadataError)
 import Ecluse.Core.Registry.PyPI.Document (SimpleDocument, packedSimpleDocument)
 import Ecluse.Core.Registry.PyPI.Metadata (projectPyPIPacked)
-import Ecluse.Core.Security (Limits (maxVersionCount), defaultLimits)
+import Ecluse.Core.Security (Limits, defaultLimits)
 import Ecluse.Test.Package (unscopedPyPI)
 import Ecluse.Test.Registry.JsonBytes (genChunks)
 import Ecluse.Test.Registry.JsonStream (byteChunks)
@@ -74,16 +74,13 @@ spec = describe "fileWriter" $ do
         it "keeps each file's own facts for generated files with repeated, reordered and mistyped members at any chunk cut" $
             hedgehog $ do
                 files <- forAll (Gen.list (Range.constant 1 6) genFile)
-                bounded <- forAll (Gen.frequency [(2, pure False), (1, pure True)])
                 let body = "{\"name\":\"thing\",\"files\":[" <> BS.intercalate "," (map renderFile files) <> "]}"
-                    limits = if bounded then defaultLimits{maxVersionCount = 1} else defaultLimits
                 chunks <- forAll (genChunks body)
-                let packed = packedRead limits chunks
+                let packed = packedRead defaultLimits chunks
                 cover 15 "two or more files project" (projectedFiles packed >= 2)
                 cover 30 "a later file lacks a member an earlier file has" (lacksEarlierMember files)
                 cover 20 "a file repeats a member" (any repeatsMember files)
-                cover 5 "the version bound trips" (isLeft packed)
-                packed === treeRead limits body
+                packed === treeRead defaultLimits body
 
     it "keeps the first repeated scalar, hash object and digest" $
         agrees ["\"yanked\":true", "\"yanked\":false", "\"hashes\":{\"custom\":\"first\",\"custom\":null}", "\"hashes\":false"]

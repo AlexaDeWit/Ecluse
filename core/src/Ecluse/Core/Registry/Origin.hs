@@ -19,6 +19,7 @@ module Ecluse.Core.Registry.Origin (
     originClientOf,
     chargingFullReads,
     chargingFullReadWorkspace,
+    fullReadWorkspace,
     chargingSelectedMetadata,
     chargingNativeReads,
     controlPublicOrigin,
@@ -49,8 +50,11 @@ data OriginClient = OriginClient
     , ocReadKind :: Maybe PublicReadKind
     , ocChargeSelectedRead :: Int -> IO ()
     -- ^ Reserve the native selected reader's absolute workspace before allocation.
-    , ocChargeFullReadWorkspace :: Int -> IO ()
-    -- ^ Reserve the full reader's absolute row workspace separately from retained source bytes.
+    , ocChargeFullReadWorkspace :: Maybe (Int -> IO ())
+    {- ^ Reserve the full reader's absolute row workspace separately from retained source bytes.
+    'Nothing' when no meter holds the workspace, so an npm or PyPI full read counts its releases
+    against the version count instead of paying the per-entry floor.
+    -}
     , ocChargeFullRead :: Int -> IO ()
     {- ^ Pays each decompressed chunk's own charge, never a running total, before the parser sees it.
     A high-water payer must be wrapped in 'accumulatingCharge'.
@@ -63,7 +67,7 @@ originClient limits client = originAt limits client . mkBaseRequest
 
 originAt :: Limits -> ExchangeClient -> BaseRequest -> Maybe ClientCredential -> OriginClient
 originAt limits client base token =
-    OriginClient{ocBaseRequest = base, ocClient = client, ocToken = token, ocLimits = limits, ocChargeFullRead = const pass, ocChargeFullReadWorkspace = const pass, ocChargeSelectedRead = const pass, ocPublicControl = Nothing, ocReadKind = Nothing}
+    OriginClient{ocBaseRequest = base, ocClient = client, ocToken = token, ocLimits = limits, ocChargeFullRead = const pass, ocChargeFullReadWorkspace = Nothing, ocChargeSelectedRead = const pass, ocPublicControl = Nothing, ocReadKind = Nothing}
 
 -- | The origin's base URL, read from its one parse so the two cannot disagree.
 ocBaseUrl :: OriginClient -> RegistryUrl
@@ -104,7 +108,11 @@ chargingFullReads charge (OriginFor client) = OriginFor client{ocChargeFullRead 
 
 -- | Bind a full reader's absolute workspace without replacing its incremental source charge.
 chargingFullReadWorkspace :: (Int -> IO ()) -> OriginFor posture -> OriginFor posture
-chargingFullReadWorkspace pay (OriginFor client) = OriginFor client{ocChargeFullReadWorkspace = pay}
+chargingFullReadWorkspace pay (OriginFor client) = OriginFor client{ocChargeFullReadWorkspace = Just pay}
+
+-- | The full reader's workspace payer, which pays nothing when no meter holds the workspace.
+fullReadWorkspace :: OriginClient -> Int -> IO ()
+fullReadWorkspace = fromMaybe (const pass) . ocChargeFullReadWorkspace
 
 -- | Bind an absolute workspace reservation for native selected metadata reads.
 chargingSelectedMetadata :: (Int -> IO ()) -> OriginFor posture -> OriginFor posture

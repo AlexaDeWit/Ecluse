@@ -56,7 +56,6 @@ import Ecluse.Core.Registry.Npm.VersionWriter (VersionValue, VersionWriter, disc
 import Ecluse.Core.Registry.Npm.Wire (Dist (distTarball), VersionManifest (vmDist), distFields)
 import Ecluse.Core.Registry.ServedDocument (artifactUrlPacked)
 import Ecluse.Core.Registry.WireSupport (parsePublishTime)
-import Ecluse.Core.Security (LimitError, Limits, checkVersionCountOf)
 import Ecluse.Core.Strict (strictElements)
 import Ecluse.Core.Version (Version, mkVersion)
 
@@ -70,7 +69,6 @@ data NpmProjection = NpmProjection
     , projectedTimes :: Map Text (Either InvalidEntry UTCTime)
     , projectedTags :: Map Text (Either InvalidEntry Version)
     , projectedBookkeeping :: Map Text Value
-    , projectedCount :: Int
     , projectedContainers :: Set NpmContainer
     , projectedActiveContainer :: Maybe NpmContainer
     , projectedInvalidContainer :: Bool
@@ -85,7 +83,6 @@ emptyProjection =
         , projectedTimes = mempty
         , projectedTags = mempty
         , projectedBookkeeping = mempty
-        , projectedCount = 0
         , projectedContainers = mempty
         , projectedActiveContainer = Nothing
         , projectedInvalidContainer = False
@@ -95,47 +92,42 @@ emptyProjection =
 keepsRelease :: NpmProjection -> Text -> Bool
 keepsRelease acc key = projectedActiveContainer acc == Just VersionsContainer && Map.notMember key (projectedVersions acc)
 
--- The version ceiling counts source entries even when their facts do not project.
-collectRelease :: Limits -> NpmProjection -> NpmFieldOf release -> Text -> TypedRelease -> Either LimitError NpmProjection
-collectRelease limits acc field key typed = (\counted -> counted{projectedVersions = Map.insert key typed (projectedVersions counted)}) <$> collectField limits acc field
+-- Keep a release's typed facts, even when they do not project.
+collectRelease :: NpmProjection -> NpmFieldOf release -> Text -> TypedRelease -> NpmProjection
+collectRelease acc field key typed = let counted = collectField acc field in counted{projectedVersions = Map.insert key typed (projectedVersions counted)}
 
--- | Enforce the version ceiling while receiving source fields. A release's own payload is not read here.
-collectField :: Limits -> NpmProjection -> NpmFieldOf release -> Either LimitError NpmProjection
-collectField limits acc = \case
-    IgnoredField -> Right acc{projectedActiveContainer = Nothing}
+{- | Receive source fields. A release's own payload is not read here. No version count bounds the
+listing read: its bytes and the per-entry floor bound the entries it holds.
+-}
+collectField :: NpmProjection -> NpmFieldOf release -> NpmProjection
+collectField acc = \case
+    IgnoredField -> acc{projectedActiveContainer = Nothing}
     BeginContainer container ->
-        Right
-            acc
-                { projectedContainers = Set.insert container (projectedContainers acc)
-                , projectedActiveContainer = if Set.member container (projectedContainers acc) then Nothing else Just container
-                }
+        acc
+            { projectedContainers = Set.insert container (projectedContainers acc)
+            , projectedActiveContainer = if Set.member container (projectedContainers acc) then Nothing else Just container
+            }
     InvalidContainer container ->
-        Right
-            acc
-                { projectedContainers = Set.insert container (projectedContainers acc)
-                , projectedActiveContainer = Nothing
-                , projectedInvalidContainer = projectedInvalidContainer acc || Set.notMember container (projectedContainers acc)
-                }
-    NameField value -> Right acc{projectedName = projectedName acc <|> Just value}
-    VersionField _ _ | projectedActiveContainer acc /= Just VersionsContainer -> Right acc
-    VersionField _ _ -> do
-        let count = projectedCount acc + 1
-        checkVersionCountOf limits count
-        pure acc{projectedCount = count}
-    TimeField _ _ | projectedActiveContainer acc /= Just TimeContainer -> Right acc
-    TimeField key _ | Map.member key (projectedTimes acc) -> Right acc
+        acc
+            { projectedContainers = Set.insert container (projectedContainers acc)
+            , projectedActiveContainer = Nothing
+            , projectedInvalidContainer = projectedInvalidContainer acc || Set.notMember container (projectedContainers acc)
+            }
+    NameField value -> acc{projectedName = projectedName acc <|> Just value}
+    VersionField _ _ -> acc
+    TimeField _ _ | projectedActiveContainer acc /= Just TimeContainer -> acc
+    TimeField key _ | Map.member key (projectedTimes acc) -> acc
     TimeField key value ->
-        Right
-            acc
-                { projectedTimes = firstInsert key (decode parsePublishTime force InvalidPublishTime key value) (projectedTimes acc)
-                , projectedBookkeeping =
-                    if key == "created" || key == "modified"
-                        then firstInsert key value (projectedBookkeeping acc)
-                        else projectedBookkeeping acc
-                }
-    TagField _ _ | projectedActiveContainer acc /= Just TagsContainer -> Right acc
-    TagField key _ | Map.member key (projectedTags acc) -> Right acc
-    TagField key value -> Right acc{projectedTags = firstInsert key (decode parseJSON (mkVersion Npm) InvalidDistTag key value) (projectedTags acc)}
+        acc
+            { projectedTimes = firstInsert key (decode parsePublishTime force InvalidPublishTime key value) (projectedTimes acc)
+            , projectedBookkeeping =
+                if key == "created" || key == "modified"
+                    then firstInsert key value (projectedBookkeeping acc)
+                    else projectedBookkeeping acc
+            }
+    TagField _ _ | projectedActiveContainer acc /= Just TagsContainer -> acc
+    TagField key _ | Map.member key (projectedTags acc) -> acc
+    TagField key value -> acc{projectedTags = firstInsert key (decode parseJSON (mkVersion Npm) InvalidDistTag key value) (projectedTags acc)}
   where
     -- Force the decoded payload so a successful entry cannot retain its source Value.
     decode parse convert kind key value = case parseEither parse value of
@@ -193,13 +185,12 @@ keepsTreeRelease :: TreeRead -> Text -> Bool
 keepsTreeRelease (TreeRead acc _) = keepsRelease acc
 
 -- | Project each kept release from its tree, and serve the tree as read.
-treeStep :: Limits -> PackageName -> TreeRead -> NpmFieldOf Value -> Either LimitError TreeRead
-treeStep limits name (TreeRead acc served) field = case field of
+treeStep :: PackageName -> TreeRead -> NpmFieldOf Value -> TreeRead
+treeStep name (TreeRead acc served) field = case field of
     VersionField key (Just value) | keepsRelease acc key -> do
         let !typed = either (invalidRelease key value) Right (projectRelease name key value)
-        kept <- collectRelease limits acc field key typed
-        pure (TreeRead kept (Map.insert key value served))
-    _ -> (`TreeRead` served) <$> collectField limits acc field
+        TreeRead (collectRelease acc field key typed) (Map.insert key value served)
+    _ -> TreeRead (collectField acc field) served
 
 -- | Bind the reported name, and serve each kept release with the source author pointer.
 finishTree :: PackageName -> Text -> TreeRead -> Either MetadataError (PackageInfo, Value)
@@ -230,8 +221,8 @@ keepsPackedRelease :: PackedRead -> Text -> Bool
 keepsPackedRelease (PackedRead acc _) = keepsRelease acc
 
 -- | Project direct facts for kept releases. Invalid facts use the diagnostic decoder.
-packedStep :: VersionWriter st -> Limits -> PackageName -> PackedRead -> NpmFieldOf VersionValue -> (Either LimitError PackedRead -> ST st r) -> ST st r
-packedStep writer limits name (PackedRead acc served) field next = case field of
+packedStep :: VersionWriter st -> PackageName -> PackedRead -> NpmFieldOf VersionValue -> (PackedRead -> ST st r) -> ST st r
+packedStep writer name (PackedRead acc served) field next = case field of
     VersionField key (Just value)
         | keepsRelease acc key -> do
             sealed <- sealVersion writer tarballHole
@@ -246,13 +237,11 @@ packedStep writer limits name (PackedRead acc served) field next = case field of
                         Left reason -> (\whole original -> invalidRelease key (asRead original whole) reason) <$> decodeWhole diagnostic sealed <*> replacedMember diagnostic
                     pure (typed, tarballUrl picked)
             let !release = artifactUrlPacked url sealed
-            next $! do
-                kept <- collectRelease limits acc field key typed
-                pure (PackedRead kept ((key, release) : served))
+            next $! PackedRead (collectRelease acc field key typed) ((key, release) : served)
         | otherwise -> discardVersion writer >> unchanged
     _ -> unchanged
   where
-    unchanged = next $! (`PackedRead` served) <$> collectField limits acc field
+    unchanged = next $! PackedRead (collectField acc field) served
     -- The release as the source wrote it: its own author member, or none, in place of the pointer.
     asRead original = \case
         Object fields -> Object (maybe (KeyMap.delete "author") (KeyMap.insert "author") original fields)

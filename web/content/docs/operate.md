@@ -41,7 +41,7 @@ A PyPI `publicationTarget` now reads from `url` and writes to `uploadUrl`. The [
 
 An npm or RubyGems `mirrorTarget` or `publicationTarget` that sets `uploadUrl` now refuses at load, because those protocols derive the upload address from `url`. Remove the key, and check that `url` names the registry you write to.
 
-`limits.maxVersionCount` now counts every file of a PyPI listing and every row of a RubyGems `/info` document, so a pin below a package's file or row count refuses that package. A PyPI listing refuses as soon as its read passes the pin, rather than after reading the whole document.
+`limits.maxVersionCount` now counts every row of a RubyGems `/info` document, so a pin below a package's row count refuses that package. It no longer bounds served npm or PyPI listings, whose bytes and per-entry memory floor bound them, so a pin below a package's npm version or PyPI file count no longer refuses its listing. It still bounds the Dredger's npm and PyPI store reads, a mirror worker's target probe without managed mirror state, and the files a PyPI artifact or companion request's version read keeps.
 
 `limits.maxArtifactCount` is removed, and no key replaces it. A config document or an `ECLUSE_LIMITS__MAX_ARTIFACT_COUNT` environment variable that still sets it refuses at load, so remove both ([Upgrade existing limits and admission pins](@/docs/operations.md#upgrade-existing-limits-and-admission-pins)).
 

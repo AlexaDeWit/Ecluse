@@ -50,7 +50,7 @@ import Ecluse.Test.Package (defaultMinIntegrity, pypiVersion, requestsName, unsa
 import Ecluse.Test.Package.Admission (admitArtifactWithEvidence)
 import Ecluse.Test.Registry.Metadata.Fetch (captureChunks, heldManifest, heldVersion, heldWorkspacePayments, heldWorkspacePeak)
 import Ecluse.Test.Registry.PyPI (denseIndex, filesNamed, minimalIndex, simpleFile, simpleIndex, simpleIndexWith, withFileKeys)
-import Ecluse.Test.Registry.PyPI.Metadata (projectPyPIChunks, projectPyPIIndex, projectPyPIVersion, pypiRead, simpleValue)
+import Ecluse.Test.Registry.PyPI.Metadata (projectPyPIChunks, projectPyPIIndex, projectPyPIVersion, pypiMeteredRead, pypiRead, simpleValue)
 import Ecluse.Test.Rules (admittedBy, atDefaultPrecedence, evalRules, inertRuleDeps)
 import Ecluse.Test.Snapshot (readDetails)
 import Ecluse.Test.Support (expectRight)
@@ -155,16 +155,17 @@ indexSpec = describe "projectPyPIIndex" $ do
                 simpleValue raw `shouldBe` simpleIndex "requests" (filesNamed ["requests-2.34.2.tar.gz", "requests-2.34.1.tar.gz"])
             other -> expectationFailure ("expected a projection, got: " <> show other)
 
-    it "counts every file position of one release toward the version ceiling on full reads" $ do
+    it "counts the files a tree read keeps toward the version ceiling" $ do
         let body = indexOf ["requests-2.34.2.tar.gz", "requests-2.34.2-py3-none-any.whl"]
         projectPyPIIndex defaultLimits{maxVersionCount = 1} requestsName body
             `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
         projectPyPIIndex defaultLimits{maxVersionCount = 2} requestsName body `shouldSatisfy` isRight
 
-    it "counts files that name no release toward the version ceiling" $ do
-        let body = encodeStrict (simpleIndex "requests" (filesNamed ["requests-2.34.2.tar.gz"] <> [simpleFile "not-a-distribution"]))
-        projectPyPIIndex defaultLimits{maxVersionCount = 1} requestsName body
-            `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+    it "reads every file past maxVersionCount under a memory meter, and counts them outside one" $ do
+        let body = encodeStrict (simpleIndex "requests" (filesNamed ["requests-2.34.2.tar.gz", "requests-2.34.2-py3-none-any.whl"] <> [simpleFile "not-a-distribution"]))
+            full nativeRead = fmap (Map.keys . infoVersions . manifestInfo) <$> heldManifest nativeRead defaultLimits{maxVersionCount = 1} (upstreamOrigin pypiCaptureUpstream) requestsName [body]
+        full pypiMeteredRead `shouldReturn` Right ["2.34.2"]
+        full pypiRead `shouldReturn` Left (MetadataBoundExceeded (TooManyVersions 2 1))
 
 versionSpec :: Spec
 versionSpec = describe "projectPyPIVersion" $ do
@@ -172,10 +173,12 @@ versionSpec = describe "projectPyPIVersion" $ do
         artifactNames (projectPyPIVersion defaultLimits requestsName (pypiVersion "2.34.2") (indexOf ["requests-2.34.2.tar.gz", "requests-2.34.2-py3-none-any.whl", "requests-2.34.1.tar.gz"]))
             `shouldBe` Right (Just ["requests-2.34.2.tar.gz", "requests-2.34.2-py3-none-any.whl"])
 
-    it "counts unselected and unusable files toward the version ceiling on selected reads" $ do
+    it "counts only the files a selected read keeps toward the version ceiling" $ do
         let body = encodeStrict (simpleIndex "requests" [Number 7, simpleFile "requests-2.0.tar.gz", simpleFile "requests-1.0.tar.gz", simpleFile "requests-1.0-py3-none-any.whl"])
-        projectPyPIVersion defaultLimits{maxVersionCount = 3} requestsName (pypiVersion "1") body
-            `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 4 3))
+        artifactNames (projectPyPIVersion defaultLimits{maxVersionCount = 2} requestsName (pypiVersion "1") body)
+            `shouldBe` Right (Just ["requests-1.0.tar.gz", "requests-1.0-py3-none-any.whl"])
+        projectPyPIVersion defaultLimits{maxVersionCount = 1} requestsName (pypiVersion "1") body
+            `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
 
 paritySpec :: Spec
 paritySpec = describe "the two decode paths agree on what they serve" $ do
@@ -211,14 +214,11 @@ protocolSpec = describe "protocol envelope parity" $ do
         it ("refuses a non-object meta value " <> show meta) $
             assertProtocolRefusal (protocolIndex (Just meta))
 
-    it "checks the protocol before the name mismatch, and refuses a file past the ceiling before both" $ do
+    it "checks the protocol before the name mismatch, and a tree read refuses a kept file past the ceiling before both" $ do
         let body = encodeStrict (simpleIndexWith "urllib3" ["meta" .= object ["api-version" .= ("2.0" :: Text)]] [simpleFile "urllib3-2.34.2.tar.gz"])
-            limits = defaultLimits{maxVersionCount = 0}
-            refused = Left (MetadataBoundExceeded (TooManyVersions 1 0))
         projectPyPIIndex defaultLimits requestsName body `shouldBe` Left MetadataUndecodable
         projectPyPIVersion defaultLimits requestsName (pypiVersion "2.34.2") body `shouldBe` Left MetadataUndecodable
-        projectPyPIIndex limits requestsName body `shouldBe` refused
-        projectPyPIVersion limits requestsName (pypiVersion "2.34.2") body `shouldBe` refused
+        projectPyPIIndex defaultLimits{maxVersionCount = 0} requestsName body `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 1 0))
 
     for_ [("{\"api-version\":\"1.0\",\"api-version\":\"2.0\"}", True), ("{\"api-version\":\"2.0\",\"api-version\":\"1.0\"}", False), ("null,\"meta\":{\"api-version\":\"2.0\"}", True), ("{\"api-version\":\"2.0\"},\"meta\":null", False)] $ \(meta, accepted) ->
         it ("keeps the first protocol keys in " <> show meta) $ do
@@ -333,7 +333,7 @@ indexNamed name = encodeStrict . simpleIndex name . filesNamed
 projectionDriver :: ProjectionDriver
 projectionDriver =
     ProjectionDriver
-        { projectFull = \limits bytes -> fmap manifestInfo <$> heldManifest pypiRead limits (upstreamOrigin pypiCaptureUpstream) requestsName [bytes]
+        { projectFull = \limits bytes -> fmap manifestInfo <$> heldManifest pypiMeteredRead limits (upstreamOrigin pypiCaptureUpstream) requestsName [bytes]
         , projectSelected = \limits version bytes -> fmap readDetails <$> heldVersion pypiRead limits (upstreamOrigin pypiCaptureUpstream) requestsName (pypiVersion version) [bytes]
         , projectionFraming = SingleDocument
         , projectionDocument = \name versions -> indexNamed name [name <> "-" <> version <> ".tar.gz" | version <- versions]
@@ -341,4 +341,5 @@ projectionDriver =
         , projectionOtherName = "urllib3"
         , projectionVersions = ["2.34.2", "2.34.1"]
         , projectionMissingName = encodeStrict (object ["files" .= ([] :: [Value])])
+        , projectionCountsVersions = False
         }

@@ -103,7 +103,7 @@ packedParitySpec = modifyMaxSuccess (const 2000) $
             versions <- forAll (Gen.int (Range.constant 0 20))
             let limits = defaultLimits{maxNestingDepth = depth, maxVersionCount = versions, maxMetadataBytes = BS.length body}
                 bound = MetadataBodyLimit (BS.length body)
-                referenceRead = first MetadataBoundExceeded (parseJsonChunks bound (pypiFields depth FullRead) (collectField limits) (emptyProjection thing) chunks)
+                referenceRead = first MetadataBoundExceeded (parseJsonChunks bound (pypiFields depth FullRead) (\acc field -> Right (collectField acc field)) (emptyProjection thing) chunks)
                 expected = (\stream -> (streamBytes stream, second Just <$> projectPyPIStream limits thing stream)) <$> referenceRead
                 actual = (\stream -> (streamBytes stream, second packedSimpleDocument <$> projectPyPIPacked limits thing stream)) <$> projectPyPIPackedChunks limits thing chunks
             actual === expected
@@ -261,7 +261,7 @@ start = (emptyProjection thing, [])
 -- for an array's items and both reads' repeats stay out of the comparison.
 collect :: Reading -> (PyPIProjection, [PyPIField]) -> PyPIField -> Either LimitError (PyPIProjection, [PyPIField])
 collect (Reading _ _ cap _) (projection, events) field = do
-    projected <- collectField defaultLimits projection field
+    let projected = collectField projection field
     case (field, cap) of
         (EnvelopeItem _, _) -> Right (projected, events)
         (EnvelopeField key _, _) | claimsEnvelope projection key -> Right (projected, events)

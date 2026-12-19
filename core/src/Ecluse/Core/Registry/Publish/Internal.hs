@@ -93,7 +93,10 @@ data MirrorTransport = MirrorTransport
 -- | A target-bound version reader and checked upload preparation capability.
 data MirrorPublish = MirrorPublish
     { mpMirrorCompanion :: Maybe MirrorCompanion
-    , mpProbeInventory :: (Int -> IO ()) -> PackageName -> IO (Either MetadataError PackageInfo)
+    , mpProbeInventory :: Maybe (Int -> IO ()) -> PackageName -> IO (Either MetadataError PackageInfo)
+    {- ^ Read the target's inventory, paying the memory meter that holds the read when there is one.
+    With none, an npm or PyPI read counts its versions or files against 'maxVersionCount'.
+    -}
     , mpNativeComplete :: PackageName -> Version -> PackageInfo -> Bool
     , mpPrepareVersion :: PackageName -> Version -> VersionDoc -> Either PublishFault PreparedMirrorVersion
     }
@@ -119,13 +122,13 @@ newMirrorPublish transport readTarget uploadTarget PublishCodec{pcPrepareSource,
                     }
         }
 
-probeInventory :: MirrorTransport -> RegistryUrl -> PrepareRead -> Int -> (Int -> IO ()) -> PackageName -> IO (Either MetadataError PackageInfo)
-probeInventory transport target targetRead factor charge name = do
-    pay <- accumulatingCharge charge
+probeInventory :: MirrorTransport -> RegistryUrl -> PrepareRead -> Int -> Maybe (Int -> IO ()) -> PackageName -> IO (Either MetadataError PackageInfo)
+probeInventory transport target targetRead factor metered name = do
+    pay <- accumulatingCharge (fromMaybe (const pass) metered)
     workspace <- newChargeRegion pay
     credential <- ptMintCredential transport
     -- The initial and final target snapshots can overlap during completion.
-    let origin = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = workspace}
+    let origin = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = workspace <$ metered}
     fmap manifestInfo <$> prepareManifest targetRead (ptTracing transport) origin name
 
 -- | Preserve the native publication response under the origin's metadata and progress limits.

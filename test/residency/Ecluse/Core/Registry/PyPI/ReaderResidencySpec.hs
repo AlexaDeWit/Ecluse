@@ -19,7 +19,7 @@ import Ecluse.Core.Registry.PyPI.Metadata (projectPyPIStream)
 import Ecluse.Core.Registry.PyPI.Reader (fileUniqueFields, pypiWalk)
 import Ecluse.Core.Registry.PyPI.Streaming (PyPIRead (..))
 import Ecluse.Core.Registry.PyPI.StreamingProjection (claimsEnvelope, collectField, emptyProjection, keepsFile)
-import Ecluse.Core.Security (Limits (maxVersionCount), defaultLimits)
+import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Test.Contract.Catalogue (caseLabel)
 import Ecluse.Test.Contract.Retention (boundedRetention)
 import Ecluse.Test.Package (unscopedPyPI)
@@ -38,11 +38,9 @@ spec = describe "pypiWalk live bytes" $ do
     it (caseLabel "retention/pypi/selected/other-releases" "a selected read holds the same bytes however many other releases the files name") $
         selectedLevel otherReleases
     it (caseLabel "retention/pypi/full/members" "a full read holds the same bytes however often a kept file repeats a member") $
-        boundedRetention allowance (heldFor FullRead defaultLimits repeatedMembers)
-    it (caseLabel "retention/pypi/full/past-limit" "a full read holds the same bytes however many files follow a tripped file limit") $
-        boundedRetention allowance (heldFor FullRead defaultLimits{maxVersionCount = 2} filesPastLimit)
+        boundedRetention allowance (heldFor FullRead repeatedMembers)
     it (caseLabel "retention/pypi/full/repeated-envelope" "a full read holds the same bytes however long a repeated tracks member, alternate-locations array or meta object") $
-        boundedRetention allowance (heldFor FullRead defaultLimits repeatedEnvelope)
+        boundedRetention allowance (heldFor FullRead repeatedEnvelope)
 
 -- A selected read keeps its one file of the release at both sizes, and holds the same bytes.
 selectedLevel :: (Int -> ByteString) -> IO ()
@@ -51,7 +49,7 @@ selectedLevel body = do
         streamed <- expectRight (projectPyPIChunks defaultLimits thing selected [body count])
         (_, document) <- expectRight (projectPyPIStream defaultLimits thing streamed)
         length (simpleFiles document) `shouldBe` 1
-    boundedRetention allowance (heldFor selected defaultLimits body)
+    boundedRetention allowance (heldFor selected body)
 
 -- The release every body's kept file names, under its canonical key.
 selected :: PyPIRead
@@ -60,9 +58,9 @@ selected = SelectedRead thing "1"
 thing :: PackageName
 thing = unscopedPyPI "thing"
 
-heldFor :: PyPIRead -> Limits -> (Int -> ByteString) -> Int -> IO Integer
-heldFor mode limits body count =
-    heldDuring (pypiWalk 64 mode (collectField limits) keepsFile claimsEnvelope (testTable fileUniqueFields) (emptyProjection thing)) (body count)
+heldFor :: PyPIRead -> (Int -> ByteString) -> Int -> IO Integer
+heldFor mode body count =
+    heldDuring (pypiWalk 64 mode (\acc field -> Right $! collectField acc field) keepsFile claimsEnvelope (testTable fileUniqueFields) (emptyProjection thing)) (body count)
 
 -- Files arrays that each hold one file of the release. Only the first claims the key.
 repeatedArrays :: Int -> ByteString
@@ -97,10 +95,6 @@ repeatedEnvelope count =
         )
   where
     items = commas ["\"https://mirror.example/simple/thing/" <> Builder.intDec position <> "/\"" | position <- [1 .. count]]
-
--- Wheels of one release under distinct build tags, each with its own requires-python value.
-filesPastLimit :: Int -> ByteString
-filesPastLimit count = index ("\"files\":[" <> commas [file ("1.0.0-" <> Builder.intDec position <> "-py3-none-any.whl") position | position <- [1 .. count]] <> "]")
 
 file :: Builder.Builder -> Int -> Builder.Builder
 file suffix position =

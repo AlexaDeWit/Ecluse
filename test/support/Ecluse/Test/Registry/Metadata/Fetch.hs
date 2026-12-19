@@ -76,7 +76,7 @@ heldWorkspacePayments :: PrepareRead -> Text -> PackageName -> [ByteString] -> I
 heldWorkspacePayments factory base name chunks = do
     paid <- newIORef []
     withExchangeClient (newManager defaultManagerSettings) $ \client -> do
-        let origin = (originClient defaultLimits client (unsafeRegistryUrl base) Nothing){ocChargeFullReadWorkspace = \amount -> modifyIORef' paid (amount :)}
+        let origin = (originClient defaultLimits client (unsafeRegistryUrl base) Nothing){ocChargeFullReadWorkspace = Just (\amount -> modifyIORef' paid (amount :))}
         nativeRead <- prepareRead factory origin >>= either (fail . show) pure
         result <- heldManifest nativeRead defaultLimits base name chunks
         (result,) . reverse <$> readIORef paid

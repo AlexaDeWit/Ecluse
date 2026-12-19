@@ -48,9 +48,10 @@ archiveMetadata limits charge package version filename bytes = case fileCoordina
                         _
                             | any (`T.isSuffixOf` filename) [".tar.gz", ".tgz"] ->
                                 extractTar limits contentCharge package version $ \consume ->
-                                    withInflatedChunks (GzipMembers (compressedMemberCeiling limits)) decoderCharge bytes (consume . sourceReader)
+                                    withInflatedChunks GzipSequence decoderCharge bytes (consume . sourceReader)
                             | ".tar.bz2" `T.isSuffixOf` filename ->
-                                extractTar limits contentCharge package version (withBzipChunks (compressedMemberCeiling limits) decoderCharge bytes)
+                                -- The compressed bytes bound the bzip2 member count, and each member is charged and released in turn.
+                                extractTar limits contentCharge package version (withBzipChunks maxBound decoderCharge bytes)
                             | ".tar.xz" `T.isSuffixOf` filename ->
                                 extractTar limits contentCharge package version (withLzmaChunks XzArchive decoderCharge [bytes])
                             | otherwise -> pure (parseRefusal "unsupported distribution archive")
@@ -61,20 +62,18 @@ archiveScratchBytes :: Int
 archiveScratchBytes = 65536
 
 data Scan = Scan
-    { scanCount :: !Int
-    , scanPathBytes :: !Int
+    { scanPathBytes :: !Int
     , scanInflated :: !Integer
     , scanNames :: Set Text
     , scanMetadata :: Maybe ByteString
     }
 
 emptyScan :: Scan
-emptyScan = Scan 0 0 0 Set.empty Nothing
+emptyScan = Scan 0 0 Set.empty Nothing
 
 entryPathCost :: Limits -> Text -> Scan -> Either ParseError Int
 entryPathCost limits path scan = do
     void (checkPath path)
-    when (scanCount scan >= archiveEntryCeiling limits) (parseRefusal "archive entry count exceeds its bound")
     when (Set.member path (scanNames scan)) (parseRefusal "duplicate archive entry")
     let charge = BS.length (TE.encodeUtf8 path) + 128
     when (charge > maxMetadataBytes limits - scanPathBytes scan) (parseRefusal "archive path inventory exceeds its bound")
@@ -118,7 +117,7 @@ extractZip limits decoderCharge charge package version kind bytes = do
         Left fault -> pure (Left fault)
         Right (pathCost, selected) -> do
             charge (workspace directoryCharge scan 0 0 + 2 * pathCost)
-            let next = scan{scanCount = scanCount scan + 1, scanPathBytes = scanPathBytes scan + pathCost, scanNames = Set.insert (zmName member) (scanNames scan)}
+            let next = scan{scanPathBytes = scanPathBytes scan + pathCost, scanNames = Set.insert (zmName member) (scanNames scan)}
                 compressed = BS.take (fromInteger (zmCompressed member)) (BS.drop (fromInteger (zmDataOffset member)) bytes)
                 consume source = runExceptT . runConduit $ source .| memberBytes directoryCharge next member selected 0 0 [] 0
             result <- case zmMethod member of
@@ -161,7 +160,7 @@ zipDirectory :: Limits -> (Int -> IO ()) -> ByteString -> IO (Either ParseError 
 zipDirectory limits charge bytes = runExceptT $ do
     end <- ExceptT (pure (findZipEnd bytes))
     (directoryEnd, count, size, offset) <- ExceptT (pure (directoryBounds bytes end))
-    when (count > toInteger (archiveEntryCeiling limits) || size > toInteger (maxMetadataBytes limits)) (throwError (ParseError "ZIP directory exceeds its bound"))
+    when (size > toInteger (maxMetadataBytes limits)) (throwError (ParseError "ZIP directory exceeds its bound"))
     unless (offset + size == directoryEnd) (throwError (ParseError "ZIP directory offset is inconsistent"))
     entries <- readDirectory charge 0 bytes (fromInteger count) (BS.take (fromInteger size) (BS.drop (fromInteger offset) bytes))
     let ordered = sortOn zmStart entries

@@ -12,8 +12,8 @@ import Data.Primitive.PrimVar (PrimVar, newPrimVar, readPrimVar, writePrimVar)
 import Test.Hspec
 
 import Ecluse.Core.Registry.JsonStream (Steps (..), StreamResult (..))
-import Ecluse.Core.Registry.Metadata.EntryFloor (RetainedEntries (RetainedEntries), countingEntries, entryFloorBytes, entryFloorCharge, noRetainedEntries, readFlooredWalk, releaseFloorBytes)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (TooManyVersions))
+import Ecluse.Core.Registry.Metadata.EntryFloor (RetainedEntries (RetainedEntries), countingEntries, entryFloorBytes, entryFloorCharge, noRetainedEntries, readFlooredWalk, releaseCheck, releaseFloorBytes)
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (TooManyVersions), Limits (maxVersionCount), defaultLimits)
 import Ecluse.Test.Registry.JsonStream (heldChunks)
 
 spec :: Spec
@@ -45,10 +45,19 @@ spec = describe "the full-read entry floor" $ do
         counts <- stToIO $ do
             counter <- newPrimVar 0
             let entries others = RetainedEntries 0 (length (others :: [()]))
-            accepted <- countingEntries counter entries (const (readPrimVar counter)) (Right [(), (), ()])
-            refused <- countingEntries counter entries (const (readPrimVar counter)) (Left (TooManyVersions 2 1))
+            accepted <- countingEntries (const pass) counter entries (const (readPrimVar counter)) (Right [(), (), ()])
+            refused <- countingEntries (const pass) counter entries (const (readPrimVar counter)) (Left (TooManyVersions 2 1))
             pure (accepted, refused)
         counts `shouldBe` (3 * 512, 3 * 512)
+
+    it "refuses a state past the version count when no meter holds the read, and not when one does" $ do
+        let releases count = RetainedEntries count 0
+            step check count = stToIO $ do
+                counter <- newPrimVar 0
+                countingEntries check counter releases pure (Right count)
+        step (releaseCheck defaultLimits{maxVersionCount = 2} Nothing) 2 `shouldReturn` Right 2
+        step (releaseCheck defaultLimits{maxVersionCount = 2} Nothing) 3 `shouldReturn` Left (TooManyVersions 3 2)
+        step (releaseCheck defaultLimits{maxVersionCount = 2} (Just (const pass))) 3 `shouldReturn` Right 3
 
 -- The walk result and every workspace payment, in order, for a read at @permille@ per byte.
 floored :: Int -> [ByteString] -> IO (Either LimitError (StreamResult Int), [Int])

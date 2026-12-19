@@ -349,7 +349,9 @@ help.
 
 A failed private read is decided before any merge. Its cause alone sets the status, `503` for an
 unavailable private registry and `502` for an invalid reply, on listings and artifacts alike
-([Private availability](registry-model.md#private-availability)).
+([Private availability](registry-model.md#private-availability)). A failed public version read on
+an artifact request answers by its cause in the same way, so an artifact and its listing agree on
+npm, PyPI, Cargo and RubyGems.
 
 A packument request otherwise has no single status. Écluse
 [merges the document across upstreams](registry-model.md#packument-merge-across-upstreams) and

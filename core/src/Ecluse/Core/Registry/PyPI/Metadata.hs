@@ -32,7 +32,7 @@ import Ecluse.Core.Registry.Json.Walk (Step, Steps, Walked (..), readJsonWalk)
 import Ecluse.Core.Registry.Json.Writer (Writer, newWriter)
 import Ecluse.Core.Registry.JsonStream (StreamResult (..))
 import Ecluse.Core.Registry.Metadata (MetadataError, VersionDoc (..), VersionRead (..))
-import Ecluse.Core.Registry.Metadata.EntryFloor (countingEntries, readFlooredWalk)
+import Ecluse.Core.Registry.Metadata.EntryFloor (ReleaseCheck, RetainedEntries (retainedReleases), countingEntries, readFlooredWalk, releaseCheck)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (PrepareRead))
 import Ecluse.Core.Registry.Metadata.Fetch.Types (DocumentWalk, EcosystemRead (..))
 import Ecluse.Core.Registry.Metadata.Projection (streamError)
@@ -41,14 +41,16 @@ import Ecluse.Core.Registry.PyPI.Document (PackedSimple, SimpleDocument, restric
 import Ecluse.Core.Registry.PyPI.FileWriter (FileWriter, fileWriter)
 import Ecluse.Core.Registry.PyPI.Reader (fileUniqueFields, pypiFullWalk, pypiWalk)
 import Ecluse.Core.Registry.PyPI.Request (pypiArtifactHosts, simpleIndexRequestUnder)
-import Ecluse.Core.Registry.PyPI.Streaming (PyPIRead (..))
+import Ecluse.Core.Registry.PyPI.Streaming (PyPIField, PyPIRead (..))
 import Ecluse.Core.Registry.PyPI.StreamingProjection (PyPIProjection, claimsEnvelope, collectField, emptyProjection, finishPackedProjection, finishProjection, keepsFile, packedFileStep, retainedEntries)
-import Ecluse.Core.Security (AllowedHostPorts, Limits, ecosystemArtifactAuthorities, maxNestingDepth)
+import Ecluse.Core.Security (AllowedHostPorts, LimitError, Limits, checkVersionCountOf, ecosystemArtifactAuthorities, maxNestingDepth)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (..))
 import Ecluse.Core.Version (Version, renderVersion)
 
--- | Full and selected reads share the Simple-index request and field policy, with the full read's absolute workspace payer.
-pypiReadWith :: (Int -> IO ()) -> EcosystemRead
+{- | Full and selected reads share the Simple-index request and field policy, with the full read's
+absolute workspace payer. With none bound, the full read counts files.
+-}
+pypiReadWith :: Maybe (Int -> IO ()) -> EcosystemRead
 pypiReadWith pay = pypiReadOf pay SelectedRead (const (const Nothing))
 
 -- | 'pypiReadWith' under the selected origin's full-read workspace, which pays the per-entry floor.
@@ -57,9 +59,9 @@ preparePyPIRead = PrepareRead (pure . Right . pypiReadWith . ocChargeFullReadWor
 
 -- | Workers retain the supported envelope beside selected files without changing ordinary serve reads.
 pypiMirrorRead :: EcosystemRead
-pypiMirrorRead = pypiReadOf (const pass) MirrorRead (\details -> Just . mirrorDocument details)
+pypiMirrorRead = pypiReadOf Nothing MirrorRead (\details -> Just . mirrorDocument details)
 
-pypiReadOf :: (Int -> IO ()) -> (PackageName -> Text -> PyPIRead) -> (PackageDetails -> SimpleDocument -> Maybe CachedDoc) -> EcosystemRead
+pypiReadOf :: Maybe (Int -> IO ()) -> (PackageName -> Text -> PyPIRead) -> (PackageDetails -> SimpleDocument -> Maybe CachedDoc) -> EcosystemRead
 pypiReadOf pay mode retain =
     EcosystemRead
         { erRequest = simpleIndexRequestUnder
@@ -80,25 +82,33 @@ readPyPIIndex limits name mode bound table = readJsonWalk bound (pypiIndexWalk l
 
 -- | The production Simple-index walk over a caller's intern table.
 pypiIndexWalk :: Limits -> PackageName -> PyPIRead -> InternTable -> Cursor -> Step PyPIProjection
-pypiIndexWalk limits name mode table = pypiWalk (maxNestingDepth limits) mode (collectField limits) keepsFile claimsEnvelope table (emptyProjection name)
+pypiIndexWalk limits name mode table = pypiWalk (maxNestingDepth limits) mode (selectedStep limits) keepsFile claimsEnvelope table (emptyProjection name)
+
+-- A tree read pays no per-entry floor, so it refuses once it retains more files than the version count.
+selectedStep :: Limits -> PyPIProjection -> PyPIField -> Either LimitError PyPIProjection
+selectedStep limits acc field = do
+    let !collected = collectField acc field
+    collected <$ checkVersionCountOf limits (retainedReleases (retainedEntries collected))
 
 -- | The packed read returns its final table beside the typed projection and supported files.
 type PyPIFullRead = Walked PyPIProjection
 
-readPyPIFull :: (Int -> IO ()) -> Limits -> PackageName -> DocumentWalk PyPIFullRead
+readPyPIFull :: Maybe (Int -> IO ()) -> Limits -> PackageName -> DocumentWalk PyPIFullRead
 readPyPIFull pay limits name bound table readChunk = do
     writer <- stToIO (newWriter Nothing)
     build <- stToIO (fileWriter writer)
-    readFlooredWalk pay (cfFullReadPermille pypiChargeFactors) bound (\owed -> pypiPackedWalk owed writer build limits name table) readChunk
+    readFlooredWalk (fromMaybe (const pass) pay) (cfFullReadPermille pypiChargeFactors) bound (\owed -> pypiPackedWalk (releaseCheck limits pay) owed writer build limits name table) readChunk
 
--- | Full reads use the supplied table and writer without materialising file trees, publishing the floors their retained entries owe.
-pypiPackedWalk :: PrimVar st Int -> Writer st -> FileWriter st -> Limits -> PackageName -> InternTable -> Cursor -> ST st (Steps (ST st) PyPIFullRead)
-pypiPackedWalk owed writer build limits name table =
+{- | Full reads use the supplied table and writer without materialising file trees, publishing the
+floors their retained entries owe and checking their retained files after each step.
+-}
+pypiPackedWalk :: ReleaseCheck -> PrimVar st Int -> Writer st -> FileWriter st -> Limits -> PackageName -> InternTable -> Cursor -> ST st (Steps (ST st) PyPIFullRead)
+pypiPackedWalk check owed writer build limits name table =
     pypiFullWalk build (maxNestingDepth limits) step keepsFile claimsEnvelope fileStep table (emptyProjection name)
   where
-    counted = countingEntries owed retainedEntries
-    step acc field next = counted next (collectField limits acc field)
-    fileStep acc position value next = packedFileStep writer limits acc position value (counted next)
+    counted = countingEntries check owed retainedEntries
+    step acc field next = counted next (Right $! collectField acc field)
+    fileStep acc position value next = packedFileStep writer acc position value (counted next . Right)
 {-# INLINE pypiPackedWalk #-}
 
 -- | Finish packed full reads without rebuilding file trees for their typed facts.

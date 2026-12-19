@@ -63,12 +63,13 @@ import Ecluse.Core.Server.Pipeline.Internal (
     recordDenials,
     serveDecisionClass,
  )
-import Ecluse.Core.Server.Pipeline.Origin (withPublicMetadata)
+import Ecluse.Core.Server.Pipeline.Origin (ReadFailure (ReadInvalid), publicMetadataFailure, withPublicMetadata)
 import Ecluse.Core.Server.Pipeline.Shared
 import Ecluse.Core.Server.Pipeline.Tarball.Refusal (
     artifactError,
     crossHostRefused,
     internalArtifactError,
+    publicReadRefusal,
     upstreamUnavailable,
     versionAbsent,
  )
@@ -141,12 +142,17 @@ data PublicArtifactGate
 gatePublicVersion :: (Maybe PackageDetails -> Bool) -> ArtifactRequest response -> Maybe DbEtag -> IO (Either MetadataError VersionRead) -> Handler PublicArtifactGate
 gatePublicVersion covered ctx advisoryEtag readSelected = do
     evalCtx <- liftIO (mkEvalContext (pdNow deps) (pure advisoryEtag))
-    eval <-
-        liftIO $
-            readSelected <&> \case
-                Left MetadataAbsent -> VersionMissing
-                result -> versionEvaluation result
-    case eval of
+    liftIO readSelected >>= \case
+        -- An unusable public reply refuses 502, as the listing does on the same read. Only an
+        -- unavailable one keeps the 503 that a retry may clear.
+        Left err | Just ReadInvalid <- publicMetadataFailure err -> pure (Refused (publicReadRefusal ReadInvalid))
+        Left MetadataAbsent -> gateEvaluation evalCtx VersionMissing
+        result -> gateEvaluation evalCtx (versionEvaluation result)
+  where
+    rt = arRuntime ctx
+    deps = arDeps ctx
+
+    gateEvaluation evalCtx = \case
         VersionCooling retry -> pure (Refused (upstreamCooling retry))
         VersionMetadataUnavailable -> pure (Refused upstreamUnavailable)
         VersionMissing -> pure (Refused (if covered Nothing then versionAbsent else upstreamUnavailable))
@@ -157,9 +163,6 @@ gatePublicVersion covered ctx advisoryEtag readSelected = do
                     (gate, seconds) <- timedSeconds (gateVersion evalCtx deps (arFile ctx) (vdDetails doc))
                     mpRuleEvalDuration (srMetrics rt) (evalTier (pdRules deps)) seconds
                     pure (gate, gateVerdict gate)
-  where
-    rt = arRuntime ctx
-    deps = arDeps ctx
 
 gateVerdict :: PublicArtifactGate -> ServeDecision
 gateVerdict = \case

@@ -3,34 +3,54 @@
 -- SPDX-License-Identifier: MIT
 
 {- | A queued request times out at 0.5 s on the sweeper, the queue refuses at once past its cap, wakes
-the oldest request first, and drops a cancelled request from the line and the count.
+the oldest request first, and drops a cancelled request from the line and the count. Each ecosystem
+route answers an overflow refusal in its own form.
 -}
 module Ecluse.Core.Server.Admission.OverflowSpec (spec) where
 
+import Data.Aeson (KeyValue ((.=)), Value, eitherDecode, object)
+import Data.List (lookup)
 import GHC.Clock (getMonotonicTime)
 import GHC.Conc (BlockReason (BlockedOnSTM), ThreadStatus (ThreadBlocked), getNumCapabilities, setNumCapabilities, threadStatus)
+import Network.HTTP.Types (methodGet, status503)
+import Network.HTTP.Types.Header (hConnection)
+import Network.Wai (defaultRequest)
+import Network.Wai.Handler.Warp (testWithApplication)
+import Network.Wai.Test (SResponse (..), runSession)
+import Network.Wai.Test qualified as WaiTest
 import Test.Hspec
 import UnliftIO (Async, async, asyncOn, asyncThreadId, cancel, timeout, wait, withAsync)
 import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (bracket_, throwIO, tryAny)
 
 import Ecluse.Core.Deadline (newDeadlines, sweepTick)
-import Ecluse.Core.Server.Admission.Overflow (
-    Attempt (..),
-    Overflow,
-    Waited (..),
-    awaitPlace,
-    newLine,
-    newOverflow,
-    newOverflowTuned,
-    overflowWaiting,
-    signalLine,
- )
+import Ecluse.Core.Mirror.State (stateTarget)
+import Ecluse.Core.Registry.Npm.Credential (npmCredential)
+import Ecluse.Core.Registry.Npm.Route (npmRouter)
+import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
+import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
+import Ecluse.Core.Registry.PyPI.Route (pypiRouter)
+import Ecluse.Core.Rules (prepare)
+import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
+import Ecluse.Core.Server.Admission (newServeAdmissionTuned, withOverflow, withServeAdmission)
+import Ecluse.Core.Server.Admission.Overflow (Attempt (..), Overflow, Waited (..), awaitPlace, newLine, newOverflow, newOverflowTuned, overflowWaiting, signalLine)
+import Ecluse.Core.Server.Context (MountBinding (bindingRouter), PackumentDeps (pdMirrorState), RequestCtx (RequestCtx), ResponseAction (RunPipeline), RouteAction (RouteAction), runHandler)
+import Ecluse.Core.Server.Contract (responseToWai)
+import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
+import Ecluse.Core.Server.Pipeline.Support
+import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
+import Ecluse.Core.Telemetry.Metrics (Decision (Unavailable))
 import Ecluse.Core.Telemetry.Record (MetricsPort (..))
 import Ecluse.Test.Deadline (withSweeper)
+import Ecluse.Test.Log (newTestLogEnv)
+import Ecluse.Test.Mirror.State (mirrorViewWith)
 import Ecluse.Test.Poll (awaitUntil)
-import Ecluse.Test.Port (noopMetricsPort)
+import Ecluse.Test.Port (noopMetricsPort, recordingMetricsPort)
+import Ecluse.Test.Rules (inertRuleDeps)
+import Ecluse.Test.Server.Handler (MissingFixtureResponse (MissingFixtureResponse), testServeRuntimeWith)
+import Ecluse.Test.Server.Mount (npmServeDeps, pypiServeDeps, withPrivateBaseUrl)
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
+import Ecluse.Test.Wai (countingUpstream)
 
 -- Block until the queue holds this many requests.
 awaitWaiting :: Overflow -> Int -> IO ()
@@ -50,7 +70,12 @@ outcomeName = \case
     QueueFull _ -> "queue full"
 
 spec :: Spec
-spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "awaitPlace" $ do
+spec = do
+    overflowRouteSpec
+    awaitPlaceSpec
+
+awaitPlaceSpec :: Spec
+awaitPlaceSpec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "awaitPlace" $ do
     it "refuses a request no place frees for once 0.5 s pass, retrying it on the sweeper's tick meanwhile" $
         withSweeper $ \deadlines -> do
             overflow <- newOverflow deadlines 1
@@ -279,3 +304,50 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "awaitPl
                 sweepTick deadlines
                 outcomeName <$> wait younger `shouldReturn` "placed"
         overflowWaiting overflow `shouldReturn` 0
+
+overflowRouteSpec :: Spec
+overflowRouteSpec = describe "overflow refusal through ecosystem routes" $
+    for_ [("after queue expiry", 1), ("past the queue cap", 0)] $ \(ending, cap) ->
+        for_ [("npm", npmRouter, npmCredential, ["leftpad"], ["leftpad", "-", "leftpad-1.0.0.tgz"]), ("PyPI", pypiRouter, pypiCredential, ["simple", "requests"], ["simple", "requests", "requests-1.0.0.tar.gz"])] $ \(ecosystem, router, credential, listingPath, artifactPath) ->
+            for_ [("listing", listingPath, False), ("public artifact", artifactPath, False), ("managed private artifact", artifactPath, True)] $ \(route, path, managed) ->
+                it (ecosystem <> " " <> route <> " keeps its refusal " <> ending) $ do
+                    lookups <- newIORef (0 :: Int)
+                    stateReads <- newIORef (0 :: Int)
+                    testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
+                        (metrics, decisions) <- recordingMetricsPort
+                        gate <- newServeAdmissionTuned deadlines 1 0 0
+                        overflow <- newOverflowTuned deadlines cap 0
+                        let admission = withOverflow gate overflow
+                            origin = loopbackRegistryUrl ("http://localhost:" <> show port)
+                        rt <- testServeRuntimeWith deadlines admission metrics
+                        prepared <- prepare inertRuleDeps allowPolicy
+                        view <- mirrorViewWith pypiStateFormat pypiMirrorDocuments (stateTarget "http://private.test/") (\_ _ -> modifyIORef' stateReads (+ 1) >> throwIO MissingFixtureResponse)
+                        let unexpected = throwIO MissingFixtureResponse
+                            base =
+                                if ecosystem == "npm"
+                                    then npmServeDeps Nothing origin NoMirrorWrite prepared (pure fixedNow)
+                                    else pypiServeDeps Nothing origin NoMirrorWrite prepared (pure fixedNow)
+                            deps =
+                                (withPrivateBaseUrl (if managed then Just origin else Nothing) base)
+                                    { pdMirrorState = if managed then Just view else Nothing
+                                    }
+                            binding = (mountUnder credential deps){bindingRouter = router}
+                        case router methodGet [] path of
+                            RouteAction contract (RunPipeline _ action) -> do
+                                logEnv <- newTestLogEnv
+                                held <- withServeAdmission metrics admission $
+                                    runSession (WaiTest.request defaultRequest) $ \req respond ->
+                                        runHandler logEnv mempty (RequestCtx rt binding) (action req (respond . responseToWai contract))
+                                response <- either (const unexpected) pure held
+                                simpleStatus response `shouldBe` status503
+                                lookup hRetryAfter (simpleHeaders response) `shouldBe` Just "1"
+                                lookup hConnection (simpleHeaders response) `shouldBe` Nothing
+                                if ecosystem == "npm"
+                                    then
+                                        (eitherDecode (simpleBody response) :: Either String Value)
+                                            `shouldBe` Right (object ["error" .= ("server is busy; retry later" :: Text)])
+                                    else simpleBody response `shouldBe` ""
+                            _ -> expectationFailure "fixture did not select a pipeline route"
+                        decisions `shouldReturn` [Unavailable]
+                        readIORef lookups `shouldReturn` 0
+                        readIORef stateReads `shouldReturn` 0

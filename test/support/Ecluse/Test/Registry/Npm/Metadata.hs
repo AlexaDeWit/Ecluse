@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT
 
 -- | Caller-owned npm bytes projected through the production incremental parser.
-module Ecluse.Test.Registry.Npm.Metadata (npmRead, projectNpmManifest, projectNpmFull, npmFullTestWalk, projectNpmVersion, fetchMetadataFormBounded) where
+module Ecluse.Test.Registry.Npm.Metadata (npmRead, npmMeteredRead, projectNpmManifest, projectNpmFull, npmFullTestWalk, projectNpmVersion, fetchMetadataFormBounded) where
 
 import Control.Monad.ST (ST)
 import Data.Aeson (Value)
@@ -27,9 +27,13 @@ import Ecluse.Core.Version (Version, renderVersion)
 import Ecluse.Test.Registry.JsonStream (testTable, walkJsonChunks, walkWritingChunks)
 import Ecluse.Test.Registry.Metadata.Fetch (fetchTestBody)
 
--- | The production npm read with no full-read workspace charge, for reads that hold no admission ticket.
+-- | The production npm read for an origin no meter holds, for reads that hold no admission ticket. Its full read counts versions.
 npmRead :: EcosystemRead
-npmRead = npmReadWith (const pass)
+npmRead = npmReadWith Nothing
+
+-- | The production npm read whose full-read workspace a meter holds, which pays nothing here. Its full read has no version count.
+npmMeteredRead :: EcosystemRead
+npmMeteredRead = npmReadWith (Just (const pass))
 
 -- | Feed held bytes in bounded pieces without adding a second transport body ceiling.
 projectNpmManifest :: Limits -> PackageName -> ByteString -> Either MetadataError (PackageInfo, Value)
@@ -48,7 +52,7 @@ npmFullTestWalk :: Limits -> PackageName -> Text -> ST st (Cursor -> ST st (Step
 npmFullTestWalk limits name registry = do
     (table, writer) <- npmFullTable registry name (testTable releaseUniqueFields)
     entries <- newPrimVar 0
-    pure (npmFullWalk entries writer limits name table)
+    pure (npmFullWalk (const pass) entries writer limits name table)
 
 -- | Select one release using the production field policy and timestamp join.
 projectNpmVersion :: Limits -> PackageName -> Version -> ByteString -> Either MetadataError VersionRead

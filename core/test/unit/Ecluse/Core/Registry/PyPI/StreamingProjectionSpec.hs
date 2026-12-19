@@ -10,7 +10,7 @@ import Test.Hspec
 
 import Ecluse.Core.Registry.Metadata (MetadataError (..))
 import Ecluse.Core.Registry.PyPI.Metadata (projectPyPIPacked)
-import Ecluse.Core.Security (LimitError (TooManyVersions), Limits (..), defaultLimits)
+import Ecluse.Core.Security (Limits (..), defaultLimits)
 import Ecluse.Test.Package (unscopedPyPI)
 import Ecluse.Test.Registry.PyPI.Metadata (projectPyPIPackedChunks)
 
@@ -20,32 +20,22 @@ spec = describe "packed full-read refusal priority" $ do
     let firstTwo = "{\"files\":[" <> BS.intercalate "," [firstSdist, firstWheel] <> "]"
         allThree = "{\"files\":[" <> BS.intercalate "," [firstSdist, firstWheel, secondSdist] <> "]"
         named prefix = prefix <> ",\"name\":\"thing\"}"
-        refused = Left (MetadataBoundExceeded (TooManyVersions 2 1))
 
-    it "refuses at the first file position past the version ceiling" $ do
-        packed limits (named firstTwo) `shouldBe` refused
-        packed limits (named allThree) `shouldBe` refused
-
-    it "accepts every file up to the version ceiling" $ do
-        packed limits (named ("{\"files\":[" <> firstSdist <> "]")) `shouldBe` Right ()
-        packed limits{maxVersionCount = 3} (named allThree) `shouldBe` Right ()
-
-    it "counts files that name no release and entries that are not file objects" $
+    it "reads every file past maxVersionCount, which bounds no PyPI listing read" $ do
+        packed limits (named firstTwo) `shouldBe` Right ()
+        packed limits (named allThree) `shouldBe` Right ()
         for_ ["{\"filename\":\"not-a-distribution\",\"url\":\"https://files.pythonhosted.org/x\"}", "7", "null", "{\"filename\":\"thing-2.0.tar.gz\",\"url\":7}"] $ \other ->
-            packed limits (named ("{\"files\":[" <> firstSdist <> "," <> other <> "]")) `shouldBe` refused
+            packed limits (named ("{\"files\":[" <> firstSdist <> "," <> other <> "]")) `shouldBe` Right ()
 
-    it "does not count duplicate files arrays before a fault either" $
-        packed limits (named ("{\"files\":[" <> firstSdist <> "],\"files\":[" <> BS.intercalate "," [firstWheel, secondSdist] <> "]"))
-            `shouldBe` Right ()
+    it "refuses a late name, protocol or shape fault after any number of files" $ do
+        packed limits (firstTwo <> ",\"name\":\"other\"}") `shouldBe` Left (MetadataNameMismatch "other")
+        for_ [",\"name\":null}", ",\"name\":\"thing\",\"meta\":{\"api-version\":\"2.0\"}}", ",\"versions\":true,\"name\":\"thing\"}"] $ \tail' ->
+            packed limits (firstTwo <> tail') `shouldSatisfy` isLeft
 
-    it "refuses before a late name, protocol or shape fault" $
-        for_ [",\"name\":\"other\"}", ",\"name\":null}", ",\"name\":\"thing\",\"meta\":{\"api-version\":\"2.0\"}}", ",\"versions\":true,\"name\":\"thing\"}"] $ \tail' ->
-            packed limits (firstTwo <> tail') `shouldBe` refused
-
-    it "stops reading at the refusal, before a malformed body tail or a later nesting fault" $ do
-        packed limits (firstTwo <> ",\"name\":\"thing\",\"unknown\":tru}") `shouldBe` refused
-        packed limits (named ("{\"files\":[" <> BS.intercalate "," [firstSdist, firstWheel, "{\"filename\":\"thing-2.0.tar.gz\",\"url\":\"\\x\"}"] <> "]")) `shouldBe` refused
-        packed limits{maxNestingDepth = 4} (firstTwo <> ",\"name\":\"thing\",\"files\":[{\"hashes\":{\"sha256\":\"00\"}}]}") `shouldBe` refused
+    it "refuses a malformed body tail and a later nesting fault after any number of files" $ do
+        packed limits (firstTwo <> ",\"name\":\"thing\",\"unknown\":tru}") `shouldSatisfy` isLeft
+        packed limits (named ("{\"files\":[" <> BS.intercalate "," [firstSdist, firstWheel, "{\"filename\":\"thing-2.0.tar.gz\",\"url\":\"\\x\"}"] <> "]")) `shouldSatisfy` isLeft
+        packed limits{maxNestingDepth = 4} (firstTwo <> ",\"name\":\"thing\",\"files\":[{\"hashes\":{\"sha256\":\"00\"}}]}") `shouldSatisfy` isLeft
 
     it "validates a late name before a late shape fault" $
         packed limits (oneFile <> ",\"name\":\"other\",\"versions\":true}") `shouldBe` Left (MetadataNameMismatch "other")
@@ -54,6 +44,7 @@ spec = describe "packed full-read refusal priority" $ do
         packed limits (oneFile <> ",\"name\":\"other\",\"versions\":true,\"meta\":{\"api-version\":\"2.0\"}}")
             `shouldBe` Left MetadataUndecodable
 
+-- A one-entry maxVersionCount, which a PyPI listing read no longer counts against.
 limits :: Limits
 limits = defaultLimits{maxVersionCount = 1}
 

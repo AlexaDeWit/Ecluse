@@ -255,10 +255,10 @@ One such shape is a document of many tiny entries, whose map nodes, keys and typ
 the source bytes they come from. An npm or PyPI full read therefore pays a floor for each entry it
 retains, through its workspace, after each piece it parses:
 
-| Full read | Entries at 1,152 bytes | Entries at 512 bytes | Of those, entries no count bounds |
-|---|---|---|---|
-| npm | Versions | Timestamps and dist-tags | Timestamps and dist-tags |
-| PyPI | Files | Dropped version entries, and `alternate-locations` and `meta.tracks` items | Dropped version entries, and `alternate-locations` and `meta.tracks` items |
+| Full read | Entries at 1,152 bytes | Entries at 512 bytes |
+|---|---|---|
+| npm | Versions | Timestamps and dist-tags |
+| PyPI | Files | Dropped version entries, and `alternate-locations` and `meta.tracks` items |
 
 The read counts each entry as it reads it, so a PyPI array of items pays for them before it closes.
 The residency tier reads a dense document of each entry kind, and versions and files with minimal
@@ -271,8 +271,10 @@ pay more than the floors for the entries it keeps, so the floors add nothing to 
 listing keeps. While it reads, `@types/node` holds 69 entries in its first 32 KiB, 43 of them
 dist-tags, so its read pays 15,923 bytes of floor and holds them until it completes. A repeat of an
 `alternate-locations` array, a `meta` object or a `tracks` member counts toward no floor, so the
-PyPI read reads its items and holds none of them. The floors are the condition for later dropping
-the version count from listing reads, where it still caps the entries a dense document retains.
+PyPI read reads its items and holds none of them. Because the floors charge every entry, a full read
+under memory admission has no version count. A full read outside it, such as the Dredger's read of a
+store document or a mirror worker's target probe without managed mirror state, pays its floor to
+nothing, so it still refuses past `maxVersionCount`.
 
 A listing's response pays per byte of its output basis. The basis is the larger of two estimates,
 one anchored on the largest document the listing merges and one on the base document, whose
@@ -332,8 +334,17 @@ with RAM.
 | `maxNestingDepth` | Recursion while decoding, and tar path depth and link chains | Source bytes do not bound depth or link chains |
 | `maxVersionCount` | The versions the Dredger gathers for one package across store listing pages | That work has no deadline, and no byte bound across pages |
 | `maxVersionCount` | The versions one mirror-state record holds | A pre-scan counts them before the record decodes |
-| `maxVersionCount` | Source entry positions on every listing read, which refuses at the first entry past it | Per-byte charges are calibrated on realistic listings, so a dense npm or PyPI listing can retain more than its bytes pay for |
-| Fixed ceilings in code | Tar and ZIP entries, gzip and bzip2 members, Marshal and YAML nodes, multipart parts, mirror-state files, and RubyGems directory gem names | Bytes and per-entry charges already bound this work, so it has no key |
+| `maxVersionCount` | Source entry positions on a Cargo or RubyGems listing read, which refuses at the first entry past it | Those reads pay no per-entry floor, so a dense listing could retain more than its bytes pay for |
+| `maxVersionCount` | The npm versions and PyPI files a full read outside memory admission retains, such as the Dredger's store reads and the mirror worker's target probe without managed mirror state, and the files a PyPI selected read retains | Those reads pay their floor to no meter, or pay none |
+| `maxVersionCount` | The entries of one version list | The list keeps a set of versions that no per-entry floor charges |
+| Fixed ceilings in code | Multipart parts, mirror-state files, and RubyGems directory gem names | No per-entry charge covers a part, a file or a name yet, so each keeps a count that no key sets |
+
+npm and PyPI full reads under memory admission, every served listing among them, have no count.
+Their bytes bound them, and the per-entry floor charges every entry they hold, so a dense listing
+pays for what it retains. Tar and ZIP entries and gzip and
+bzip2 members have no count either: the inflated or compressed bytes bound how many there are, and
+each decoder charges its workspace as it reads. A Marshal or YAML decode may do node work up to an
+eighth of `maxMetadataBytes`.
 
 Resolution remains role-agnostic across proxy, Pilot, and Dredger. The body bounds name their
 operations separately:

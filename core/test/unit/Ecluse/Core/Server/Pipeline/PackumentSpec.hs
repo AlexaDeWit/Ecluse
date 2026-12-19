@@ -2,18 +2,21 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Coding negotiation, write-time admission and refusals through the request pipeline.
+-- | Coding negotiation, write-time admission, refusals, divergence evidence, dist-tags and the shared cache through the request pipeline.
 module Ecluse.Core.Server.Pipeline.PackumentSpec (spec) where
 
 import Codec.Compression.GZip qualified as GZip
 import Control.Concurrent.MVar qualified as MVar
-import Data.Aeson (Value (String), encode, object, (.=))
+import Data.Aeson (Value (Object, String), eitherDecode, eitherDecodeStrict, encode, object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
+import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian, nominalDay)
-import Network.HTTP.Types (Header, Method, methodGet, methodHead, status200, status403, status404, statusCode)
-import Network.HTTP.Types.Header (RequestHeaders, hAcceptEncoding, hAuthorization, hContentEncoding, hContentLength, hETag, hIfNoneMatch, hVary)
+import Network.HTTP.Types (Header, Method, hContentType, methodGet, methodHead, status200, status401, status403, status404, statusCode)
+import Network.HTTP.Types.Header (RequestHeaders, hAcceptEncoding, hAuthorization, hContentEncoding, hContentLength, hETag, hHost, hIfNoneMatch, hVary)
 import Network.Wai (Application, Request (rawPathInfo, requestHeaders, requestMethod), Response, defaultRequest, responseHeaders, responseLBS, responseStatus)
 import Network.Wai.Handler.Warp (testWithApplication)
 import Network.Wai.Internal (ResponseReceived (ResponseReceived))
@@ -24,7 +27,8 @@ import UnliftIO.Exception (evaluate, impureThrow, throwIO)
 
 import Ecluse.Core.Credential (mkSecret)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
-import Ecluse.Core.Package (PackageName, mkPackageName)
+import Ecluse.Core.Package (HashAlg (SHA512), PackageName, mkPackageName)
+import Ecluse.Core.Package.Integrity (mkMinIntegrity)
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors))
 import Ecluse.Core.Registry.Metadata.EntryFloor (entryFloorBytes)
 import Ecluse.Core.Registry.Npm.Credential (npmCredential)
@@ -35,63 +39,46 @@ import Ecluse.Core.Registry.PyPI.Route (pypiRouter)
 import Ecluse.Core.Registry.Request (CredentialMapping)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Rule (AllowIfOlderThan))
+import Ecluse.Core.Rules.Types qualified as Rules
+import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Admission (newServeAdmissionTuned)
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
 import Ecluse.Core.Server.Admission.Meter (MemoryMeter, MeterSettings (..), meterSnapshot, newMemoryMeter)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (cfKeptPermille, cfOutputPermille), MeterSnapshot (snChargedBytes))
-import Ecluse.Core.Server.Context (
-    MountBinding (..),
-    MountRouter,
-    PackumentDeps (pdFirstParty, pdHelp, pdInboundToken, pdMetadata, pdMetadataCompression, pdMountBaseUrl, pdRules),
-    RequestCtx (RequestCtx),
-    ResponseAction (RunPipeline),
-    RouteAction (RouteAction),
-    ServeRuntime (srMemoryMeter),
-    runHandler,
- )
+import Ecluse.Core.Server.Cache (Source (Source))
+import Ecluse.Core.Server.Context (MountBinding (..), MountRouter, PackumentDeps (pdFirstParty, pdHelp, pdInboundToken, pdMetadata, pdMetadataCompression, pdMinIntegrity, pdMountBaseUrl, pdRules), RequestCtx (RequestCtx), ResponseAction (RunPipeline), RouteAction (RouteAction), ServeRuntime (srMemoryMeter, srMetadataCache), pdPrivateBaseUrl, pdPublicBaseUrl, runHandler)
 import Ecluse.Core.Server.Contract (responseToWai)
 import Ecluse.Core.Server.Encoding (MetadataCompression (GzipWhenAccepted, IdentityOnly))
 import Ecluse.Core.Server.MetadataGzip (gzipBufferChargeBytes, gzipWorkspaceBytes)
 import Ecluse.Core.Server.Pipeline.Internal (denialLabels, packumentServeDecision)
 import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (MissAbsent, MissUnresolved), ReadFailure (ReadInvalid, ReadUnavailable))
-import Ecluse.Core.Server.Pipeline.Packument (
-    PackumentReplies (..),
-    firstPartyMissDecision,
-    firstPartyMissReply,
-    noSurvivors,
-    servePackument,
- )
-import Ecluse.Core.Server.Response (
-    PackumentStatus (..),
-    RejectReason (ByPolicy, Unavailable, UpstreamInvalid),
-    Rejection (Rejection),
-    RetryAfter (RetryAfter),
-    RuleName (RuleName),
-    ServeDecision (Reject),
-    Transience (WillResolve),
-    mkHelpMessage,
-    mkRefusal,
- )
+import Ecluse.Core.Server.Pipeline.Packument (PackumentReplies (..), firstPartyMissDecision, firstPartyMissReply, noSurvivors, servePackument)
+import Ecluse.Core.Server.Pipeline.Support
+import Ecluse.Core.Server.Response (PackumentStatus (..), RejectReason (ByPolicy, Unavailable, UpstreamInvalid), Rejection (Rejection), RetryAfter (RetryAfter), RuleName (RuleName), ServeDecision (Reject), Transience (WillResolve), mkHelpMessage, mkRefusal)
 import Ecluse.Core.Server.Response.Summary (detailedRejections, summarisedRejections)
 import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics (CacheResult (Hit, Miss))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpAssembledCacheRequest, mpRuleEvalDuration))
 import Ecluse.Test.Deadline (withSweeper)
-import Ecluse.Test.Log (newTestLogEnv)
-import Ecluse.Test.Package (sriSha512Of, thingName, validSha1)
-import Ecluse.Test.Port (noopMetricsPort)
-import Ecluse.Test.Registry.Npm (VersionSpec (vsIntegrity, vsShasum), packumentValue, versionSpec, versionValue)
+import Ecluse.Test.Log (captureJsonLog, newTestLogEnv)
+import Ecluse.Test.Package (hexSha1Of, leftpadName, sriSha256Of, sriSha512Of, thingName, validSha1)
+import Ecluse.Test.Port (noopMetricsPort, recordingDivergenceMetricsPort)
+import Ecluse.Test.Registry.Npm (VersionSpec (vsExtraPairs, vsHasInstallScript, vsIntegrity, vsShasum, vsTarballUrl, vsVersion), packumentValue, versionSpec, versionValue)
 import Ecluse.Test.Registry.PyPI (simpleFile, simpleIndex, withFileKeys)
 import Ecluse.Test.Rules (atDefaultPrecedence, inertRuleDeps)
-import Ecluse.Test.Server.Handler (MissingFixtureResponse (MissingFixtureResponse), deliverServe, responseBytes, testServeRuntime, testServeRuntimeWith)
+import Ecluse.Test.Server.Cache (cachedMetadata)
+import Ecluse.Test.Server.Handler (MissingFixtureResponse (MissingFixtureResponse), captureServe, captureServeWithLog, deliverServe, responseBytes, testServeRuntime, testServeRuntimeWith)
 import Ecluse.Test.Server.Mount (npmServeDeps, pypiServeDeps, withPrivateBaseUrl)
 import Ecluse.Test.Server.Response (reasonOf)
-import Ecluse.Test.Wai (selfBaseUrl)
+import Ecluse.Test.Wai (countingUpstream, selfBaseUrl)
 
 spec :: Spec
 spec = do
+    divergenceEvidenceSpec
+    distTagSpec
+    sharedCacheSpec
     metadataGzipSpec
     listingWriteSpec
     noSurvivorsSpec
@@ -503,3 +490,192 @@ runListing rt listing deps method headers deliver =
   where
     binding = MountBinding (listingPrefix listing :| []) (listingRouter listing) (listingCredential listing) deps Nothing
     request = defaultRequest{requestMethod = method, requestHeaders = headers}
+
+divergenceEvidenceSpec :: Spec
+divergenceEvidenceSpec = describe "validated divergence evidence across public rules" $ do
+    it "keeps the warning and counter after a named public denial with both digests fixed" $
+        withConflictOrigins (conflictPublicApp id) divergentPrivateApp $ \rt base divergences publicHits -> do
+            denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
+            for_ [(base, "2.0.0", ["1.0.0", "2.0.0"], 1), (base{pdRules = denied}, "1.0.0", ["1.0.0"], 2)] $ \(deps, latest, keys, count) -> do
+                (_, logged) <- captureJsonLog $ \logEnv -> do
+                    resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                    assertPrivatePackument deps latest keys resp
+                assertConflictLog True logged
+                divergences `shouldReturn` count
+            readIORef publicHits `shouldReturn` 2
+
+    it "retains denied conflict evidence beside another admitted public version" $
+        withConflictOrigins (conflictPublicApp (\v -> v{vsHasInstallScript = vsVersion v == "1.0.0"})) divergentPrivateApp $ \rt base divergences _ -> do
+            denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
+            (_, logged) <- captureJsonLog $ \logEnv -> do
+                resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith base{pdRules = denied}) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                assertPrivatePackument base "2.0.0" ["1.0.0", "2.0.0"] resp
+            assertConflictLog True logged
+            divergences `shouldReturn` 1
+
+    for_
+        [ ("a malformed digest", \v -> v{vsIntegrity = Just "sha512-invalid"})
+        , ("a missing digest", \v -> v{vsIntegrity = Nothing})
+        , ("an unsupported digest", \v -> v{vsIntegrity = Just "sha999-AAAA"})
+        , ("a below-floor digest", \v -> v{vsIntegrity = Nothing, vsShasum = Just (hexSha1Of artifactBytes)})
+        , ("a refused artifact authority", \v -> v{vsTarballUrl = "https://unrelated.invalid/leftpad-1.0.0.tgz"})
+        , ("malformed version metadata", \v -> v{vsExtraPairs = ["dist" .= ("invalid" :: Text)]})
+        , ("an unshared algorithm", \v -> v{vsIntegrity = Just (sriSha256Of artifactBytes)})
+        ]
+        $ \(label, change) ->
+            it ("does not alarm for " <> label <> " on a denied public copy") $
+                withConflictOrigins (conflictPublicApp change) divergentPrivateApp $ \rt base divergences _ -> do
+                    denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
+                    (_, logged) <- captureJsonLog $ \logEnv -> do
+                        resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith base{pdRules = denied}) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                        assertPrivatePackument base "1.0.0" ["1.0.0"] resp
+                    assertConflictLog False logged
+                    divergences `shouldReturn` 0
+
+    it "excludes a denied SHA-256 copy when the public floor requires SHA-512" $
+        withConflictOrigins (conflictPublicApp (\v -> v{vsIntegrity = Just (sriSha256Of artifactBytes)})) (privateAppWithIntegrity (sriSha256Of "private bytes")) $ \rt base divergences _ -> do
+            floorSpec <- either (fail . toString) pure (mkMinIntegrity SHA512)
+            denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
+            (_, logged) <- captureJsonLog $ \logEnv -> do
+                resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith base{pdRules = denied, pdMinIntegrity = floorSpec}) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                assertTrustedPackument (sriSha256Of "private bytes") base "1.0.0" ["1.0.0"] resp
+            assertConflictLog False logged
+            divergences `shouldReturn` 0
+
+    it "does not fetch public conflict evidence for a first-party name" $
+        withConflictOrigins (conflictPublicApp id) divergentPrivateApp $ \rt base divergences publicHits -> do
+            resp <- captureServe npmPackumentContract rt (mountWith base{pdFirstParty = (== leftpadName)}) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            assertPrivatePackument base "1.0.0" ["1.0.0"] resp
+            divergences `shouldReturn` 0
+            readIORef publicHits `shouldReturn` 0
+
+    for_ [status401, status403] $ \refusal ->
+        it ("keeps private HTTP " <> show (statusCode refusal) <> " authoritative without another public fetch") $
+            withConflictOrigins (conflictPublicApp id) (\_ respond -> respond (responseLBS refusal [] "refused")) $ \rt deps divergences publicHits -> do
+                resp <- captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                statusCode (responseStatus resp) `shouldBe` 403
+                divergences `shouldReturn` 0
+                readIORef publicHits `shouldReturn` 1
+
+distTagSpec :: Spec
+distTagSpec = describe "served dist-tags.latest" $ do
+    it "serves the greatest admitted version when the public latest is denied" $ do
+        -- The public tag names 3.0.0, which the deny holds back before the merge sees it, and
+        -- the store's own tag names 1.0.0. The ordering decides, so neither tag is served.
+        denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
+        let public = publicAppOver ["1.0.0", "2.0.0", "3.0.0"] "3.0.0" (\v -> v{vsHasInstallScript = vsVersion v == "3.0.0"})
+        withConflictOrigins public (privateAppOver ["1.0.0"] "1.0.0") $ \rt base _divergences _ -> do
+            resp <- captureServe npmPackumentContract rt (mountWith base{pdRules = denied}) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            fields <- servedFields resp
+            KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("2.0.0" :: Text)])
+            servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
+
+    it "keeps a public latest held on an older version while its target survives" $ do
+        -- The public maintainer holds latest at 1.0.0 though 2.0.0 is admitted, and the store
+        -- tags 2.0.0. Maintainer intent wins over both the ordering and the store.
+        let public = publicAppOver ["1.0.0", "2.0.0"] "1.0.0" id
+        withConflictOrigins public (privateAppOver ["1.0.0", "2.0.0"] "2.0.0") $ \rt base _divergences _ -> do
+            resp <- captureServe npmPackumentContract rt (mountWith base) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            fields <- servedFields resp
+            KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
+            servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
+
+sharedCacheSpec :: Spec
+sharedCacheSpec = describe "the shared metadata cache across the two origins" $
+    it "re-fetches both origins without retaining full metadata" $ do
+        privateHits <- newIORef 0
+        let public = publicAppOver ["1.0.0", "2.0.0"] "2.0.0" id
+            private = countingUpstream privateHits (privateAppOver ["1.0.0"] "1.0.0")
+        withConflictOrigins public private $ \rt deps _divergences publicHits -> do
+            replicateM_ 2 (captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest))
+            -- The private read authorises each request. Full public retention is disabled locally.
+            readIORef privateHits `shouldReturn` 2
+            readIORef publicHits `shouldReturn` 2
+            privateCached <- traverse (cachedUnder rt) (pdPrivateBaseUrl deps)
+            privateCached `shouldBe` Just False
+            cachedUnder rt (pdPublicBaseUrl deps) `shouldReturn` False
+
+cachedUnder :: ServeRuntime -> RegistryUrl -> IO Bool
+cachedUnder rt baseUrl = isJust <$> cachedMetadata noopMetricsPort (srMetadataCache rt) (Source (registryUrlText baseUrl)) leftpadName
+
+withConflictOrigins :: Application -> Application -> (ServeRuntime -> PackumentDeps -> IO Int -> IORef Int -> IO ()) -> IO ()
+withConflictOrigins public private action = do
+    publicHits <- newIORef 0
+    testWithApplication (pure (countingUpstream publicHits public)) $ \publicPort ->
+        testWithApplication (pure private) $ \privatePort -> withSweeper $ \deadlines -> do
+            (metrics, divergences) <- recordingDivergenceMetricsPort
+            rt <- testServeRuntime deadlines metrics
+            base <- depsFor publicPort
+            action rt (withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) base) divergences publicHits
+
+assertConflictLog :: Bool -> Text -> Expectation
+assertConflictLog expected logged = do
+    entries <- traverse (either fail pure . eitherDecodeStrict . encodeUtf8) (T.lines logged)
+    let conflicts = filter (T.isInfixOf "cross-upstream integrity divergence" . decodeUtf8 . LBS.toStrict . encode) (entries :: [Value])
+    length conflicts `shouldBe` if expected then 1 else 0
+    for_ conflicts $ \entry -> case entry of
+        Object fields -> do
+            KeyMap.lookup "sev" fields `shouldBe` Just (String "Warning")
+            let encoded = decodeUtf8 (LBS.toStrict (encode entry))
+                expectedMessage =
+                    "cross-upstream integrity divergence: the trusted copy of leftpad is served, but a public copy contradicts it on a shared integrity algorithm for 1 version(s): 1.0.0 (trusted {leftpad-1.0.0.tgz sha512:"
+                        <> T.drop 7 (sha512Integrity "leftpad artifact bytes (privately tampered)")
+                        <> "} vs public {leftpad-1.0.0.tgz sha512:"
+                        <> T.drop 7 (sha512Integrity artifactBytes)
+                        <> "})"
+            KeyMap.lookup "msg" fields `shouldBe` Just (String expectedMessage)
+            encoded `shouldSatisfy` T.isInfixOf "\"package\":\"leftpad\""
+            encoded `shouldSatisfy` T.isInfixOf "\"versions\":\"1.0.0\""
+        _ -> expectationFailure "a structured log entry must be an object"
+
+servedFields :: Response -> IO (KeyMap.KeyMap Value)
+servedFields resp = do
+    value <- responseBytes resp >>= either fail pure . eitherDecode
+    case value of
+        Object fields -> pure fields
+        _ -> fail "expected a packument object"
+
+servedKeys :: KeyMap.KeyMap Value -> Maybe [Text]
+servedKeys fields = case KeyMap.lookup "versions" fields of
+    Just (Object versions) -> Just (sort (map Key.toText (KeyMap.keys versions)))
+    _ -> Nothing
+
+assertPrivatePackument :: PackumentDeps -> Text -> [Text] -> Response -> Expectation
+assertPrivatePackument = assertTrustedPackument (sha512Integrity "leftpad artifact bytes (privately tampered)")
+
+assertTrustedPackument :: Text -> PackumentDeps -> Text -> [Text] -> Response -> Expectation
+assertTrustedPackument integrity deps latest keys resp = do
+    source <- maybe (fail "missing private source") (pure . registryUrlText) (pdPrivateBaseUrl deps)
+    statusCode (responseStatus resp) `shouldBe` 200
+    fields <- servedFields resp
+    KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= latest])
+    servedKeys fields `shouldBe` Just keys
+    KeyMap.lookup "author" fields `shouldBe` Just (String ("See " <> source <> "/leftpad"))
+    case KeyMap.lookup "versions" fields of
+        Just (Object versions) ->
+            KeyMap.lookup "1.0.0" versions
+                `shouldBe` Just (versionValue ((versionSpec "leftpad" "1.0.0" "http://proxy.test/leftpad/-/leftpad-1.0.0.tgz"){vsIntegrity = Just integrity, vsExtraPairs = ["dependencies" .= object ["private-marker" .= ("^1.0.0" :: Text)], "author" .= ("See " <> source <> "/leftpad")]}))
+        _ -> expectationFailure "expected served version objects"
+
+conflictPublicApp :: (VersionSpec -> VersionSpec) -> Application
+conflictPublicApp change = publicAppOver ["1.0.0", "2.0.0"] "2.0.0" (change . withInstallScript)
+  where
+    withInstallScript v = v{vsHasInstallScript = True}
+
+divergentPrivateApp :: Application
+divergentPrivateApp = privateAppWithIntegrity (sha512Integrity "leftpad artifact bytes (privately tampered)")
+
+privateAppWithIntegrity :: Text -> Application
+privateAppWithIntegrity integrity = privateAppAt integrity ["1.0.0"] "1.0.0"
+
+privateAppOver :: [Text] -> Text -> Application
+privateAppOver = privateAppAt (sha512Integrity artifactBytes)
+
+privateAppAt :: Text -> [Text] -> Text -> Application
+privateAppAt integrity versions latest req respond =
+    case rawPathInfo req of
+        "/leftpad" ->
+            respond (responseLBS status200 [(hContentType, "application/json")] (encode (privatePackumentOver host integrity versions latest)))
+        _ -> respond (responseLBS status404 [] "")
+  where
+    host = maybe "localhost" snd (find ((== hHost) . fst) (requestHeaders req))

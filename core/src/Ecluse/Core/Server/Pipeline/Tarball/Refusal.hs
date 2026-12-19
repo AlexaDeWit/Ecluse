@@ -16,6 +16,7 @@ module Ecluse.Core.Server.Pipeline.Tarball.Refusal (
     versionAbsent,
     privateMissRefusal,
     privateReadRefusal,
+    publicReadRefusal,
 ) where
 
 import Network.HTTP.Types (ResponseHeaders, status403, status500)
@@ -110,6 +111,12 @@ privateReadRefusal deps name failure
         ReadUnavailable retry -> firstPartyUnresolved retry
         ReadInvalid -> firstPartyInvalid
     | otherwise = readFailureRefusal "the private upstream" upstreamUnavailableMessage failure
+
+{- | A failed public read: an unavailable registry @503@ with its delay, an invalid or unusable reply
+@502@, as a listing refuses on the same read.
+-}
+publicReadRefusal :: ReadFailure -> ServeDecision
+publicReadRefusal = readFailureRefusal "the public upstream" upstreamUnavailableMessage
 
 {- A first-party artifact the private upstream does not hold. No public artifact may stand in for
 it, and 'artifactOutcomeStatus' renders it @404@. -}

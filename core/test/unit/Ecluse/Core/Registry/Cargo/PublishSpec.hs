@@ -77,7 +77,7 @@ spec = do
                 withExchangeClient (newManager defaultManagerSettings) $ \exchanges -> do
                     let transport = MirrorTransport exchanges (pure (Just (bareCredential (mkSecret "cargo-token")))) defaultLimits passthroughTracingPort
                         writer = newMirrorPublish transport (loopbackRegistryUrl (stubBaseUrl stub <> "/index")) (loopbackRegistryUrl (stubBaseUrl stub <> "/registry")) (cargoPublishCodec factors (declaredPresentation (const AuthBearer)))
-                    _ <- mpProbeInventory writer (const pass) (pkgName details)
+                    _ <- mpProbeInventory writer Nothing (pkgName details)
                     publishOnlyFile writer doc (PublishPlan (pkgVersion details)) (releaseArchive release) `shouldReturn` Right ()
                     captures <- allCaptured stub
                     map capMethod captures `shouldBe` ["GET", "GET", "GET", "PUT"]

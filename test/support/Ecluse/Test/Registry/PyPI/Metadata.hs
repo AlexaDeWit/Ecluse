@@ -5,6 +5,7 @@
 -- | PyPI fixtures pass through the production extraction and projection, and documents convert to and from JSON.
 module Ecluse.Test.Registry.PyPI.Metadata (
     pypiRead,
+    pypiMeteredRead,
     projectPyPIIndex,
     projectPyPIVersion,
     projectPyPIChunks,
@@ -34,9 +35,13 @@ import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), Limits (maxMetadataB
 import Ecluse.Core.Version (Version, renderVersion)
 import Ecluse.Test.Registry.JsonStream (testTable, walkJsonChunks, walkWritingChunks)
 
--- | The production PyPI read with no full-read workspace charge, for reads that hold no admission ticket.
+-- | The production PyPI read for an origin no meter holds, for reads that hold no admission ticket. Its full read counts files.
 pypiRead :: EcosystemRead
-pypiRead = pypiReadWith (const pass)
+pypiRead = pypiReadWith Nothing
+
+-- | The production PyPI read whose full-read workspace a meter holds, which pays nothing here. Its full read has no file count.
+pypiMeteredRead :: EcosystemRead
+pypiMeteredRead = pypiReadWith (Just (const pass))
 
 -- | Project a complete fixture through the same compact extraction as an HTTP response.
 projectPyPIIndex :: Limits -> PackageName -> ByteString -> Either MetadataError (PackageInfo, SimpleDocument)
@@ -67,7 +72,7 @@ projectPyPIPackedChunks limits name =
                 writer <- newWriter Nothing
                 build <- fileWriter writer
                 entries <- newPrimVar 0
-                pure (pypiPackedWalk entries writer build limits name (testTable fileUniqueFields))
+                pure (pypiPackedWalk (const pass) entries writer build limits name (testTable fileUniqueFields))
             )
 
 -- | Build assembly fixtures without projection, including intentionally malformed entries.

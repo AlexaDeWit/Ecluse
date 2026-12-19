@@ -202,23 +202,23 @@ boundsSpec = describe "response bounds through the request path (security.md inv
             status resp `shouldBe` 502
             servedVersions resp `shouldBe` []
 
-    it (caseLabel "integration/pipeline-faults/native-009" "refuses a version-flood public packument fail-closed (nothing served from it)") $ do
+    it (caseLabel "integration/pipeline-faults/native-009" "serves a public packument with more versions than maxVersionCount, which bounds no npm listing read") $ do
         privateUp <- absentUpstream
         publicUp <- servingUpstream versionFloodPackument
         queue <- newTestMemoryQueue
         withProxyEnvQueueDeps queue privateUp publicUp Nothing (withLimits tightLimits) $ \app _env _port -> do
             resp <- getThing Nothing app
-            status resp `shouldBe` 502
-            servedVersions resp `shouldBe` []
+            status resp `shouldBe` 200
+            servedVersions resp `shouldBe` ["1.0.0", "2.0.0", "3.0.0", "4.0.0"]
 
-    it (caseLabel "integration/pipeline-faults/native-010" "refuses with 502 when a version-flood document arrives on the private leg") $ do
+    it (caseLabel "integration/pipeline-faults/native-010" "serves a private packument with more versions than maxVersionCount beside the public one") $ do
         privateUp <- servingUpstream versionFloodPackument
         publicUp <- servingUpstream (encodePackument (admittingPublic "1.0.0"))
         queue <- newTestMemoryQueue
         withProxyEnvQueueDeps queue privateUp publicUp Nothing (withLimits tightLimits) $ \app _env _port -> do
             resp <- getThing Nothing app
-            status resp `shouldBe` 502
-            servedVersions resp `shouldBe` []
+            status resp `shouldBe` 200
+            servedVersions resp `shouldBe` ["1.0.0", "2.0.0", "3.0.0", "4.0.0"]
 
     it (caseLabel "integration/pipeline-faults/native-011" "refuses a deeply-nested public document fail-closed (502 with no private package)") $ do
         privateUp <- absentUpstream
@@ -271,11 +271,10 @@ captureServeLog level private public = do
 
 boundsLogSpec :: Spec
 boundsLogSpec = describe "serve-path warnings are logged before degrading" $ do
-    it (caseLabel "integration/pipeline-faults/native-014" "logs a WARNING naming the version-count bound, distinct from a plain parse failure") $ do
+    it (caseLabel "integration/pipeline-faults/native-014" "logs no bound breach for a version flood within the byte bound, since no version count bounds an npm listing") $ do
         logged <- captureBreachLog versionFloodPackument
-        logged `shouldSatisfy` T.isInfixOf "\"status\":\"warn\""
-        logged `shouldSatisfy` T.isInfixOf "\"bound\":\"version-count\""
         logged `shouldSatisfy` T.isInfixOf "\"package\":\"thing\""
+        logged `shouldSatisfy` (not . T.isInfixOf "\"bound\":")
 
     it (caseLabel "integration/pipeline-faults/native-015" "logs a WARNING naming the metadata-body-size bound on an oversized body") $ do
         logged <- captureBreachLog (oversizedPackument "9.9.9")
@@ -293,9 +292,9 @@ boundsLogSpec = describe "serve-path warnings are logged before degrading" $ do
         logged `shouldSatisfy` T.isInfixOf "did not decode"
 
     it (caseLabel "integration/pipeline-faults/native-018" "tags every serve-path log line with the emitting module") $ do
-        breach <- captureBreachLogAt DebugLevel versionFloodPackument
-        -- The private version-count breach, the public HTTP 500, and a debug line of the serve.
-        moduleOfLineWhere ["data", "bound"] "version-count" breach `shouldBe` Just "Ecluse.Server.Pipeline"
+        breach <- captureBreachLogAt DebugLevel (oversizedPackument "9.9.9")
+        -- The private body-size breach, the public HTTP 500, and a debug line of the serve.
+        moduleOfLineWhere ["data", "bound"] "metadata-body-size" breach `shouldBe` Just "Ecluse.Server.Pipeline"
         moduleOfLineWhere ["message"] "the upstream refused the metadata read" breach `shouldBe` Just "Ecluse.Server.Pipeline"
         moduleOfLineWhere ["message"] "serving packument request for thing" breach `shouldBe` Just "Ecluse.Server.Pipeline"
         untaggedLines breach `shouldBe` []

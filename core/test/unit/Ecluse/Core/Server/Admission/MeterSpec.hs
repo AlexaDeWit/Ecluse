@@ -5,34 +5,37 @@
 module Ecluse.Core.Server.Admission.MeterSpec (spec) where
 
 import Control.Concurrent.STM (check)
+import Data.List (lookup)
+import Network.HTTP.Types (statusCode)
+import Network.HTTP.Types.Header (hETag, hIfNoneMatch)
+import Network.Wai (Request (rawPathInfo), defaultRequest, responseHeaders, responseStatus)
+import Network.Wai.Handler.Warp (testWithApplication)
 import Test.Hspec
 import UnliftIO (Async, async, cancel, concurrently_, forConcurrently_, poll, wait, waitCatch, withAsync)
 import UnliftIO.Exception (throwIO, try)
 
 import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Server.Admission.Meter (
-    MemoryMeter,
-    MemoryTicket,
-    MeterSettings (..),
-    awaitingFlight,
-    charge,
-    chargePart,
-    meterFigures,
-    meterSnapshot,
-    newChargePart,
-    newChargeRegion,
-    newMemoryMeter,
-    servingFlight,
-    steerMeter,
-    stepDown,
-    takeLargestCharge,
-    withMemoryEntry,
- )
+import Ecluse.Core.Registry.Metadata (VersionDoc (vdRaw), VersionRead (vrVersion))
+import Ecluse.Core.Registry.Npm.Route.Internal (npmPackumentContract, npmPackumentReplies, npmTarballContract, npmTarballReplies)
+import Ecluse.Core.Security.Egress (registryUrlText)
+import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
+import Ecluse.Core.Server.Admission.Meter (MemoryMeter, MemoryTicket, MeterSettings (..), awaitingFlight, charge, chargePart, meterFigures, meterSnapshot, newChargePart, newChargeRegion, newMemoryMeter, servingFlight, steerMeter, stepDown, takeLargestCharge, withMemoryEntry)
 import Ecluse.Core.Server.Admission.Types (BrakeLevel (Braking, Calm), FlightKey (FlightKey), MeterSnapshot (..), Shed (..))
+import Ecluse.Core.Server.Cache (Source (Source))
+import Ecluse.Core.Server.Cache.VersionWeight (weighVersion)
+import Ecluse.Core.Server.Context (PackumentDeps (pdRules), ServeRuntime (srMemoryMeter, srMetadataCache, srMetrics), pdPublicBaseUrl)
+import Ecluse.Core.Server.Pipeline (servePackument, serveTarball)
+import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
+import Ecluse.Core.Server.Pipeline.Support
 import Ecluse.Core.Telemetry.Metrics (CacheStore (FullStore))
 import Ecluse.Core.Telemetry.Record (MetricsPort (..))
 import Ecluse.Test.Deadline (withSweeper)
+import Ecluse.Test.Package (leftpadName, npmVersion, unsafeFilename)
 import Ecluse.Test.Port (noopMetricsPort)
+import Ecluse.Test.Server.Cache (cachedVersion)
+import Ecluse.Test.Server.Handler (MissingFixtureResponse (MissingFixtureResponse), captureServe, testServeRuntime)
+import Ecluse.Test.Server.Mount (withPrivateBaseUrl)
+import Ecluse.Test.Wai (countingUpstream)
 
 -- | The typed escape one case throws inside a metered request.
 data RequestEscaped = RequestEscaped
@@ -75,7 +78,12 @@ awaitFigures :: MemoryMeter -> (MeterSnapshot -> Bool) -> IO ()
 awaitFigures meter holds = atomically (meterFigures meter >>= check . holds)
 
 spec :: Spec
-spec = around withSweeper $ describe "Ecluse.Core.Server.Admission.Meter" $ do
+spec = do
+    memoryAdmissionSpec
+    meterSpec
+
+meterSpec :: Spec
+meterSpec = around withSweeper $ describe "Ecluse.Core.Server.Admission.Meter" $ do
     it "does not remember an unpaid high-water request after cancellation" $ \_ -> do
         entered <- newEmptyMVar
         blocked <- newEmptyMVar
@@ -369,3 +377,118 @@ startTokenHolderWith port meter afterwards = do
         concurrently_ (afterwards ticket) (takeMVar ends)
     takeMVar overdrawn
     pure (putMVar ends (), holder)
+
+memoryAdmissionSpec :: Spec
+memoryAdmissionSpec = describe "memory admission on live request paths" $ do
+    for_ [("1.0.0", 200), ("9.0.0", 404)] $ \(version, expectedStatus) ->
+        it ("serves pinned selected reuse, including absence, with no second lookup and fresh rules: " <> toString version) $ do
+            lookupCalls <- newIORef (0 :: Int)
+            let upstream req respond = do
+                    when (rawPathInfo req == "/leftpad") (modifyIORef' lookupCalls (+ 1))
+                    upstreamApp req respond
+            testWithApplication (pure upstream) $ \port -> withSweeper $ \deadlines -> do
+                rt <- testServeRuntime deadlines noopMetricsPort
+                deps <- depsFor port
+                let serve rules selected =
+                        captureServe
+                            npmTarballContract
+                            rt
+                            (mountWith deps{pdRules = rules})
+                            (serveTarball npmTarballReplies leftpadName (npmVersion selected) (unsafeFilename ("leftpad-" <> selected <> ".tgz")) defaultRequest)
+                warm <- serve (pdRules deps) version
+                statusCode (responseStatus warm) `shouldBe` expectedStatus
+                retained <- serve (pdRules deps) version
+                statusCode (responseStatus retained) `shouldBe` expectedStatus
+                when (expectedStatus == 200) $ do
+                    denied <- serve [] version
+                    statusCode (responseStatus denied) `shouldBe` 403
+                readIORef lookupCalls `shouldReturn` 1
+
+    it "reads both origins for assembled hits and conditional responses" $ do
+        privateCalls <- newIORef (0 :: Int)
+        publicCalls <- newIORef (0 :: Int)
+        testWithApplication (pure (countingUpstream privateCalls upstreamApp)) $ \privatePort ->
+            testWithApplication (pure (countingUpstream publicCalls upstreamApp)) $ \publicPort -> withSweeper $ \deadlines -> do
+                rt <- testServeRuntime deadlines noopMetricsPort
+                base <- depsFor publicPort
+                let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) base
+                    serve request = captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName request)
+                initial <- serve defaultRequest
+                statusCode (responseStatus initial) `shouldBe` 200
+                validator <- maybe (throwIO MissingFixtureResponse) pure (lookup hETag (responseHeaders initial))
+                reused <- serve defaultRequest
+                statusCode (responseStatus reused) `shouldBe` 200
+                unchanged <- serve (requestWith [(hIfNoneMatch, validator)])
+                statusCode (responseStatus unchanged) `shouldBe` 304
+                readIORef privateCalls `shouldReturn` 3
+                readIORef publicCalls `shouldReturn` 3
+
+    it "sheds a listing at a full memory gate before either origin starts" $ do
+        lookups <- newIORef (0 :: Int)
+        testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
+            (rt, meter) <- fullDoorRuntime deadlines noopMetricsPort
+            base <- depsFor port
+            let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) base
+            held <- withMemoryEntry noopMetricsPort meter $ \_ ->
+                captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            response <- either (const (throwIO MissingFixtureResponse)) pure held
+            statusCode (responseStatus response) `shouldBe` 503
+            (snd <$> find ((== hRetryAfter) . fst) (responseHeaders response)) `shouldBe` Just "1"
+            readIORef lookups `shouldReturn` 0
+
+    it "sheds a public artifact decision at a full memory gate before any lookup" $ do
+        lookups <- newIORef (0 :: Int)
+        testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
+            (rt, meter) <- fullDoorRuntime deadlines noopMetricsPort
+            deps <- depsFor port
+            held <- withMemoryEntry noopMetricsPort meter $ \_ ->
+                captureServe
+                    npmTarballContract
+                    rt
+                    (mountWith deps)
+                    (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
+            (statusCode . responseStatus <$> held) `shouldBe` Right 503
+            readIORef lookups `shouldReturn` 0
+
+    it "charges a public artifact decision for its retained selected facts before evaluation" $
+        testWithApplication (pure upstreamApp) $ \port -> withSweeper $ \deadlines -> do
+            overdraws <- newIORef (0 :: Int)
+            atGate <- newIORef Nothing
+            let port' = noopMetricsPort{mpMemoryAdmissionOverdraw = atomicModifyIORef' overdraws (\n -> (n + 1, ()))}
+            (rt, meter) <- fullDoorRuntime deadlines port'
+            deps <- depsFor port
+            let metrics = port'{mpRuleEvalDuration = \_ _ -> meterSnapshot meter >>= writeIORef atGate . Just . snChargedBytes}
+                runtime = rt{srMetrics = metrics}
+            response <-
+                captureServe
+                    npmTarballContract
+                    runtime
+                    (mountWith deps)
+                    (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
+            statusCode (responseStatus response) `shouldBe` 200
+            selected <- cachedVersion noopMetricsPort (srMetadataCache runtime) (Source (registryUrlText (pdPublicBaseUrl deps))) leftpadName (npmVersion "1.0.0") >>= maybe (fail "public artifact metadata was not retained") pure
+            let served = selected{vrVersion = fmap (\document -> document{vdRaw = Nothing}) (vrVersion selected)}
+                required = weighVersion served
+            required `shouldSatisfy` (> 1)
+            readIORef atGate `shouldReturn` Just required
+            readIORef overdraws `shouldReturn` 1
+            snChargedBytes <$> meterSnapshot meter `shouldReturn` 0
+
+    it "lets a listing larger than the whole budget finish by overdrawing, then returns its charge" $
+        testWithApplication (pure upstreamApp) $ \port -> withSweeper $ \deadlines -> do
+            overdraws <- newIORef (0 :: Int)
+            let port' = noopMetricsPort{mpMemoryAdmissionOverdraw = atomicModifyIORef' overdraws (\n -> (n + 1, ()))}
+            (rt, meter) <- fullDoorRuntime deadlines port'
+            base <- depsFor port
+            let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) base
+            response <- captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            statusCode (responseStatus response) `shouldBe` 200
+            readIORef overdraws >>= (`shouldSatisfy` (> 0))
+            snChargedBytes <$> meterSnapshot meter `shouldReturn` 0
+
+-- The zero waiting room makes a held step refuse the next request at once.
+fullDoorRuntime :: Deadlines -> MetricsPort -> IO (ServeRuntime, MemoryMeter)
+fullDoorRuntime deadlines metricsPort = do
+    rt <- testServeRuntime deadlines metricsPort
+    meter <- newMemoryMeter deadlines MeterSettings{msBudgetBytes = 1, msStepBytes = 1, msEntryRoom = 0, msEntryWaitMicros = 0}
+    pure (rt{srMemoryMeter = meter}, meter)

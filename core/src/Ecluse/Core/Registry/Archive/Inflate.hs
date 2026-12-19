@@ -15,8 +15,10 @@ import UnliftIO.Exception (bracket, mask_, throwIO)
 import Ecluse.Core.Registry (ParseError (..), parseRefusal)
 import Ecluse.Core.Zlib (ZlibFault (InvalidZlibState, ZlibAllocationFailed), advanceStream, initialiseInflate, openStream, releaseInflate)
 
--- | Raw deflate, one zlib stream, or a bounded sequence of gzip members.
-data InflateFormat = RawDeflate | ZlibStream | GzipMembers Int
+{- | Raw deflate, one zlib stream, a bounded sequence of gzip members, or a gzip sequence that only its
+compressed bytes bound, since each member is read and released before the next under the same charge.
+-}
+data InflateFormat = RawDeflate | ZlibStream | GzipMembers Int | GzipSequence
 
 data Inflater = Fresh !Int ByteString | Active !Int Z.ZStream' ByteString | Finished | Failed ParseError
 
@@ -65,7 +67,7 @@ nextChunk format owner output =
                     case format of
                         RawDeflate | not (BS.null remaining) -> failStream owner "deflate member has trailing compressed bytes"
                         ZlibStream | not (BS.null remaining) -> failStream owner "zlib stream has trailing compressed bytes"
-                        GzipMembers _ | not (BS.null remaining) -> do
+                        _ | gzipFormat format && not (BS.null remaining) -> do
                             writeIORef owner (Fresh count remaining)
                             emitOrContinue bytes
                         _ -> pure (Right bytes)
@@ -84,10 +86,17 @@ memberLimit :: InflateFormat -> Int
 memberLimit RawDeflate = 1
 memberLimit ZlibStream = 1
 memberLimit (GzipMembers limit) = limit
+memberLimit GzipSequence = maxBound
+
+gzipFormat :: InflateFormat -> Bool
+gzipFormat = \case
+    GzipMembers _ -> True
+    GzipSequence -> True
+    _ -> False
 
 -- Allocation failures belong to the worker fault boundary, not the archive-refusal result.
 acquire :: InflateFormat -> IO Z.ZStream'
-acquire format = openStream (`initialiseInflate` (case format of RawDeflate -> -15; ZlibStream -> 15; GzipMembers _ -> 31))
+acquire format = openStream (`initialiseInflate` (case format of RawDeflate -> -15; ZlibStream -> 15; GzipMembers _ -> 31; GzipSequence -> 31))
 
 close :: IORef Inflater -> IO ()
 close owner = mask_ $ do

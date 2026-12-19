@@ -197,7 +197,7 @@ pypiCapabilitiesSpec = describe "composed PyPI worker capabilities" $ do
                 resolve initial
                 writeIORef sourceBody (document added)
                 resolve added
-                native <- mpProbeInventory (wpPublish policy) (const (pure ())) requestsName >>= expectRight
+                native <- mpProbeInventory (wpPublish policy) Nothing requestsName >>= expectRight
                 fmap (map artFilename . toList . pkgArtifacts) (Map.lookup "2.34.2" (infoVersions native)) `shouldBe` Just initial
                 publicRequests <- allCaptured source
                 map capPath publicRequests `shouldBe` replicate 2 "/simple/requests/"

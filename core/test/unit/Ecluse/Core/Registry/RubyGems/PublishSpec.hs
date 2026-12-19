@@ -76,7 +76,7 @@ spec = describe "RubyGems publication" $ do
             archive <- readFileBS rootArchive
             name <- expectRight (projectName "ecluse-fixture-root")
             withExchangeClient (newManager defaultManagerSettings) $ \client -> do
-                let origin = (originClient defaultLimits client (loopbackRegistryUrl (stubBaseUrl target <> "/private")) (Just (bareCredential (mkSecret "native-api-key")))){ocChargeFullReadWorkspace = refuseCharge}
+                let origin = (originClient defaultLimits client (loopbackRegistryUrl (stubBaseUrl target <> "/private")) (Just (bareCredential (mkSecret "native-api-key")))){ocChargeFullReadWorkspace = Just refuseCharge}
                 void (publishRelay publisher nativePresentation origin name (PublishRequestBody archive (Just "application/octet-stream") NoPublishExtras) >>= expectRight)
                 map capMethod <$> allCaptured target `shouldReturn` ["POST"]
 
@@ -152,7 +152,7 @@ spec = describe "RubyGems publication" $ do
                         transport = MirrorTransport client (pure (Just credential)) defaultLimits passthroughTracingPort
                         endpoint = loopbackRegistryUrl (stubBaseUrl target <> "/private")
                         writer = newMirrorPublish transport endpoint endpoint codec
-                    void (mpProbeInventory writer (const pass) (pkgName details) >>= expectRight)
+                    void (mpProbeInventory writer Nothing (pkgName details) >>= expectRight)
                     publishOnlyFile writer doc (PublishPlan (pkgVersion details)) archive `shouldReturn` Right ()
                     captures <- allCaptured target
                     case filter ((== "GET") . capMethod) captures of

@@ -264,7 +264,8 @@ track which input a survivor came from, so assembly can select its retained sour
   answers `404` on its listing too once no recorded version survives in the mirror, for example
   after a takedown and a Dredger deletion of the stored copies. Its artifacts answer `404` once the
   private upstream answers `404` for the name or for the stored artifact and the public upstream
-  lacks the version, and `503` while the public upstream is unavailable. Beside a private `404`,
+  lacks the version, `503` while the public upstream is unavailable, and `502` while its reply is
+  invalid or unusable, such as an index for another project. Beside a private `404`,
   its listing drops a recorded version the public document lacks and serves the versions the
   public upstream still holds, or answers `404` when none remains. The managed path serves
   public bytes only for a version the mirror coverage check allows. A failed public read beside a private `404` leaves the question open, so the public
@@ -280,7 +281,9 @@ track which input a survivor came from, so assembly can select its retained sour
   is unavailable, and `502` when its reply is invalid or unusable. Écluse reads the public upstream
   anonymously, so a public `401` or `403` is an unusable reply and answers `502` as well. That holds on a mount with no
   private upstream, beside a private `404`, and beside a private document that admits nothing, such
-  as one whose every version fails the trusted floor.
+  as one whose every version fails the trusted floor. An artifact request whose public version read
+  fails answers by the same cause, on the distribution and the PyPI companion alike, though only
+  the companion forwards the public `Retry-After` with its `503`.
 
 A packument request filters but never mirrors. See
 [Applying verdicts to a packument](rules-engine.md#applying-verdicts-to-a-packument).
@@ -592,7 +595,7 @@ retained-live measurements remain distinct from the cached accounting estimate.
 
 RubyGems merges caller-authorised private gems with admitted public gems. It discovers gems through the global Compact Index and acquires metadata per gem.
 The public directory shares bounded retention. Caller-authorised private discovery remains fresh and separate from public retention.
-Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit for npm or PyPI cannot break RubyGems discovery.
+Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit cannot break RubyGems discovery.
 The public directory follows public availability, except that a bound breach refuses the request as an exceeded input bound does.
 Per-gem `/info/<gem>` rows follow the shared merge, admission and mirror restoration paths.
 Unknown transformed info-file MD5 values use explicit blank hints in the supported clients.

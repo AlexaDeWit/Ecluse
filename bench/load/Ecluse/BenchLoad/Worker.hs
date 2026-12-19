@@ -176,7 +176,7 @@ completion native store publish = do
         _ -> benchFail (workerLabel native <> " preflight persisted no expected inventory")
     version <- maybe (benchFail (workerLabel native <> " preflight persisted no expected release")) pure (recordVersion (jobVersion job) record)
     unless (Map.size (versionFiles version) == nwExpectedFiles native) (benchFail (workerLabel native <> " preflight lost an expected distribution"))
-    target <- mpProbeInventory publish (const pass) (jobPackage job) >>= expectRight
+    target <- mpProbeInventory publish Nothing (jobPackage job) >>= expectRight
     pure (checkMirrorCompletion version (concatMap (toList . pkgArtifacts) (Map.elems (infoVersions target))))
 
 -- Fixture budgets retain independent charge regions.
