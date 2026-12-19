@@ -1160,6 +1160,19 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
             decisions `shouldReturn` [decision, decision]
             denials `shouldReturn` counted <> counted
 
+    for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Unavailable, unavailable)] $ \(file, expectedStatus, decision, counted) ->
+        it ("records one decision per request for the public companion " <> toString file) $ withSweeper $ \deadlines -> do
+            (recording, decisions) <- recordingMetricsPort
+            (metrics, denials) <- recordingDenials recording
+            rt <- testServeRuntime deadlines metrics
+            testWithApplication (pure (pypiPublicAppWith True status200)) $ \publicPort -> do
+                let deps = (pypiServeDeps Nothing (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) NoMirrorWrite [] (pure fixedNow)){pdMountBaseUrl = "http://proxy.test"}
+                for_ [methodGet, methodHead] $ \method -> do
+                    response <- fetchPypiPath rt deps method file []
+                    statusCode (simpleStatus response) `shouldBe` expectedStatus
+            decisions `shouldReturn` [decision, decision]
+            denials `shouldReturn` counted <> counted
+
     for_ [(status302, 502, "returned an invalid or unusable reply"), (status503, 503, "was unavailable")] $ \(companionStatus, expectedStatus, expectedWords) ->
         it ("keeps the first-party wording after a private index hit and companion HTTP " <> show (statusCode companionStatus) <> ", without a public read") $ withSweeper $ \deadlines -> do
             rt <- testServeRuntime deadlines noopMetricsPort

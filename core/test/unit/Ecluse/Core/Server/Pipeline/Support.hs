@@ -15,10 +15,7 @@ module Ecluse.Core.Server.Pipeline.Support (
     fixedNow,
     upstreamApp,
     artifactBytes,
-    packumentWithIntegrity,
     privatePackumentOver,
-    oldPublishTime,
-    packumentFor,
     sha512Integrity,
 ) where
 

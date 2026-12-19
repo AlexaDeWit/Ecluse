@@ -9,19 +9,22 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Text qualified as T
-import Network.HTTP.Types (Status, status200, status206, status304, status400, status401, status403, status405, status410, status429, status500, status502, status503)
+import Network.HTTP.Types (Status, status200, status206, status304, status400, status401, status403, status404, status405, status410, status429, status500, status502, status503)
 import Network.Wai.Test (SResponse (simpleBody, simpleHeaders, simpleStatus))
 import Test.Hspec
 
 import Ecluse.Core.Registry.RubyGems.Directory (GemDirectory (GemDirectory), directoryWeight)
+import Ecluse.Core.Registry.RubyGems.FirstParty (projectFirstPartyEntry, rubyGemsFirstPartyName)
 import Ecluse.Core.Registry.RubyGems.Handlers.Support
 import Ecluse.Core.Security (authorityLabel)
 import Ecluse.Core.Security.Egress (registryUrlText)
-import Ecluse.Core.Server.Context (MountBinding (bindingPackumentDeps), ServeRuntime (srMetrics), pdPublicBaseUrl)
+import Ecluse.Core.Server.Context (MountBinding (bindingPackumentDeps), PackumentDeps (pdFirstParty), ServeRuntime (srMetrics), pdPublicBaseUrl)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpDirectoryCacheRequest))
 import Ecluse.Test.Log (captureJsonLog)
-import Ecluse.Test.Port (recordingMetricsPort)
+import Ecluse.Test.Port (recordingDenials, recordingMetricsPort)
+import Ecluse.Test.Server.Mount (withPrivateBaseUrl)
+import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
 spec = do
@@ -239,3 +242,73 @@ spec = do
                 writeIORef privateStatus status503
                 simpleStatus <$> capture runtime binding "GET" "/versions" [] `shouldReturn` status503
                 fetches Metric.Private `shouldReturn` []
+
+    describe "examined per-gem source documents" $ do
+        for_ [False, True] $ \warm ->
+            for_ [False, True] $ \exact ->
+                for_ ["GET", "HEAD"] $ \method ->
+                    it ("bounds denied public documents beside private survivors for " <> show (warm, exact, method)) $ do
+                        privateStatus <- newIORef status200
+                        withCoordinateSourceHeader coordinateBudgetHeader (CachedDeniedCandidateSource privateStatus) $ \uncached original hits release -> do
+                            let (denied, paddedPrivate) = coordinateListings coordinateBudgetHeader release
+                                private = BS.drop (BS.length coordinateBudgetHeader) paddedPrivate
+                                oneNameBytes = BS.length denied + BS.length private
+                                cap = oneNameBytes - if exact then 0 else 1
+                                binding = metadataByteCap cap original
+                                deps = bindingPackumentDeps binding
+                                public = binding{bindingPackumentDeps = withPrivateBaseUrl Nothing deps}
+                            runtime <- if warm then warmPublicDocuments uncached public hits [("acme-1", status404)] else pure uncached
+                            response <- capture runtime binding method "/info/acme-1" []
+                            simpleStatus response `shouldBe` if exact then status200 else status502
+                            when exact $
+                                if method == "HEAD"
+                                    then simpleBody response `shouldBe` ""
+                                    else simpleBody response `shouldBe` fromStrict private
+                            sort <$> readIORef hits `shouldReturn` if warm then [["private", "info", "acme-1"]] else [["private", "info", "acme-1"], ["public", "info", "acme-1"]]
+        for_ [status401, status403] $ \refused ->
+            for_ ["GET", "HEAD"] $ \method ->
+                it ("rechecks private authority after warm info success for " <> show (refused, method)) $ do
+                    privateStatus <- newIORef status200
+                    withCoordinateSourceHeader coordinateBudgetHeader (CachedDeniedCandidateSource privateStatus) $ \uncached binding hits release -> do
+                        let public = binding{bindingPackumentDeps = withPrivateBaseUrl Nothing (bindingPackumentDeps binding)}
+                        runtime <- warmPublicDocuments uncached public hits [("acme-1", status404)]
+                        allowed <- capture runtime binding "GET" "/info/acme-1" []
+                        simpleStatus allowed `shouldBe` status200
+                        simpleBody allowed `shouldBe` fromStrict (BS.drop (BS.length coordinateBudgetHeader) (snd (coordinateListings coordinateBudgetHeader release)))
+                        sort <$> readIORef hits `shouldReturn` [["private", "info", "acme-1"]]
+                        writeIORef hits []
+                        writeIORef privateStatus refused
+                        let cap = BS.length (fst (coordinateListings coordinateBudgetHeader release)) - 1
+                        denied <- capture runtime (metadataByteCap cap binding) method "/info/acme-1" []
+                        simpleStatus denied `shouldBe` status403
+                        readIORef hits `shouldReturn` [["private", "info", "acme-1"]]
+        for_ ["GET", "HEAD"] $ \method ->
+            it ("does not use a cached public document for owned private absence for " <> show method) $ do
+                privateStatus <- newIORef status200
+                withCoordinateSourceHeader coordinateBudgetHeader (CachedDeniedCandidateSource privateStatus) $ \uncached original hits release -> do
+                    let public = original{bindingPackumentDeps = withPrivateBaseUrl Nothing (bindingPackumentDeps original)}
+                    runtime <- warmPublicDocuments uncached public hits [("acme", status404), ("acme-1", status404)]
+                    owned <- expectRight (projectFirstPartyEntry "acme")
+                    let deps = bindingPackumentDeps original
+                        binding = original{bindingPackumentDeps = deps{pdFirstParty = rubyGemsFirstPartyName (owned :| [])}}
+                    writeIORef privateStatus status404
+                    let cap = BS.length (fst (coordinateListings coordinateBudgetHeader release)) - 1
+                    response <- capture runtime (metadataByteCap cap binding) method "/info/acme" []
+                    simpleStatus response `shouldBe` status404
+                    readIORef hits `shouldReturn` [["private", "info", "acme"]]
+
+    describe "checked no-survivor native admission" $ do
+        let unconfigured binding = binding{bindingPackumentDeps = withPrivateBaseUrl Nothing (bindingPackumentDeps binding)}
+        for_ [("after settled private absence", id, [["private", "info", "acme-1"], ["public", "info", "acme-1"]]), ("with no private origin", unconfigured, [["public", "info", "acme-1"]])] $ \(label, configure, expectedReads) ->
+            it ("answers 404 naming the denial for a listing the gate denies in full " <> label) $
+                withCoordinateSources (PublicDeniedPrivateCandidateSource status404) $ \original binding hits _ -> do
+                    (recording, decisions) <- recordingMetricsPort
+                    (metrics, denials) <- recordingDenials recording
+                    let runtime = original{srMetrics = metrics}
+                    response <- capture runtime (configure binding) "GET" "/info/acme-1" []
+                    headed <- capture runtime (configure binding) "HEAD" "/info/acme-1" []
+                    map simpleStatus [response, headed] `shouldBe` [status404, status404]
+                    LBS.toStrict (simpleBody response) `shouldSatisfy` BS.isInfixOf "was denied (no rule allowed it)"
+                    decisions `shouldReturn` [Metric.Deny, Metric.Deny]
+                    denials `shouldReturn` replicate 2 (Just "BlockedByDefault", Metric.ReasonPolicy)
+                    sort . ordNub <$> readIORef hits `shouldReturn` expectedReads
