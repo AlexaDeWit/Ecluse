@@ -2414,7 +2414,7 @@ one leg, because `ecluse-unit` reuses the instrumented libraries that the runtim
 feeds the ecosystem and shared-system subject jobs, which start without waiting for coverage. One
 `backend-conformance` job runs the Verdaccio package-store subject, then the CodeArtifact one. A job
 that runs two checks runs the second after a failed first, so one failure cannot hide the other.
-`codecov-notify` follows the coverage legs and releases the Codecov statuses.
+`codecov-notify` follows the coverage legs, uploads their reports, and releases the Codecov statuses.
 The core unit, runtime unit and integration suites upload their plan and execution reports.
 The `e2e` job waits for the subjects and the coverage legs. It audits every subject report
 against the plan, then runs the npm, PyPI, Cargo, and RubyGems completion audits over all four tiers' reports.
@@ -2548,9 +2548,11 @@ Separate manifest and audit executables check the report against every compiled 
 The test binary retains its own `.tix` file, preserving the suite's coverage ticks.
 
 **What CI uploads.** The `coverage` job is a three-leg matrix. Each leg calls the fixed Task
-coverage target once per suite, and each suite uploads its own JSON: `ecluse-core-unit`,
-`ecluse-runtime-unit`, and `ecluse-unit` (all under the Codecov flag `unit`), and
-`ecluse-integration` (flag `integration`). Only the integration leg needs a Docker daemon.
+coverage target once per suite and hands each suite's JSON to `codecov-notify` as a workflow
+artifact. That job uploads each report separately: `ecluse-core-unit`, `ecluse-runtime-unit`, and
+`ecluse-unit` (all under the Codecov flag `unit`), and `ecluse-integration` (flag `integration`).
+Only `codecov-notify` holds `id-token: write`, and it runs no project code, so a compromised build
+or test step cannot mint an OIDC token as `ci.yml`. Only the integration leg needs a Docker daemon.
 
 **When the Codecov statuses post.** `notify.manual_trigger: true` in
 [`codecov.yml`](../codecov.yml) holds every Codecov status and comment until the CLI asks for them.
