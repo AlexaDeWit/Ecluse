@@ -226,10 +226,10 @@ sidecarSpec = describe "the metadata companion" $ do
             statusOf response `shouldBe` 503
             privateHits proxy `shouldReturn` []
 
-    it (caseLabel "integration/pypi/native-026" "refuses a mismatched project identity") $
+    it (caseLabel "integration/pypi/native-026" "refuses a mismatched project identity with 502, as the distribution does") $
         withPyPIProxyOver (withKeys ["name" .= ("other-project" :: Text)] . publicIndex) publicPypiDeps $ \proxy -> do
             response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
-            statusOf response `shouldBe` 404
+            statusOf response `shouldBe` 502
             hits <- privateHits proxy
             map fst hits `shouldNotContain` [sdistPath <> ".metadata"]
 

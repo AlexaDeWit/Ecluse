@@ -4,13 +4,14 @@
 {-# LANGUAGE MagicHash #-}
 {-# LANGUAGE UnboxedTuples #-}
 
--- | Origin outcomes preserve authority, while selected flights share their admission priority.
+-- | Origin outcomes preserve authority, selected flights share their admission priority, and public authority control throttles public reads.
 module Ecluse.Core.Server.Pipeline.OriginSpec (spec) where
 
 import Data.Aeson (Value (Array, Object, String), encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Array.Byte (ByteArray (ByteArray))
 import Data.ByteString qualified as BS
+import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Data.Primitive.Array qualified as Primitive
 import Data.Text qualified as T
@@ -21,13 +22,14 @@ import Foreign.StablePtr (deRefStablePtr, freeStablePtr, newStablePtr)
 import GHC.Exts (UnliftedType, mkWeakNoFinalizer#)
 import GHC.IO (IO (IO))
 import GHC.Weak (Weak (Weak))
-import Network.HTTP.Types (status200)
-import Network.Wai (responseLBS)
+import Network.HTTP.Types (methodGet, methodHead, status200, status429, statusCode)
+import Network.Wai (Request (rawPathInfo), defaultRequest, responseHeaders, responseLBS, responseStatus)
 import Network.Wai.Handler.Warp (testWithApplication)
+import Network.Wai.Test (SResponse (..))
 import System.Mem (performGC)
 import System.Mem.Weak (deRefWeak)
 import Test.Hspec
-import UnliftIO (timeout, wait, withAsync)
+import UnliftIO (concurrently, mapConcurrently, timeout, wait, withAsync)
 import UnliftIO.Exception (bracket, evaluate, throwIO)
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
@@ -46,6 +48,7 @@ import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (PrepareRead
 import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (..), ReadTerms (ReadTerms))
 import Ecluse.Core.Registry.Npm.Credential (npmCredential)
 import Ecluse.Core.Registry.Npm.Route (npmRouter)
+import Ecluse.Core.Registry.Npm.Route.Internal (npmPackumentContract, npmPackumentReplies, npmTarballContract, npmTarballReplies)
 import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullRead, ocChargeFullReadWorkspace))
 import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
 import Ecluse.Core.Registry.PyPI.Route (pypiRouter)
@@ -61,48 +64,36 @@ import Ecluse.Core.Server.Cache (CacheConfig (cacheMaxEntries), MetadataCache, S
 import Ecluse.Core.Server.Cache.Backend (BackendStorage (LocalStorage), RetentionOperations (roInsert))
 import Ecluse.Core.Server.Cache.Provider (cacheProvider)
 import Ecluse.Core.Server.Cache.VersionWeight (weighVersion)
-import Ecluse.Core.Server.Context (Handler, MountBinding (..), MountRouter, PackumentDeps (..), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetadataCache), pdPrivateBase, pdPublicBaseUrl, runHandler)
-import Ecluse.Core.Server.Pipeline.Origin (
-    ObservedReadBoundExceeded (ObservedReadBoundExceeded),
-    OriginMiss (MissAbsent, MissUnresolved),
-    OriginResult (
-        OriginAbsent,
-        OriginAuthorisationFailure,
-        OriginBudgetExceeded,
-        OriginNameMismatch,
-        OriginNotFound,
-        OriginResolved,
-        OriginUnresolved
-    ),
-    ReadFailure (ReadInvalid, ReadUnavailable),
-    fetchPrivateOriginObserved,
-    fetchPublicOriginObserved,
-    originManifest,
-    originMiss,
-    withPrivateMetadataClient,
-    withPublicMetadata,
- )
+import Ecluse.Core.Server.Context (Handler, MountBinding (..), MountRouter, PackumentDeps (..), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetadataCache, srPublicControl), pdPrivateBase, pdPublicBaseUrl, runHandler)
+import Ecluse.Core.Server.Pipeline (headTarball, servePackument, serveTarball)
+import Ecluse.Core.Server.Pipeline.Origin (ObservedReadBoundExceeded (ObservedReadBoundExceeded), OriginMiss (MissAbsent, MissUnresolved), OriginResult (OriginAbsent, OriginAuthorisationFailure, OriginBudgetExceeded, OriginNameMismatch, OriginNotFound, OriginResolved, OriginUnresolved), ReadFailure (ReadInvalid, ReadUnavailable), fetchPrivateOriginObserved, fetchPublicOriginObserved, originManifest, originMiss, withPrivateMetadataClient, withPublicMetadata)
+import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
+import Ecluse.Core.Server.Pipeline.Support
 import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpCacheRequest, mpVersionCacheRequest, mpVersionCacheResidentBytes))
+import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
 import Ecluse.Core.Version (Version)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Log (newTestLogEnv)
-import Ecluse.Test.Package (leftpadName, npmVersion, requestsName, sampleManifest, thingName, unscopedPyPI)
+import Ecluse.Test.Package (leftpadName, npmVersion, requestsName, sampleManifest, thingName, unsafeFilename, unscopedPyPI)
 import Ecluse.Test.Port (noopMetricsPort, passthroughTracingPort)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoFeatureRecord, cargoRead, cargoTestDiscovery, cargoTestName, cargoTestRecord, cargoTestVersion)
 import Ecluse.Test.Registry.Metadata.Fetch (heldBody)
 import Ecluse.Test.Registry.Npm (densePackument, minimalPackument)
+import Ecluse.Test.Registry.Public (PublicFixture (..), newPublicFixture)
 import Ecluse.Test.Registry.PyPI (denseIndex, minimalIndex)
 import Ecluse.Test.Server.Cache (cachedVersion, defaultCacheConfig, newLocalRetention, newMetadataCache)
-import Ecluse.Test.Server.Handler (testServeRuntime)
-import Ecluse.Test.Server.Mount (inertDepsFor, inertPackumentDeps, requiredAdapter, serveDepsFor, withPrivateBaseUrl)
+import Ecluse.Test.Server.Handler (captureServe, testServeRuntime)
+import Ecluse.Test.Server.Mount (inertDepsFor, inertPackumentDeps, pypiServeDeps, requiredAdapter, serveDepsFor, withPrivateBaseUrl)
 import Ecluse.Test.Stub (Captured (capPath), stubBaseUrl, withRoutedStubIO)
 import Ecluse.Test.Support (expectRight)
+import Ecluse.Test.Wai (countingUpstream)
 
 -- | Check origin outcomes, read charges and selected Cargo ownership.
 spec :: Spec
 spec = describe "originMiss -- the outcomes that leave nothing to serve" $ do
+    publicControlSpec
     observedReadSpec
     retainedConsumerSpec
     selectedChargeSpec
@@ -598,3 +589,76 @@ observedReadSpec = describe "observed full origin reads" $ do
                         part <- newChargePart ticket
                         runMounted runtime binding (fetchPrivateOriginObserved observe deps runtime part Nothing leftpadName)
                     )
+
+publicControlSpec :: Spec
+publicControlSpec = describe "public authority control" $ do
+    it "keeps private listing contributions while suppressing repeated public throttles" $ withSweeper $ \deadlines -> do
+        fixture <- newPublicFixture
+        rt <- testServeRuntime deadlines noopMetricsPort
+        publicHits <- newIORef (0 :: Int)
+        privateHits <- newIORef (0 :: Int)
+        let busy _ respond = respond (responseLBS status429 [(hRetryAfter, "60")] "busy")
+        testWithApplication (pure (countingUpstream publicHits busy)) $ \publicPort ->
+            testWithApplication (pure (countingUpstream privateHits upstreamApp)) $ \privatePort -> do
+                base <- depsFor publicPort
+                let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) base
+                    runtime = rt{srPublicControl = pfControl fixture}
+                replicateM_ 2 $ do
+                    response <- captureServe npmPackumentContract runtime (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                    statusCode (responseStatus response) `shouldBe` 200
+                readIORef publicHits `shouldReturn` 1
+                readIORef privateHits `shouldReturn` 2
+                pfRequests fixture `shouldReturn` [("localhost", PublicRead.Listing, PublicRead.ResponseStatus 429)]
+
+    for_ [(serveTarball, "GET"), (headTarball, "HEAD")] $ \(serve, method) ->
+        it ("counts public " <> method <> " sends, excluding retained metadata and local cooldown") $ withSweeper $ \deadlines -> do
+            fixture <- newPublicFixture
+            rt <- testServeRuntime deadlines noopMetricsPort
+            hits <- newIORef (0 :: Int)
+            let upstream req respond
+                    | rawPathInfo req == "/leftpad/-/leftpad-1.0.0.tgz" = respond (responseLBS status429 [(hRetryAfter, "60")] "busy")
+                    | otherwise = upstreamApp req respond
+            testWithApplication (pure (countingUpstream hits upstream)) $ \publicPort -> do
+                deps <- withPrivateBaseUrl Nothing <$> depsFor publicPort
+                let fetch = captureServe npmTarballContract rt{srPublicControl = pfControl fixture} (mountWith deps) (serve npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
+                firstResponse <- fetch
+                statusCode (responseStatus firstResponse) `shouldBe` 429
+                secondResponse <- fetch
+                statusCode (responseStatus secondResponse) `shouldBe` 503
+                lookup hRetryAfter (responseHeaders secondResponse) `shouldBe` Just "60"
+                readIORef hits `shouldReturn` 2
+                pfRequests fixture `shouldReturn` [("localhost", PublicRead.SelectedRead, PublicRead.ResponseStatus 200), ("localhost", PublicRead.Artifact, PublicRead.ResponseStatus 429)]
+
+    for_ [methodGet, methodHead] $ \method ->
+        it ("counts public companion " <> show method <> " and refuses its next local retry") $
+            testWithApplication (pure (pypiPublicAppWith True status429)) $ \publicPort -> withSweeper $ \deadlines -> do
+                fixture <- newPublicFixture
+                rt <- testServeRuntime deadlines noopMetricsPort
+                let deps = (pypiServeDeps Nothing (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) NoMirrorWrite [] (pure fixedNow)){pdMountBaseUrl = "http://proxy.test"}
+                    fetch = fetchPypiPath rt{srPublicControl = pfControl fixture} deps method "requests-1.0.0.tar.gz.metadata" []
+                firstResponse <- fetch
+                statusCode (simpleStatus firstResponse) `shouldBe` 429
+                secondResponse <- fetch
+                statusCode (simpleStatus secondResponse) `shouldBe` 503
+                lookup hRetryAfter (simpleHeaders secondResponse) `shouldBe` Just "60"
+                pfRequests fixture `shouldReturn` [("localhost", PublicRead.SelectedRead, PublicRead.ResponseStatus 200), ("localhost", PublicRead.Companion, PublicRead.ResponseStatus 429)]
+
+    it "counts one HTTP send for coalesced listing followers" $ do
+        completed <- timeout 5_000_000 $ withSweeper $ \deadlines -> do
+            fixture <- newPublicFixture
+            started <- newEmptyMVar
+            release <- newEmptyMVar
+            joined <- newEmptyMVar
+            let metrics = noopMetricsPort{mpCacheRequest = \outcome -> when (outcome == Metric.Collapsed) (putMVar joined ())}
+                upstream req respond = putMVar started () >> takeMVar release >> upstreamApp req respond
+            rt <- testServeRuntime deadlines metrics
+            testWithApplication (pure upstream) $ \publicPort -> do
+                deps <- withPrivateBaseUrl Nothing <$> depsFor publicPort
+                let fetch = captureServe npmPackumentContract rt{srPublicControl = pfControl fixture} (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                (responses, ()) <-
+                    concurrently
+                        (mapConcurrently (const fetch) [1 .. 8 :: Int])
+                        (takeMVar started >> replicateM_ 7 (takeMVar joined) >> putMVar release ())
+                for_ responses $ \response -> statusCode (responseStatus response) `shouldBe` 200
+                pfRequests fixture `shouldReturn` [("localhost", PublicRead.Listing, PublicRead.ResponseStatus 200)]
+        completed `shouldBe` Just ()

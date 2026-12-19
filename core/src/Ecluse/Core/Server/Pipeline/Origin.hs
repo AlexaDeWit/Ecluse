@@ -19,6 +19,7 @@ module Ecluse.Core.Server.Pipeline.Origin (
     statusReadFailure,
     fetchReadFailure,
     metadataReadFailure,
+    publicMetadataFailure,
     readFailureRefusal,
 
     -- * Fetching the two origins
@@ -153,6 +154,14 @@ metadataReadFailure = \case
     MetadataBoundExceeded _ -> Just ReadInvalid
     MetadataUndecodable -> Just ReadInvalid
     MetadataNameMismatch _ -> Just ReadInvalid
+
+{- | The cause of a failed public metadata read, or 'Nothing' for a settled absence. Écluse reads the
+public upstream anonymously, so its @401@ or @403@ is an unusable reply, as on a listing.
+-}
+publicMetadataFailure :: MetadataError -> Maybe ReadFailure
+publicMetadataFailure = \case
+    MetadataAuthorisationFailure _ -> Just ReadInvalid
+    err -> metadataReadFailure err
 
 {- | The refusal a failed read of the named upstream renders: @503@ under the given words with its
 delay, or @502@ naming that upstream for an invalid reply.

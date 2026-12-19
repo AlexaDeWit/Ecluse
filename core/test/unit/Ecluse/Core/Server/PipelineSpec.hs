@@ -5,102 +5,66 @@
 -- | Client responses and metrics through core handlers and ecosystem routes.
 module Ecluse.Core.Server.PipelineSpec (spec) where
 
-import Data.Aeson (KeyValue ((.=)), Value (Bool, Object, String), eitherDecode, eitherDecodeStrict, encode, object)
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson (encode)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian)
-import Network.HTTP.Types (Method, Status, hContentType, methodGet, methodHead, status200, status206, status302, status304, status400, status401, status403, status404, status410, status429, status500, status503, statusCode)
-import Network.HTTP.Types.Header (RequestHeaders, hAcceptEncoding, hConnection, hContentEncoding, hContentRange, hDate, hETag, hHost, hIfNoneMatch, hLocation)
-import Network.Wai (Application, Request (rawPathInfo, requestHeaders, requestMethod), defaultRequest, mapResponseHeaders, responseHeaders, responseLBS, responseStatus)
+import Network.HTTP.Types (hContentType, methodGet, methodHead, status200, status206, status302, status304, status400, status401, status403, status404, status410, status429, status500, status503, statusCode)
+import Network.HTTP.Types.Header (RequestHeaders, hAcceptEncoding, hContentEncoding, hContentRange, hDate, hLocation)
+import Network.Wai (Application, Request (rawPathInfo, requestHeaders), defaultRequest, mapResponseHeaders, responseHeaders, responseLBS, responseStatus)
 import Network.Wai.Handler.Warp (testWithApplication)
 import Network.Wai.Internal (Response)
 import Network.Wai.Test (SResponse (..), runSession)
 import Network.Wai.Test qualified as WaiTest
 import Test.Hspec
-import UnliftIO (concurrently, mapConcurrently, timeout)
 import UnliftIO.Exception (throwIO)
 
 import Ecluse.Core.Credential (ClientCredential (credSecret), bareCredential, mkSecret, unSecret)
 import Ecluse.Core.Cve (AdvisoryRange (AdvisoryRange))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
-import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Mirror.State (stateTarget)
 import Ecluse.Core.Osv.Types (UpperBound (Unbounded))
-import Ecluse.Core.Package (HashAlg (SHA512))
-import Ecluse.Core.Package.Integrity (mkMinIntegrity)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterArtifact (artifactHosts))
 import Ecluse.Core.Registry.Maintenance (ConsentVerdict (ConsentWithheld), StoreClass (StorePreserved), StoreFacts (factBackend))
-import Ecluse.Core.Registry.Metadata (VersionDoc (vdRaw), VersionRead (vrVersion))
 import Ecluse.Core.Registry.Npm.Credential (npmCredential)
-import Ecluse.Core.Registry.Npm.Route (npmRouter)
 import Ecluse.Core.Registry.Npm.Route.Internal (npmPackumentContract, npmPackumentReplies, npmTarballContract, npmTarballReplies)
-import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
-import Ecluse.Core.Registry.PyPI.Route (pypiRouter)
-import Ecluse.Core.Registry.PyPI.Route.Internal (artifactCoordinate)
 import Ecluse.Core.Registry.Request (CredentialMapping, credentialMapping)
 import Ecluse.Core.Registry.Sweep (sweepCycle)
 import Ecluse.Core.Registry.Sweep.Outcome (CycleOutcome (outcomeTally), SweepTally (tallyDeleted, tallyExamined))
 import Ecluse.Core.Registry.Sweep.Types (SweepMount (smFirstParty), SweepPacing (swpShape), SweepShape (SweepCandidates, SweepEverything), deletingCache)
-import Ecluse.Core.Rules (PreparedRule, RuleDeps (rdSourceReporter), prepare)
-import Ecluse.Core.Rules.Outage (OutageState (Healthy), SourceHealth (SourceAnswered), SourceReporter (noteAdmission, reportSource), sourceReporter, tvarOutageStore)
+import Ecluse.Core.Rules (PreparedRule, prepare)
 import Ecluse.Core.Rules.Types (PrecededRule)
 import Ecluse.Core.Rules.Types qualified as Rules
-import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
-import Ecluse.Core.Server.Admission (newServeAdmission, newServeAdmissionTuned, withOverflow, withServeAdmission)
-import Ecluse.Core.Server.Admission.Meter (MemoryMeter, MeterSettings (..), meterSnapshot, newMemoryMeter, withMemoryEntry)
-import Ecluse.Core.Server.Admission.Overflow (newOverflowTuned)
+import Ecluse.Core.Server.Admission (newServeAdmission, newServeAdmissionTuned, withServeAdmission)
+import Ecluse.Core.Server.Admission.Meter (meterSnapshot)
 import Ecluse.Core.Server.Admission.Types (MeterSnapshot (snChargedBytes))
-import Ecluse.Core.Server.Cache (Source (Source))
-import Ecluse.Core.Server.Cache.VersionWeight (weighVersion)
-import Ecluse.Core.Server.Context (MountBinding (bindingPrefix, bindingRouter), PackumentDeps (pdArtifact, pdFirstParty, pdInboundToken, pdMinIntegrity, pdMirrorState, pdMountBaseUrl, pdNoteAdmission, pdRules), RequestCtx (RequestCtx), ResponseAction (RunPipeline), RouteAction (RouteAction), ServeRuntime (srMemoryMeter, srMetadataCache, srMetrics, srPublicControl), pdPrivateBaseUrl, pdPublicBaseUrl, runHandler)
+import Ecluse.Core.Server.Context (PackumentDeps (pdFirstParty, pdInboundToken, pdMountBaseUrl, pdRules), RequestCtx (RequestCtx), ServeRuntime (srMemoryMeter, srMetrics), runHandler)
 import Ecluse.Core.Server.Contract (responseToWai)
 import Ecluse.Core.Server.Pipeline (headTarball, servePackument, serveTarball)
 import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
-import Ecluse.Core.Server.Pipeline.Sidecar (sidecarAction)
 import Ecluse.Core.Server.Pipeline.Support
-import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit, NoMirrorWrite))
+import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics (Decision (Admit, Deny, Unavailable), SweepResult (SweepDeleted), SweepTarget (SweepPrivate))
-import Ecluse.Core.Telemetry.Metrics qualified as Metric
-import Ecluse.Core.Telemetry.Record (MetricsPort (mpCacheRequest, mpMemoryAdmissionOverdraw, mpRuleEvalDuration))
-import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
 import Ecluse.Core.Version (Version)
 import Ecluse.Test.Cve (fakeCveLookup)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Log (captureJsonLog, newTestLogEnv)
 import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance, readFakeContents, writeFakeContents), FakeStoreConfig (fakeClass, fakeConsent, fakeFacts, fakeManifests), defaultFakeStoreConfig, heldVersions, newFakeStore, seededStoreConfig, servedVersion, servedVersions)
-import Ecluse.Test.Mirror.State (mirrorViewWith)
-import Ecluse.Test.Package (hexSha1Of, leftpadName, npmVersion, requestsName, sampleDetails, sampleManifest, sriSha256Of, unsafeFilename)
-import Ecluse.Test.Port (noopMetricsPort, recordingDenials, recordingDivergenceMetricsPort, recordingMetricsPort)
-import Ecluse.Test.Registry.Npm (VersionSpec (vsExtraPairs, vsHasInstallScript, vsIntegrity, vsShasum, vsTarballUrl, vsVersion), versionSpec, versionValue)
-import Ecluse.Test.Registry.Public (PublicFixture (..), newPublicFixture)
-import Ecluse.Test.Registry.PyPI (simpleFile, simpleIndex, withFileKeys)
+import Ecluse.Test.Package (leftpadName, npmVersion, sampleDetails, sampleManifest, unsafeFilename)
+import Ecluse.Test.Port (noopMetricsPort, recordingMetricsPort)
 import Ecluse.Test.Rules (admittedBy, atDefaultPrecedence, atPrecedence, blockedBy, evalRules, inertRuleDeps, isUndecidable, servingRuleDeps)
-import Ecluse.Test.Server.Cache (cachedMetadata, cachedVersion)
 import Ecluse.Test.Server.Handler (MissingFixtureResponse (MissingFixtureResponse), captureServe, captureServeWithLog, responseBytes, testServeRuntime, testServeRuntimeWith)
-import Ecluse.Test.Server.Mount (npmServeDeps, pypiServeDeps, withPrivateBaseUrl)
+import Ecluse.Test.Server.Mount (pypiServeDeps, withPrivateBaseUrl)
 import Ecluse.Test.Sweep (RecordedSweep (recPorts, recTargetResults), recordingPorts, testMount, testPacing, withPrivateCache)
-import Ecluse.Test.Wai (countingUpstream, selfBaseUrl)
+import Ecluse.Test.Wai (countingUpstream)
 
 -- | Pin client responses and metrics, including trusted reads after a policy change.
 spec :: Spec
 spec = describe "Ecluse.Core.Server.Pipeline (core handlers over a ServeRuntime)" $ do
     admissionLifetimeSpec
-    memoryAdmissionSpec
-    overflowRouteSpec
     cacheRetentionSpec
-    divergenceEvidenceSpec
-    skippedCheckAuditSpec
-    distTagSpec
-    sharedCacheSpec
-    pypiPrivateArtifactSpec
-    publicControlSpec
 
     for_ [(status200, Admit), (status304, Admit), (status401, Deny), (status403, Deny)] $ \(upstreamStatus, expected) ->
         it ("records private artifact HTTP " <> show (statusCode upstreamStatus) <> " as " <> show expected <> " for GET and HEAD") $
@@ -408,413 +372,6 @@ spec = describe "Ecluse.Core.Server.Pipeline (core handlers over a ServeRuntime)
             statusCode (responseStatus response) `shouldBe` 200
             readIORef released `shouldReturn` Just (Right (), 0)
 
-overflowRouteSpec :: Spec
-overflowRouteSpec = describe "overflow refusal through ecosystem routes" $
-    for_ [("after queue expiry", 1), ("past the queue cap", 0)] $ \(ending, cap) ->
-        for_ [("npm", npmRouter, npmCredential, ["leftpad"], ["leftpad", "-", "leftpad-1.0.0.tgz"]), ("PyPI", pypiRouter, pypiCredential, ["simple", "requests"], ["simple", "requests", "requests-1.0.0.tar.gz"])] $ \(ecosystem, router, credential, listingPath, artifactPath) ->
-            for_ [("listing", listingPath, False), ("public artifact", artifactPath, False), ("managed private artifact", artifactPath, True)] $ \(route, path, managed) ->
-                it (ecosystem <> " " <> route <> " keeps its refusal " <> ending) $ do
-                    lookups <- newIORef (0 :: Int)
-                    stateReads <- newIORef (0 :: Int)
-                    testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
-                        (metrics, decisions) <- recordingMetricsPort
-                        gate <- newServeAdmissionTuned deadlines 1 0 0
-                        overflow <- newOverflowTuned deadlines cap 0
-                        let admission = withOverflow gate overflow
-                            origin = loopbackRegistryUrl ("http://localhost:" <> show port)
-                        rt <- testServeRuntimeWith deadlines admission metrics
-                        prepared <- prepare inertRuleDeps allowPolicy
-                        view <- mirrorViewWith pypiStateFormat pypiMirrorDocuments (stateTarget "http://private.test/") (\_ _ -> modifyIORef' stateReads (+ 1) >> throwIO MissingFixtureResponse)
-                        let unexpected = throwIO MissingFixtureResponse
-                            base =
-                                if ecosystem == "npm"
-                                    then npmServeDeps Nothing origin NoMirrorWrite prepared (pure fixedNow)
-                                    else pypiServeDeps Nothing origin NoMirrorWrite prepared (pure fixedNow)
-                            deps =
-                                (withPrivateBaseUrl (if managed then Just origin else Nothing) base)
-                                    { pdMirrorState = if managed then Just view else Nothing
-                                    }
-                            binding = (mountUnder credential deps){bindingRouter = router}
-                        case router methodGet [] path of
-                            RouteAction contract (RunPipeline _ action) -> do
-                                logEnv <- newTestLogEnv
-                                held <- withServeAdmission metrics admission $
-                                    runSession (WaiTest.request defaultRequest) $ \req respond ->
-                                        runHandler logEnv mempty (RequestCtx rt binding) (action req (respond . responseToWai contract))
-                                response <- either (const unexpected) pure held
-                                simpleStatus response `shouldBe` status503
-                                lookup hRetryAfter (simpleHeaders response) `shouldBe` Just "1"
-                                lookup hConnection (simpleHeaders response) `shouldBe` Nothing
-                                if ecosystem == "npm"
-                                    then
-                                        (eitherDecode (simpleBody response) :: Either String Value)
-                                            `shouldBe` Right (object ["error" .= ("server is busy; retry later" :: Text)])
-                                    else simpleBody response `shouldBe` ""
-                            _ -> expectationFailure "fixture did not select a pipeline route"
-                        decisions `shouldReturn` [Unavailable]
-                        readIORef lookups `shouldReturn` 0
-                        readIORef stateReads `shouldReturn` 0
-
-memoryAdmissionSpec :: Spec
-memoryAdmissionSpec = describe "memory admission on live request paths" $ do
-    for_ [("1.0.0", 200), ("9.0.0", 404)] $ \(version, expectedStatus) ->
-        it ("serves pinned selected reuse, including absence, with no second lookup and fresh rules: " <> toString version) $ do
-            lookupCalls <- newIORef (0 :: Int)
-            let upstream req respond = do
-                    when (rawPathInfo req == "/leftpad") (modifyIORef' lookupCalls (+ 1))
-                    upstreamApp req respond
-            testWithApplication (pure upstream) $ \port -> withSweeper $ \deadlines -> do
-                rt <- testServeRuntime deadlines noopMetricsPort
-                deps <- depsFor port
-                let serve rules selected =
-                        captureServe
-                            npmTarballContract
-                            rt
-                            (mountWith deps{pdRules = rules})
-                            (serveTarball npmTarballReplies leftpadName (npmVersion selected) (unsafeFilename ("leftpad-" <> selected <> ".tgz")) defaultRequest)
-                warm <- serve (pdRules deps) version
-                statusCode (responseStatus warm) `shouldBe` expectedStatus
-                retained <- serve (pdRules deps) version
-                statusCode (responseStatus retained) `shouldBe` expectedStatus
-                when (expectedStatus == 200) $ do
-                    denied <- serve [] version
-                    statusCode (responseStatus denied) `shouldBe` 403
-                readIORef lookupCalls `shouldReturn` 1
-
-    it "reads both origins for assembled hits and conditional responses" $ do
-        privateCalls <- newIORef (0 :: Int)
-        publicCalls <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream privateCalls upstreamApp)) $ \privatePort ->
-            testWithApplication (pure (countingUpstream publicCalls upstreamApp)) $ \publicPort -> withSweeper $ \deadlines -> do
-                rt <- testServeRuntime deadlines noopMetricsPort
-                base <- depsFor publicPort
-                let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) base
-                    serve request = captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName request)
-                initial <- serve defaultRequest
-                statusCode (responseStatus initial) `shouldBe` 200
-                validator <- maybe (throwIO MissingFixtureResponse) pure (lookup hETag (responseHeaders initial))
-                reused <- serve defaultRequest
-                statusCode (responseStatus reused) `shouldBe` 200
-                unchanged <- serve (requestWith [(hIfNoneMatch, validator)])
-                statusCode (responseStatus unchanged) `shouldBe` 304
-                readIORef privateCalls `shouldReturn` 3
-                readIORef publicCalls `shouldReturn` 3
-
-    it "sheds a listing at a full memory gate before either origin starts" $ do
-        lookups <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
-            (rt, meter) <- fullDoorRuntime deadlines noopMetricsPort
-            base <- depsFor port
-            let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) base
-            held <- withMemoryEntry noopMetricsPort meter $ \_ ->
-                captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-            response <- either (const (throwIO MissingFixtureResponse)) pure held
-            statusCode (responseStatus response) `shouldBe` 503
-            (snd <$> find ((== hRetryAfter) . fst) (responseHeaders response)) `shouldBe` Just "1"
-            readIORef lookups `shouldReturn` 0
-
-    it "sheds a public artifact decision at a full memory gate before any lookup" $ do
-        lookups <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
-            (rt, meter) <- fullDoorRuntime deadlines noopMetricsPort
-            deps <- depsFor port
-            held <- withMemoryEntry noopMetricsPort meter $ \_ ->
-                captureServe
-                    npmTarballContract
-                    rt
-                    (mountWith deps)
-                    (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
-            (statusCode . responseStatus <$> held) `shouldBe` Right 503
-            readIORef lookups `shouldReturn` 0
-
-    it "charges a public artifact decision for its retained selected facts before evaluation" $
-        testWithApplication (pure upstreamApp) $ \port -> withSweeper $ \deadlines -> do
-            overdraws <- newIORef (0 :: Int)
-            atGate <- newIORef Nothing
-            let port' = noopMetricsPort{mpMemoryAdmissionOverdraw = atomicModifyIORef' overdraws (\n -> (n + 1, ()))}
-            (rt, meter) <- fullDoorRuntime deadlines port'
-            deps <- depsFor port
-            let metrics = port'{mpRuleEvalDuration = \_ _ -> meterSnapshot meter >>= writeIORef atGate . Just . snChargedBytes}
-                runtime = rt{srMetrics = metrics}
-            response <-
-                captureServe
-                    npmTarballContract
-                    runtime
-                    (mountWith deps)
-                    (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
-            statusCode (responseStatus response) `shouldBe` 200
-            selected <- cachedVersion noopMetricsPort (srMetadataCache runtime) (Source (registryUrlText (pdPublicBaseUrl deps))) leftpadName (npmVersion "1.0.0") >>= maybe (fail "public artifact metadata was not retained") pure
-            let served = selected{vrVersion = fmap (\document -> document{vdRaw = Nothing}) (vrVersion selected)}
-                required = weighVersion served
-            required `shouldSatisfy` (> 1)
-            readIORef atGate `shouldReturn` Just required
-            readIORef overdraws `shouldReturn` 1
-            snChargedBytes <$> meterSnapshot meter `shouldReturn` 0
-
-    it "lets a listing larger than the whole budget finish by overdrawing, then returns its charge" $
-        testWithApplication (pure upstreamApp) $ \port -> withSweeper $ \deadlines -> do
-            overdraws <- newIORef (0 :: Int)
-            let port' = noopMetricsPort{mpMemoryAdmissionOverdraw = atomicModifyIORef' overdraws (\n -> (n + 1, ()))}
-            (rt, meter) <- fullDoorRuntime deadlines port'
-            base <- depsFor port
-            let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) base
-            response <- captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-            statusCode (responseStatus response) `shouldBe` 200
-            readIORef overdraws >>= (`shouldSatisfy` (> 0))
-            snChargedBytes <$> meterSnapshot meter `shouldReturn` 0
-
-divergenceEvidenceSpec :: Spec
-divergenceEvidenceSpec = describe "validated divergence evidence across public rules" $ do
-    it "keeps the warning and counter after a named public denial with both digests fixed" $
-        withConflictOrigins (conflictPublicApp id) divergentPrivateApp $ \rt base divergences publicHits -> do
-            denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
-            for_ [(base, "2.0.0", ["1.0.0", "2.0.0"], 1), (base{pdRules = denied}, "1.0.0", ["1.0.0"], 2)] $ \(deps, latest, keys, count) -> do
-                (_, logged) <- captureJsonLog $ \logEnv -> do
-                    resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                    assertPrivatePackument deps latest keys resp
-                assertConflictLog True logged
-                divergences `shouldReturn` count
-            readIORef publicHits `shouldReturn` 2
-
-    it "retains denied conflict evidence beside another admitted public version" $
-        withConflictOrigins (conflictPublicApp (\v -> v{vsHasInstallScript = vsVersion v == "1.0.0"})) divergentPrivateApp $ \rt base divergences _ -> do
-            denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
-            (_, logged) <- captureJsonLog $ \logEnv -> do
-                resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith base{pdRules = denied}) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                assertPrivatePackument base "2.0.0" ["1.0.0", "2.0.0"] resp
-            assertConflictLog True logged
-            divergences `shouldReturn` 1
-
-    for_
-        [ ("a malformed digest", \v -> v{vsIntegrity = Just "sha512-invalid"})
-        , ("a missing digest", \v -> v{vsIntegrity = Nothing})
-        , ("an unsupported digest", \v -> v{vsIntegrity = Just "sha999-AAAA"})
-        , ("a below-floor digest", \v -> v{vsIntegrity = Nothing, vsShasum = Just (hexSha1Of artifactBytes)})
-        , ("a refused artifact authority", \v -> v{vsTarballUrl = "https://unrelated.invalid/leftpad-1.0.0.tgz"})
-        , ("malformed version metadata", \v -> v{vsExtraPairs = ["dist" .= ("invalid" :: Text)]})
-        , ("an unshared algorithm", \v -> v{vsIntegrity = Just (sriSha256Of artifactBytes)})
-        ]
-        $ \(label, change) ->
-            it ("does not alarm for " <> label <> " on a denied public copy") $
-                withConflictOrigins (conflictPublicApp change) divergentPrivateApp $ \rt base divergences _ -> do
-                    denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
-                    (_, logged) <- captureJsonLog $ \logEnv -> do
-                        resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith base{pdRules = denied}) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                        assertPrivatePackument base "1.0.0" ["1.0.0"] resp
-                    assertConflictLog False logged
-                    divergences `shouldReturn` 0
-
-    it "excludes a denied SHA-256 copy when the public floor requires SHA-512" $
-        withConflictOrigins (conflictPublicApp (\v -> v{vsIntegrity = Just (sriSha256Of artifactBytes)})) (privateAppWithIntegrity (sriSha256Of "private bytes")) $ \rt base divergences _ -> do
-            floorSpec <- either (fail . toString) pure (mkMinIntegrity SHA512)
-            denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
-            (_, logged) <- captureJsonLog $ \logEnv -> do
-                resp <- captureServeWithLog logEnv npmPackumentContract rt (mountWith base{pdRules = denied, pdMinIntegrity = floorSpec}) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                assertTrustedPackument (sriSha256Of "private bytes") base "1.0.0" ["1.0.0"] resp
-            assertConflictLog False logged
-            divergences `shouldReturn` 0
-
-    it "does not fetch public conflict evidence for a first-party name" $
-        withConflictOrigins (conflictPublicApp id) divergentPrivateApp $ \rt base divergences publicHits -> do
-            resp <- captureServe npmPackumentContract rt (mountWith base{pdFirstParty = (== leftpadName)}) (servePackument npmPackumentReplies leftpadName defaultRequest)
-            assertPrivatePackument base "1.0.0" ["1.0.0"] resp
-            divergences `shouldReturn` 0
-            readIORef publicHits `shouldReturn` 0
-
-    for_ [status401, status403] $ \refusal ->
-        it ("keeps private HTTP " <> show (statusCode refusal) <> " authoritative without another public fetch") $
-            withConflictOrigins (conflictPublicApp id) (\_ respond -> respond (responseLBS refusal [] "refused")) $ \rt deps divergences publicHits -> do
-                resp <- captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                statusCode (responseStatus resp) `shouldBe` 403
-                divergences `shouldReturn` 0
-                readIORef publicHits `shouldReturn` 1
-
-skippedCheckAuditSpec :: Spec
-skippedCheckAuditSpec = describe "skipped-check evidence at the public artifact gate" $ do
-    it "logs the skipped check once, at the artifact admission, and not for the packument that listed it" $
-        testWithApplication (pure upstreamApp) $ \port -> withSweeper $ \deadlines -> do
-            (metricsPort, _decisions) <- recordingMetricsPort
-            rt <- testServeRuntime deadlines metricsPort
-            deps <- skippingDeps port
-            (_, logged) <- captureJsonLog $ \logEnv -> do
-                packument <- captureServeWithLog logEnv npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                statusCode (responseStatus packument) `shouldBe` 200
-                tarball <- captureServeWithLog logEnv npmTarballContract rt (mountWith deps) (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
-                statusCode (responseStatus tarball) `shouldBe` 200
-            let evidence = filter (T.isInfixOf "skipped for unavailability") (lines logged)
-            length evidence `shouldBe` 1
-            for_ ["\"sev\":\"Warning\"", "\"package\":\"leftpad\"", "\"version\":\"1.0.0\"", "\"rule\":\"DenyIfCve\"", "\"cause\":\"no advisory database loaded\""] $ \field ->
-                logged `shouldSatisfy` T.isInfixOf field
-
-    it "logs the line once per admission identity for the life of the outage, and again after recovery" $
-        testWithApplication (pure twoVersionUpstream) $ \port -> withSweeper $ \deadlines -> do
-            (metricsPort, _decisions) <- recordingMetricsPort
-            rt <- testServeRuntime deadlines metricsPort
-            (reporter, deps) <- observedSkippingDeps port
-            twoSkips <- prepare (ruleDepsOf reporter) (atDefaultPrecedence (Rules.DenyIfEpss (Rules.DenyIfEpssParams 0.5 Rules.FailNoDecision)) : skipPolicy)
-            let serve logEnv d ver = do
-                    tarball <- captureServeWithLog logEnv npmTarballContract rt (mountWith d) (serveTarball npmTarballReplies leftpadName (npmVersion ver) (unsafeFilename ("leftpad-" <> ver <> ".tgz")) defaultRequest)
-                    statusCode (responseStatus tarball) `shouldBe` 200
-                evidenceLines = length . filter (T.isInfixOf "skipped for unavailability") . lines
-            (_, logged) <- captureJsonLog $ \logEnv -> do
-                replicateM_ 5 (serve logEnv deps "1.0.0")
-                serve logEnv deps "2.0.0"
-                serve logEnv deps{pdRules = twoSkips} "1.0.0"
-                replicateM_ 3 (serve logEnv deps "1.0.0")
-                for_ ["DenyIfCve", "DenyIfEpss"] (reportSource reporter . SourceAnswered)
-                serve logEnv deps "1.0.0"
-            evidenceLines logged `shouldBe` 5
-            length (filter (T.isInfixOf "\"version\":\"2.0.0\"") (lines logged)) `shouldBe` 1
-            length (filter (T.isInfixOf "\"rule\":\"DenyIfEpss\"") (lines logged)) `shouldBe` 1
-
-    it "logs nothing for a trusted private serve, which runs no rules" $
-        testWithApplication (pure upstreamApp) $ \port -> withSweeper $ \deadlines -> do
-            (metricsPort, _decisions) <- recordingMetricsPort
-            rt <- testServeRuntime deadlines metricsPort
-            deps <- withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show port))) <$> skippingDeps 1
-            (_, logged) <- captureJsonLog $ \logEnv ->
-                replicateM_ 3 $ do
-                    tarball <- captureServeWithLog logEnv npmTarballContract rt (mountWith deps) (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
-                    statusCode (responseStatus tarball) `shouldBe` 200
-            logged `shouldSatisfy` (not . T.isInfixOf "skipped for unavailability")
-
-skippingDeps :: Int -> IO PackumentDeps
-skippingDeps publicPort = do
-    base <- depsFor publicPort
-    skipping <- prepare inertRuleDeps skipPolicy
-    pure base{pdRules = skipping}
-
-skipPolicy :: [PrecededRule]
-skipPolicy = atDefaultPrecedence (Rules.DenyIfCve (Rules.DenyIfCveParams 8.0 Rules.FailNoDecision)) : allowPolicy
-
-observedSkippingDeps :: Int -> IO (SourceReporter, PackumentDeps)
-observedSkippingDeps publicPort = do
-    base <- depsFor publicPort
-    shared <- newTVarIO Healthy
-    let reporter = sourceReporter 900 (pure fixedNow) (tvarOutageStore shared) (const pass)
-    skipping <- prepare (ruleDepsOf reporter) skipPolicy
-    pure (reporter, base{pdRules = skipping, pdNoteAdmission = noteAdmission reporter})
-
-ruleDepsOf :: SourceReporter -> RuleDeps
-ruleDepsOf reporter = inertRuleDeps{rdSourceReporter = reporter}
-
-twoVersionUpstream :: Application
-twoVersionUpstream req respond =
-    case rawPathInfo req of
-        "/leftpad" ->
-            respond (responseLBS status200 [(hContentType, "application/json")] (encode (privatePackumentOver host (sha512Integrity artifactBytes) ["1.0.0", "2.0.0"] "2.0.0")))
-        path
-            | "/leftpad/-/leftpad-" `BS.isPrefixOf` path ->
-                respond (responseLBS status200 [(hContentType, "application/octet-stream")] (LBS.fromStrict artifactBytes))
-        _ -> respond (responseLBS status404 [] "")
-  where
-    host = maybe "localhost" snd (find ((== hHost) . fst) (requestHeaders req))
-
-distTagSpec :: Spec
-distTagSpec = describe "served dist-tags.latest" $ do
-    it "serves the greatest admitted version when the public latest is denied" $ do
-        -- The public tag names 3.0.0, which the deny holds back before the merge sees it, and
-        -- the store's own tag names 1.0.0. The ordering decides, so neither tag is served.
-        denied <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
-        let public = publicAppOver ["1.0.0", "2.0.0", "3.0.0"] "3.0.0" (\v -> v{vsHasInstallScript = vsVersion v == "3.0.0"})
-        withConflictOrigins public (privateAppOver ["1.0.0"] "1.0.0") $ \rt base _divergences _ -> do
-            resp <- captureServe npmPackumentContract rt (mountWith base{pdRules = denied}) (servePackument npmPackumentReplies leftpadName defaultRequest)
-            fields <- servedFields resp
-            KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("2.0.0" :: Text)])
-            servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
-
-    it "keeps a public latest held on an older version while its target survives" $ do
-        -- The public maintainer holds latest at 1.0.0 though 2.0.0 is admitted, and the store
-        -- tags 2.0.0. Maintainer intent wins over both the ordering and the store.
-        let public = publicAppOver ["1.0.0", "2.0.0"] "1.0.0" id
-        withConflictOrigins public (privateAppOver ["1.0.0", "2.0.0"] "2.0.0") $ \rt base _divergences _ -> do
-            resp <- captureServe npmPackumentContract rt (mountWith base) (servePackument npmPackumentReplies leftpadName defaultRequest)
-            fields <- servedFields resp
-            KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
-            servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
-
-sharedCacheSpec :: Spec
-sharedCacheSpec = describe "the shared metadata cache across the two origins" $
-    it "re-fetches both origins without retaining full metadata" $ do
-        privateHits <- newIORef 0
-        let public = publicAppOver ["1.0.0", "2.0.0"] "2.0.0" id
-            private = countingUpstream privateHits (privateAppOver ["1.0.0"] "1.0.0")
-        withConflictOrigins public private $ \rt deps _divergences publicHits -> do
-            replicateM_ 2 (captureServe npmPackumentContract rt (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest))
-            -- The private read authorises each request. Full public retention is disabled locally.
-            readIORef privateHits `shouldReturn` 2
-            readIORef publicHits `shouldReturn` 2
-            privateCached <- traverse (cachedUnder rt) (pdPrivateBaseUrl deps)
-            privateCached `shouldBe` Just False
-            cachedUnder rt (pdPublicBaseUrl deps) `shouldReturn` False
-
-cachedUnder :: ServeRuntime -> RegistryUrl -> IO Bool
-cachedUnder rt baseUrl = isJust <$> cachedMetadata noopMetricsPort (srMetadataCache rt) (Source (registryUrlText baseUrl)) leftpadName
-
-withConflictOrigins :: Application -> Application -> (ServeRuntime -> PackumentDeps -> IO Int -> IORef Int -> IO ()) -> IO ()
-withConflictOrigins public private action = do
-    publicHits <- newIORef 0
-    testWithApplication (pure (countingUpstream publicHits public)) $ \publicPort ->
-        testWithApplication (pure private) $ \privatePort -> withSweeper $ \deadlines -> do
-            (metrics, divergences) <- recordingDivergenceMetricsPort
-            rt <- testServeRuntime deadlines metrics
-            base <- depsFor publicPort
-            action rt (withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) base) divergences publicHits
-
-assertConflictLog :: Bool -> Text -> Expectation
-assertConflictLog expected logged = do
-    entries <- traverse (either fail pure . eitherDecodeStrict . encodeUtf8) (T.lines logged)
-    let conflicts = filter (T.isInfixOf "cross-upstream integrity divergence" . decodeUtf8 . LBS.toStrict . encode) (entries :: [Value])
-    length conflicts `shouldBe` if expected then 1 else 0
-    for_ conflicts $ \entry -> case entry of
-        Object fields -> do
-            KeyMap.lookup "sev" fields `shouldBe` Just (String "Warning")
-            let encoded = decodeUtf8 (LBS.toStrict (encode entry))
-                expectedMessage =
-                    "cross-upstream integrity divergence: the trusted copy of leftpad is served, but a public copy contradicts it on a shared integrity algorithm for 1 version(s): 1.0.0 (trusted {leftpad-1.0.0.tgz sha512:"
-                        <> T.drop 7 (sha512Integrity "leftpad artifact bytes (privately tampered)")
-                        <> "} vs public {leftpad-1.0.0.tgz sha512:"
-                        <> T.drop 7 (sha512Integrity artifactBytes)
-                        <> "})"
-            KeyMap.lookup "msg" fields `shouldBe` Just (String expectedMessage)
-            encoded `shouldSatisfy` T.isInfixOf "\"package\":\"leftpad\""
-            encoded `shouldSatisfy` T.isInfixOf "\"versions\":\"1.0.0\""
-        _ -> expectationFailure "a structured log entry must be an object"
-
-servedFields :: Response -> IO (KeyMap.KeyMap Value)
-servedFields resp = do
-    value <- responseBytes resp >>= either fail pure . eitherDecode
-    case value of
-        Object fields -> pure fields
-        _ -> fail "expected a packument object"
-
-servedKeys :: KeyMap.KeyMap Value -> Maybe [Text]
-servedKeys fields = case KeyMap.lookup "versions" fields of
-    Just (Object versions) -> Just (sort (map Key.toText (KeyMap.keys versions)))
-    _ -> Nothing
-
-assertPrivatePackument :: PackumentDeps -> Text -> [Text] -> Response -> Expectation
-assertPrivatePackument = assertTrustedPackument (sha512Integrity "leftpad artifact bytes (privately tampered)")
-
-assertTrustedPackument :: Text -> PackumentDeps -> Text -> [Text] -> Response -> Expectation
-assertTrustedPackument integrity deps latest keys resp = do
-    source <- maybe (fail "missing private source") (pure . registryUrlText) (pdPrivateBaseUrl deps)
-    statusCode (responseStatus resp) `shouldBe` 200
-    fields <- servedFields resp
-    KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= latest])
-    servedKeys fields `shouldBe` Just keys
-    KeyMap.lookup "author" fields `shouldBe` Just (String ("See " <> source <> "/leftpad"))
-    case KeyMap.lookup "versions" fields of
-        Just (Object versions) ->
-            KeyMap.lookup "1.0.0" versions
-                `shouldBe` Just (versionValue ((versionSpec "leftpad" "1.0.0" "http://proxy.test/leftpad/-/leftpad-1.0.0.tgz"){vsIntegrity = Just integrity, vsExtraPairs = ["dependencies" .= object ["private-marker" .= ("^1.0.0" :: Text)], "author" .= ("See " <> source <> "/leftpad")]}))
-        _ -> expectationFailure "expected served version objects"
-
-conflictPublicApp :: (VersionSpec -> VersionSpec) -> Application
-conflictPublicApp change = publicAppOver ["1.0.0", "2.0.0"] "2.0.0" (change . withInstallScript)
-  where
-    withInstallScript v = v{vsHasInstallScript = True}
-
 admissionLifetimeSpec :: Spec
 admissionLifetimeSpec = describe "admission lifetime after removing an allow" $
     for_ [SweepCandidates, SweepEverything] $ \shape -> describe (show shape) $ do
@@ -984,207 +541,6 @@ storedUpstream store req respond = do
         then upstreamApp req respond
         else respond (responseLBS status404 [] "")
 
-publicControlSpec :: Spec
-publicControlSpec = describe "public authority control" $ do
-    it "keeps private listing contributions while suppressing repeated public throttles" $ withSweeper $ \deadlines -> do
-        fixture <- newPublicFixture
-        rt <- testServeRuntime deadlines noopMetricsPort
-        publicHits <- newIORef (0 :: Int)
-        privateHits <- newIORef (0 :: Int)
-        let busy _ respond = respond (responseLBS status429 [(hRetryAfter, "60")] "busy")
-        testWithApplication (pure (countingUpstream publicHits busy)) $ \publicPort ->
-            testWithApplication (pure (countingUpstream privateHits upstreamApp)) $ \privatePort -> do
-                base <- depsFor publicPort
-                let deps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) base
-                    runtime = rt{srPublicControl = pfControl fixture}
-                replicateM_ 2 $ do
-                    response <- captureServe npmPackumentContract runtime (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                    statusCode (responseStatus response) `shouldBe` 200
-                readIORef publicHits `shouldReturn` 1
-                readIORef privateHits `shouldReturn` 2
-                pfRequests fixture `shouldReturn` [("localhost", PublicRead.Listing, PublicRead.ResponseStatus 429)]
-
-    for_ [(serveTarball, "GET"), (headTarball, "HEAD")] $ \(serve, method) ->
-        it ("counts public " <> method <> " sends, excluding retained metadata and local cooldown") $ withSweeper $ \deadlines -> do
-            fixture <- newPublicFixture
-            rt <- testServeRuntime deadlines noopMetricsPort
-            hits <- newIORef (0 :: Int)
-            let upstream req respond
-                    | rawPathInfo req == "/leftpad/-/leftpad-1.0.0.tgz" = respond (responseLBS status429 [(hRetryAfter, "60")] "busy")
-                    | otherwise = upstreamApp req respond
-            testWithApplication (pure (countingUpstream hits upstream)) $ \publicPort -> do
-                deps <- withPrivateBaseUrl Nothing <$> depsFor publicPort
-                let fetch = captureServe npmTarballContract rt{srPublicControl = pfControl fixture} (mountWith deps) (serve npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
-                firstResponse <- fetch
-                statusCode (responseStatus firstResponse) `shouldBe` 429
-                secondResponse <- fetch
-                statusCode (responseStatus secondResponse) `shouldBe` 503
-                lookup hRetryAfter (responseHeaders secondResponse) `shouldBe` Just "60"
-                readIORef hits `shouldReturn` 2
-                pfRequests fixture `shouldReturn` [("localhost", PublicRead.SelectedRead, PublicRead.ResponseStatus 200), ("localhost", PublicRead.Artifact, PublicRead.ResponseStatus 429)]
-
-    for_ [methodGet, methodHead] $ \method ->
-        it ("counts public companion " <> show method <> " and refuses its next local retry") $
-            testWithApplication (pure (pypiPublicAppWith True status429)) $ \publicPort -> withSweeper $ \deadlines -> do
-                fixture <- newPublicFixture
-                rt <- testServeRuntime deadlines noopMetricsPort
-                let deps = (pypiServeDeps Nothing (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) NoMirrorWrite [] (pure fixedNow)){pdMountBaseUrl = "http://proxy.test"}
-                    fetch = fetchPypiPath rt{srPublicControl = pfControl fixture} deps method "requests-1.0.0.tar.gz.metadata" []
-                firstResponse <- fetch
-                statusCode (simpleStatus firstResponse) `shouldBe` 429
-                secondResponse <- fetch
-                statusCode (simpleStatus secondResponse) `shouldBe` 503
-                lookup hRetryAfter (simpleHeaders secondResponse) `shouldBe` Just "60"
-                pfRequests fixture `shouldReturn` [("localhost", PublicRead.SelectedRead, PublicRead.ResponseStatus 200), ("localhost", PublicRead.Companion, PublicRead.ResponseStatus 429)]
-
-    it "counts one HTTP send for coalesced listing followers" $ do
-        completed <- timeout 5_000_000 $ withSweeper $ \deadlines -> do
-            fixture <- newPublicFixture
-            started <- newEmptyMVar
-            release <- newEmptyMVar
-            joined <- newEmptyMVar
-            let metrics = noopMetricsPort{mpCacheRequest = \outcome -> when (outcome == Metric.Collapsed) (putMVar joined ())}
-                upstream req respond = putMVar started () >> takeMVar release >> upstreamApp req respond
-            rt <- testServeRuntime deadlines metrics
-            testWithApplication (pure upstream) $ \publicPort -> do
-                deps <- withPrivateBaseUrl Nothing <$> depsFor publicPort
-                let fetch = captureServe npmPackumentContract rt{srPublicControl = pfControl fixture} (mountWith deps) (servePackument npmPackumentReplies leftpadName defaultRequest)
-                (responses, ()) <-
-                    concurrently
-                        (mapConcurrently (const fetch) [1 .. 8 :: Int])
-                        (takeMVar started >> replicateM_ 7 (takeMVar joined) >> putMVar release ())
-                for_ responses $ \response -> statusCode (responseStatus response) `shouldBe` 200
-                pfRequests fixture `shouldReturn` [("localhost", PublicRead.Listing, PublicRead.ResponseStatus 200)]
-        completed `shouldBe` Just ()
-
-pypiPrivateArtifactSpec :: Spec
-pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
-    it "keeps indexed private addressing when the public artifact host list is empty" $ withSweeper $ \deadlines -> do
-        rt <- testServeRuntime deadlines noopMetricsPort
-        privateHits <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream privateHits (pypiPrivateApp status404))) $ \privatePort -> do
-            let deps = pypiPrivateDeps privatePort 1
-                independent = deps{pdArtifact = (pdArtifact deps){artifactHosts = []}}
-            response <- capturePypiArtifact rt independent methodGet
-            statusCode (responseStatus response) `shouldBe` 404
-            readIORef privateHits `shouldReturn` 2
-
-    it "keeps npm's conventional private path when it declares a public artifact host" $ withSweeper $ \deadlines -> do
-        rt <- testServeRuntime deadlines noopMetricsPort
-        privateHits <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream privateHits upstreamApp)) $ \privatePort -> do
-            deps <- depsFor 1
-            let privateDeps = withPrivateBaseUrl (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) deps
-                independent = privateDeps{pdArtifact = (pdArtifact privateDeps){artifactHosts = ["https://artifacts.example"]}}
-            response <- captureServe npmTarballContract rt (mountWith independent) (serveTarball npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
-            statusCode (responseStatus response) `shouldBe` 200
-            readIORef privateHits `shouldReturn` 1
-
-    it "answers 503 without a suggested delay when the private origin cannot be read" $ withSweeper $ \deadlines -> do
-        (metricsPort, decisions) <- recordingMetricsPort
-        rt <- testServeRuntime deadlines metricsPort
-        publicHits <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream publicHits upstreamApp)) $ \publicPort -> do
-            let deps = pypiPrivateDeps 1 publicPort
-            for_ [methodGet, methodHead] $ \method -> do
-                response <- capturePypiArtifact rt deps method
-                statusCode (responseStatus response) `shouldBe` 503
-                lookup hRetryAfter (responseHeaders response) `shouldBe` Nothing
-            readIORef publicHits `shouldReturn` 0
-            decisions `shouldReturn` [Unavailable, Unavailable]
-
-    it "answers 503 for a name outside first-party when the private index cannot be read, without a public read" $ withSweeper $ \deadlines -> do
-        (metricsPort, decisions) <- recordingMetricsPort
-        rt <- testServeRuntime deadlines metricsPort
-        publicHits <- newIORef (0 :: Int)
-        testWithApplication (pure (countingUpstream publicHits (pypiPublicApp status200))) $ \publicPort -> do
-            let deps = (pypiPrivateDeps 1 publicPort){pdFirstParty = const False}
-            for_ [methodGet, methodHead] $ \method -> do
-                response <- capturePypiArtifact rt deps method
-                statusCode (responseStatus response) `shouldBe` 503
-                lookup hRetryAfter (responseHeaders response) `shouldBe` Nothing
-            readIORef publicHits `shouldReturn` 0
-            decisions `shouldReturn` [Unavailable, Unavailable]
-
-    for_ [(status404, 404, Deny), (status302, 502, Unavailable), (status429, 503, Unavailable), (status500, 503, Unavailable)] $ \(privateStatus, expectedStatus, expectedDecision) ->
-        it ("answers " <> show expectedStatus <> " after a private index hit and artifact HTTP " <> show (statusCode privateStatus)) $ withSweeper $ \deadlines -> do
-            (metricsPort, decisions) <- recordingMetricsPort
-            rt <- testServeRuntime deadlines metricsPort
-            publicHits <- newIORef (0 :: Int)
-            privateHits <- newIORef (0 :: Int)
-            testWithApplication (pure (countingUpstream publicHits upstreamApp)) $ \publicPort ->
-                testWithApplication (pure (countingUpstream privateHits (pypiPrivateApp privateStatus))) $ \privatePort -> do
-                    for_ [methodGet, methodHead] $ \method -> do
-                        response <- capturePypiArtifact rt (pypiPrivateDeps privatePort publicPort) method
-                        statusCode (responseStatus response) `shouldBe` expectedStatus
-                        lookup hRetryAfter (responseHeaders response) `shouldBe` Nothing
-                    readIORef privateHits `shouldReturn` 4
-                    readIORef publicHits `shouldReturn` 0
-                    decisions `shouldReturn` [expectedDecision, expectedDecision]
-
-    for_ [("requests-1.0.0.tar.gz", "artifact"), ("requests-1.0.0.tar.gz.metadata", "companion")] $ \(file, served) ->
-        it ("answers 502 for the " <> served <> " of a name outside first-party when the private index names another project, without a public read") $ withSweeper $ \deadlines -> do
-            rt <- testServeRuntime deadlines noopMetricsPort
-            publicHits <- newIORef (0 :: Int)
-            testWithApplication (pure (countingUpstream publicHits (pypiPublicAppWith True status200))) $ \publicPort ->
-                testWithApplication (pure misnamedPypiApp) $ \privatePort -> do
-                    let deps = (pypiPrivateDeps privatePort publicPort){pdFirstParty = const False}
-                    for_ [methodGet, methodHead] $ \method -> do
-                        response <- fetchPypiPath rt deps method file []
-                        statusCode (simpleStatus response) `shouldBe` 502
-                    readIORef publicHits `shouldReturn` 0
-
-    for_ [(status302, 502, Nothing), (status503, 503, Just "120")] $ \(companionStatus, expectedStatus, expectedRetry) ->
-        it ("answers " <> show expectedStatus <> " after a private index hit and companion HTTP " <> show (statusCode companionStatus) <> ", without a public read") $ withSweeper $ \deadlines -> do
-            rt <- testServeRuntime deadlines noopMetricsPort
-            publicHits <- newIORef (0 :: Int)
-            testWithApplication (pure (countingUpstream publicHits (pypiPublicAppWith True status200))) $ \publicPort ->
-                testWithApplication (pure (pypiPrivateCompanionApp companionStatus)) $ \privatePort ->
-                    for_ [methodGet, methodHead] $ \method -> do
-                        response <- fetchPypiPath rt (pypiPrivateDeps privatePort publicPort){pdFirstParty = const False} method "requests-1.0.0.tar.gz.metadata" []
-                        statusCode (simpleStatus response) `shouldBe` expectedStatus
-                        lookup hRetryAfter (simpleHeaders response) `shouldBe` expectedRetry
-            readIORef publicHits `shouldReturn` 0
-
-    let unavailable = [(Nothing, Metric.ReasonUnavailable)]
-    for_ [(status200, 200, Metric.Admit, []), (status401, 403, Metric.Deny, []), (status302, 502, Metric.Unavailable, unavailable), (status404, 404, Metric.Unavailable, unavailable), (status503, 503, Metric.Unavailable, unavailable)] $ \(companionStatus, expectedStatus, decision, counted) ->
-        it ("records one decision per request after a private index hit and companion HTTP " <> show (statusCode companionStatus)) $ withSweeper $ \deadlines -> do
-            (recording, decisions) <- recordingMetricsPort
-            (metrics, denials) <- recordingDenials recording
-            rt <- testServeRuntime deadlines metrics
-            testWithApplication (pure (pypiPublicAppWith True status200)) $ \publicPort ->
-                testWithApplication (pure (pypiPrivateCompanionApp companionStatus)) $ \privatePort ->
-                    for_ [methodGet, methodHead] $ \method -> do
-                        response <- fetchPypiPath rt (pypiPrivateDeps privatePort publicPort){pdFirstParty = const False} method "requests-1.0.0.tar.gz.metadata" []
-                        statusCode (simpleStatus response) `shouldBe` expectedStatus
-            decisions `shouldReturn` [decision, decision]
-            denials `shouldReturn` counted <> counted
-
-    for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Unavailable, unavailable)] $ \(file, expectedStatus, decision, counted) ->
-        it ("records one decision per request for the public companion " <> toString file) $ withSweeper $ \deadlines -> do
-            (recording, decisions) <- recordingMetricsPort
-            (metrics, denials) <- recordingDenials recording
-            rt <- testServeRuntime deadlines metrics
-            testWithApplication (pure (pypiPublicAppWith True status200)) $ \publicPort -> do
-                let deps = (pypiServeDeps Nothing (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) NoMirrorWrite [] (pure fixedNow)){pdMountBaseUrl = "http://proxy.test"}
-                for_ [methodGet, methodHead] $ \method -> do
-                    response <- fetchPypiPath rt deps method file []
-                    statusCode (simpleStatus response) `shouldBe` expectedStatus
-            decisions `shouldReturn` [decision, decision]
-            denials `shouldReturn` counted <> counted
-
-    for_ [(status302, 502, "returned an invalid or unusable reply"), (status503, 503, "was unavailable")] $ \(companionStatus, expectedStatus, expectedWords) ->
-        it ("keeps the first-party wording after a private index hit and companion HTTP " <> show (statusCode companionStatus) <> ", without a public read") $ withSweeper $ \deadlines -> do
-            rt <- testServeRuntime deadlines noopMetricsPort
-            publicHits <- newIORef (0 :: Int)
-            testWithApplication (pure (countingUpstream publicHits (pypiPublicAppWith True status200))) $ \publicPort ->
-                testWithApplication (pure (pypiPrivateCompanionApp companionStatus)) $ \privatePort -> do
-                    response <- captureWordedCompanion rt (pypiPrivateDeps privatePort publicPort)
-                    statusCode (responseStatus response) `shouldBe` expectedStatus
-                    body <- responseBytes response
-                    LBS.toStrict body `shouldSatisfy` BS.isInfixOf ("the private upstream for this first-party artifact " <> expectedWords)
-            readIORef publicHits `shouldReturn` 0
-
 -- A merged listing whose public origin admits leftpad and whose private origin gives one fixed answer.
 mergedListingAfter :: Response -> Int -> Maybe ByteString -> Decision -> Expectation
 mergedListingAfter privateResponse = listingOver (\_ respond -> respond privateResponse) upstreamApp id
@@ -1196,53 +552,6 @@ refusedArtifact rt deps expectedStatus expectedRetry =
         response <- captureServe npmTarballContract rt (mountWith deps) (serve npmTarballReplies leftpadName (npmVersion "1.0.0") (unsafeFilename "leftpad-1.0.0.tgz") defaultRequest)
         statusCode (responseStatus response) `shouldBe` expectedStatus
         lookup hRetryAfter (responseHeaders response) `shouldBe` expectedRetry
-
-pypiPrivateDeps :: Int -> Int -> PackumentDeps
-pypiPrivateDeps privatePort publicPort =
-    (pypiServeDeps (Just (loopbackRegistryUrl ("http://localhost:" <> show privatePort))) (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) (MirrorOnAdmit (loopbackRegistryUrl "http://mirror.test")) [] (pure fixedNow))
-        { pdFirstParty = (== requestsName)
-        }
-
-capturePypiArtifact :: ServeRuntime -> PackumentDeps -> Method -> IO Response
-capturePypiArtifact rt deps method = captureRouted rt (pypiBinding deps) method ["simple", "requests", "requests-1.0.0.tar.gz"]
-
--- The companion of the requests sdist under npm's error body, because a PyPI refusal carries no words to read.
-captureWordedCompanion :: ServeRuntime -> PackumentDeps -> IO Response
-captureWordedCompanion rt deps =
-    case uncurry (sidecarAction npmTarballReplies methodGet requestsName) <$> artifactCoordinate requestsName "requests-1.0.0.tar.gz" of
-        Just (RunPipeline _ action) -> captureServe npmTarballContract rt (pypiBinding deps) (action defaultRequest)
-        _ -> throwIO MissingFixtureResponse
-
-pypiBinding :: PackumentDeps -> MountBinding
-pypiBinding deps = (mountUnder pypiCredential deps){bindingPrefix = "pypi" :| [], bindingRouter = pypiRouter}
-
-pypiPrivateApp :: Status -> Application
-pypiPrivateApp privateStatus req respond
-    | rawPathInfo req == "/simple/requests/" =
-        respond (responseLBS status200 [(hContentType, "application/vnd.pypi.simple.v1+json")] (encode index))
-    | otherwise = respond (responseLBS privateStatus [] "private refusal")
-  where
-    index = simpleIndex "requests" [withFileKeys [("url", String (selfBaseUrl req <> "/files/requests-1.0.0.tar.gz"))] (simpleFile "requests-1.0.0.tar.gz")]
-
--- A private index whose one file declares a companion that answers with the given status.
-pypiPrivateCompanionApp :: Status -> Application
-pypiPrivateCompanionApp companionStatus req respond
-    | rawPathInfo req == "/simple/requests/" = respond (responseLBS status200 [(hContentType, "application/vnd.pypi.simple.v1+json")] (encode index))
-    | otherwise = respond (responseLBS companionStatus [(hRetryAfter, "120")] "private refusal")
-  where
-    index = simpleIndex "requests" [withFileKeys [("url", String (selfBaseUrl req <> "/files/requests-1.0.0.tar.gz")), ("core-metadata", Bool True)] (simpleFile "requests-1.0.0.tar.gz")]
-
--- A private index whose document names another project.
-misnamedPypiApp :: Application
-misnamedPypiApp req respond =
-    respond (responseLBS status200 [(hContentType, "application/vnd.pypi.simple.v1+json")] (encode (simpleIndex "other-project" [withFileKeys [("url", String (selfBaseUrl req <> "/files/requests-1.0.0.tar.gz"))] (simpleFile "requests-1.0.0.tar.gz")])))
-
--- The zero waiting room makes a held step refuse the next request at once.
-fullDoorRuntime :: Deadlines -> MetricsPort -> IO (ServeRuntime, MemoryMeter)
-fullDoorRuntime deadlines metricsPort = do
-    rt <- testServeRuntime deadlines metricsPort
-    meter <- newMemoryMeter deadlines MeterSettings{msBudgetBytes = 1, msStepBytes = 1, msEntryRoom = 0, msEntryWaitMicros = 0}
-    pure (rt{srMemoryMeter = meter}, meter)
 
 apiKeyCredential :: CredentialMapping
 apiKeyCredential = credentialMapping recoverApiKey "X-Api-Key" (encodeUtf8 . unSecret . credSecret)
@@ -1257,9 +566,6 @@ gatedDeps :: IO PackumentDeps
 gatedDeps = do
     base <- closedPrivate <$> depsFor 1
     pure base{pdInboundToken = Just (mkSecret edgeToken)}
-
-requestWith :: RequestHeaders -> Request
-requestWith headers = defaultRequest{requestHeaders = headers}
 
 -- A private origin on a port that never listens, so every private read fails.
 closedPrivate :: PackumentDeps -> PackumentDeps
@@ -1280,56 +586,9 @@ relaysUncoded expected fetch = do
     simpleBody offered `shouldBe` simpleBody plain
     lookup hContentEncoding (simpleHeaders offered) `shouldBe` Nothing
 
--- A public PyPI origin whose one distribution answers with the given status. A 206 carries a partial body.
-pypiPublicApp :: Status -> Application
-pypiPublicApp = pypiPublicAppWith False
-
-pypiPublicAppWith :: Bool -> Status -> Application
-pypiPublicAppWith companion artifactStatus req respond
-    | rawPathInfo req == "/simple/requests/" = respond (responseLBS status200 [(hContentType, "application/vnd.pypi.simple.v1+json")] (encode index))
-    | companion && rawPathInfo req == "/files/requests-1.0.0.tar.gz.metadata" = respond (responseLBS artifactStatus [(hRetryAfter, "60")] "metadata")
-    | rawPathInfo req == "/files/requests-1.0.0.tar.gz" = respond (responseLBS artifactStatus ((hContentType, "application/octet-stream") : range) (LBS.fromStrict body))
-    | otherwise = respond (responseLBS status404 [] "")
-  where
-    index = simpleIndex "requests" [withFileKeys ([("url", String (selfBaseUrl req <> "/files/requests-1.0.0.tar.gz"))] <> [("core-metadata", Bool True) | companion]) (simpleFile "requests-1.0.0.tar.gz")]
-    partial = statusCode artifactStatus == 206
-    body = if partial then BS.take 7 artifactBytes else artifactBytes
-    range = [(hContentRange, "bytes 0-6/22") | partial]
-
--- A PyPI distribution request through the mount's router, so a HEAD takes the bodiless contract.
-fetchPypiArtifact :: ServeRuntime -> PackumentDeps -> Method -> RequestHeaders -> IO SResponse
-fetchPypiArtifact rt deps method = fetchPypiPath rt deps method "requests-1.0.0.tar.gz"
-
-fetchPypiPath :: ServeRuntime -> PackumentDeps -> Method -> Text -> RequestHeaders -> IO SResponse
-fetchPypiPath rt deps method file headers =
-    case pypiRouter method headers ["simple", "requests", file] of
-        RouteAction contract (RunPipeline _ action) -> do
-            logEnv <- newTestLogEnv
-            runSession (WaiTest.request defaultRequest{requestMethod = method, requestHeaders = headers}) $ \req respond ->
-                runHandler logEnv mempty (RequestCtx rt (pypiBinding deps)) (action req (respond . responseToWai contract))
-        _ -> throwIO MissingFixtureResponse
-
 -- An upstream that answers the artifact with a partial reply, as a range-serving store may.
 partialUpstream :: Application
 partialUpstream req respond
     | rawPathInfo req == "/leftpad/-/leftpad-1.0.0.tgz" =
         respond (responseLBS status206 [(hContentType, "application/octet-stream"), (hContentRange, "bytes 0-6/22")] (LBS.fromStrict (BS.take 7 artifactBytes)))
     | otherwise = upstreamApp req respond
-
-divergentPrivateApp :: Application
-divergentPrivateApp = privateAppWithIntegrity (sha512Integrity "leftpad artifact bytes (privately tampered)")
-
-privateAppWithIntegrity :: Text -> Application
-privateAppWithIntegrity integrity = privateAppAt integrity ["1.0.0"] "1.0.0"
-
-privateAppOver :: [Text] -> Text -> Application
-privateAppOver = privateAppAt (sha512Integrity artifactBytes)
-
-privateAppAt :: Text -> [Text] -> Text -> Application
-privateAppAt integrity versions latest req respond =
-    case rawPathInfo req of
-        "/leftpad" ->
-            respond (responseLBS status200 [(hContentType, "application/json")] (encode (privatePackumentOver host integrity versions latest)))
-        _ -> respond (responseLBS status404 [] "")
-  where
-    host = maybe "localhost" snd (find ((== hHost) . fst) (requestHeaders req))

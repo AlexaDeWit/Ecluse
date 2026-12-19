@@ -26,7 +26,7 @@ import Ecluse.Core.Package.Integrity (IntegrityFloor, partitionByFloor)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterArtifact (artifactByUrl))
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.Metadata (MetadataClient (fetchVersionMetadata), MetadataError (MetadataFetch, MetadataNameMismatch), VersionDoc (vdDetails), VersionRead (vrVersion))
+import Ecluse.Core.Registry.Metadata (MetadataClient (fetchVersionMetadata), MetadataError (MetadataFetch), VersionDoc (vdDetails), VersionRead (vrVersion))
 import Ecluse.Core.Registry.Request (sidecarUrl)
 import Ecluse.Core.Security (HostPort, Limits (progressFloor), Origin (..), hostPortAddress, thgPrivateHostPort, thgPublicHostPort)
 import Ecluse.Core.Server.Admission.Meter (MemoryTicket)
@@ -35,10 +35,10 @@ import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps),
 import Ecluse.Core.Server.MirrorView (mirrorVersionView, mirrorViewDocuments, publicMirrorCoverage, readMirrorCompanion, validateMirrorProject)
 import Ecluse.Core.Server.Path (Filename, unFilename)
 import Ecluse.Core.Server.Pipeline.Internal (recordDenials, serveDecisionClass)
-import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadUnavailable), statusReadFailure, withPrivateMetadataClient, withPublicMetadata)
+import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadInvalid, ReadUnavailable), publicMetadataFailure, statusReadFailure, withPrivateMetadataClient, withPublicMetadata)
 import Ecluse.Core.Server.Pipeline.Shared
 import Ecluse.Core.Server.Pipeline.Tarball.Private (RecordedCopy (RecordedCopyGone), privateMetadataMiss, privateReadFailure, recordedCopy)
-import Ecluse.Core.Server.Pipeline.Tarball.Refusal (artifactError, privateMissRefusal, privateReadRefusal, upstreamUnavailable, versionAbsent)
+import Ecluse.Core.Server.Pipeline.Tarball.Refusal (artifactError, privateMissRefusal, privateReadRefusal, publicReadRefusal, upstreamUnavailable, versionAbsent)
 import Ecluse.Core.Server.Pipeline.Tarball.Relay (ArtifactServe (..), acceptPrivateArtifact, privateArtifactResponder, relayPublicResult, relayUnjudged, relayUpstreamResult, withMethod, withValidators)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballReplies (..), relayResponder)
 import Ecluse.Core.Server.Response (ServeDecision, mkRefusal)
@@ -130,11 +130,9 @@ publicSelection ctx ticket = do
     deps = arDeps ctx
     publicHost = thgPublicHostPort (pdTarballHostGate deps)
 
--- A public origin that names another package drops out, so its mismatch reads as an absence.
+-- A failed public read settles nothing. An index for another project is an unusable reply, as on the listing.
 publicMetadataMiss :: MetadataError -> OriginMiss
-publicMetadataMiss = \case
-    MetadataNameMismatch _ -> MissAbsent
-    err -> fromMaybe (MissUnresolved (ReadUnavailable Nothing)) (privateMetadataMiss err)
+publicMetadataMiss = maybe MissAbsent MissUnresolved . publicMetadataFailure
 
 selectRequest :: (IntegrityFloor floor) => ArtifactRequest response -> Origin -> floor -> Maybe HostPort -> Maybe ClientCredential -> VersionRead -> Selection
 selectRequest ctx origin floorSpec authority token readVersion =
@@ -196,7 +194,7 @@ servePublic ctx = \case
     CompanionAbsent -> answerError ctx versionAbsent
     Refused -> answerError ctx upstreamUnavailable
     Missing MissAbsent -> answerError ctx versionAbsent
-    Missing (MissUnresolved _) -> answerError ctx upstreamUnavailable
+    Missing (MissUnresolved failure) -> answerError ctx (publicReadRefusal failure)
     Selected request ->
         relay ctx False (srPublicClient (arRuntime ctx)) (const True) request >>= \case
             UpstreamRelayed (_, answered) -> recordRelayed ctx answered
@@ -264,8 +262,9 @@ publicSelectionCovered ctx expected ticket = do
                 then pure (selectRequest ctx UntrustedOrigin (pdMinIntegrity deps) publicHost Nothing readVersion)
                 else pure Unavailable
         Right (Left (MetadataFetch (FetchCooldown retry))) -> pure (Cooling retry)
-        -- A public index for another project is an unusable reply, never the absence of a recorded version.
-        Right (Left (MetadataNameMismatch _)) | isJust expected -> pure Unavailable
+        -- An unusable public reply, an index for another project included, refuses 502 whatever the
+        -- record holds. It is never the absence of a recorded version.
+        Right (Left err) | Just ReadInvalid <- publicMetadataFailure err -> pure (Missing (MissUnresolved ReadInvalid))
         Right (Right _) | missSettles -> pure (Missing MissAbsent)
         Right (Left err) | missSettles -> pure (Missing (publicMetadataMiss err))
         _ -> pure Unavailable

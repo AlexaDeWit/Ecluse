@@ -13,7 +13,7 @@ import Data.List (dropWhileEnd, lookup)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian)
-import Network.HTTP.Types (Status, methodGet, methodHead, status200, status304, status403, status404, status503)
+import Network.HTTP.Types (Status, methodGet, methodHead, status200, status304, status403, status404, status502, status503)
 import Network.Wai (Application, defaultRequest, pathInfo, rawPathInfo, requestHeaders, responseLBS)
 import Network.Wai.Test (SResponse (simpleBody, simpleHeaders, simpleStatus))
 import Test.Hspec
@@ -402,10 +402,10 @@ pypiReads = describe "managed PyPI mirror reads" $ do
                 response <- getPath artifactPath app
                 (simpleBody response == "wheel") `shouldBe` (expected == status200)
 
-    it (caseLabel "integration/mirror-view/native-034" "keeps a recorded distribution and its companion unavailable when the public index names another project") $ do
+    it (caseLabel "integration/mirror-view/native-034" "refuses a recorded distribution and its companion with 502 when the public index names another project") $ do
         view <- recordedDemoView
         withManagedProxy view False (native status404 []) otherProjectIndex $ \app ->
-            for_ [artifactPath, artifactPath <> ".metadata"] $ \path -> recordedPathAnswers status503 path app
+            for_ [artifactPath, artifactPath <> ".metadata"] $ \path -> recordedPathAnswers status502 path app
 
     it (caseLabel "integration/mirror-view/native-039/held" "serves the public versions of a recorded project whose recorded version the public lacks beside a private 404") $ do
         view <- recordedDemoView

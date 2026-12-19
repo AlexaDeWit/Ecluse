@@ -19,12 +19,12 @@ module Ecluse.Test.Corpus.RubyGems (
 import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (parseJSON, parseMaybe)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as Text
-import Data.Time.Format.ISO8601 (iso8601ParseM)
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Package (Artifact (..), Availability (Available), CodeExecSignal (CodeExecUnknown), DependencySources (DependencySourcesUnknown), HashAlg (SHA256), PackageDetails (..), PackageInfo (..), PackageName, mkHash, mkPackageName, renderPackageName)
@@ -145,7 +145,9 @@ projectRubyGemsTree limits name bytes = do
         ruby <- requirement "ruby" fields
         rubygems <- requirement "rubygems" fields
         source <- maybeToRight MetadataUndecodable (Map.lookup (rowPosition observed) physical)
-        let published = Map.lookup "created_at" fields >>= iso8601ParseM . toString
+        -- Aeson's own UTCTime decoding, which production's fast path must match. Data.Time's
+        -- String-based ISO 8601 parser had doubled this oracle's benchmark after 11a544f6d.
+        let published = Map.lookup "created_at" fields >>= parseMaybe parseJSON . String
         pure (rowVersion observed, archiveFilename observed, GemRow (RecordEntry (rowPosition observed)) coordinate dependencies ruby rubygems checksum published fields (BS.copy (encodeUtf8 source)))
     requirement field fields = maybe (Right (">= 0" :| [])) (maybeToRight MetadataUndecodable . nonEmpty . map T.copy . T.splitOn "&") (Map.lookup field fields)
     -- The native archive name: the gem name, its raw version and any platform other than ruby.
