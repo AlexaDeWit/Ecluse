@@ -3,137 +3,127 @@
   "calibration": {
     "arch": "aarch64",
     "runner": "ubuntu-26.04-arm",
-    "commit": "47f527179338f1b51f68a272684f3eef32aec43d",
+    "commit": "9e397b9a6ae2f0af29f84e952f7ca8efc84e84ad",
     "runs": [
-      "https://github.com/AlexaDeWit/Ecluse/actions/runs/40235400884/job/121295869291"
+      "https://github.com/AlexaDeWit/Ecluse/actions/runs/50442690612/job/155642534258"
     ],
-    "marginPercent": 1,
-    "sourcesByEcosystem": {
-      "rubygems": {
-        "arch": "aarch64",
-        "runner": "ubuntu-26.04-arm",
-        "commit": "878ba15dbdf0e561e4ed68748c950e6a75aa589a",
-        "runs": [
-          "https://github.com/AlexaDeWit/Ecluse/actions/runs/40575218918/job/122439883319"
-        ]
-      }
-    }
+    "marginPercent": 1
   },
   "allocatedBytes": {
     "npm": {
       "lodash": {
-        "full": 4398200,
-        "singleVersion": 369336,
-        "fullShippedAdvisories": 4602904,
-        "fullAllAdvisoryRules": 3952872
+        "full": 4378160,
+        "singleVersion": 369544,
+        "fullShippedAdvisories": 4582840,
+        "fullAllAdvisoryRules": 3931424
       },
       "request": {
-        "full": 6258256,
-        "singleVersion": 349768,
-        "fullShippedAdvisories": 6341680,
-        "fullAllAdvisoryRules": 6386208
+        "full": 6225312,
+        "singleVersion": 349904,
+        "fullShippedAdvisories": 6306936,
+        "fullAllAdvisoryRules": 6351128
       },
       "react": {
-        "full": 136352752,
-        "singleVersion": 5501968,
-        "fullShippedAdvisories": 137315592,
-        "fullAllAdvisoryRules": 138136352
+        "full": 135393864,
+        "singleVersion": 5501904,
+        "fullShippedAdvisories": 136355352,
+        "fullAllAdvisoryRules": 137188592
       },
       "@babel/core": {
-        "full": 13635560,
-        "singleVersion": 666832,
-        "fullShippedAdvisories": 13768208,
-        "fullAllAdvisoryRules": 13844632
+        "full": 13545600,
+        "singleVersion": 669032,
+        "fullShippedAdvisories": 13675784,
+        "fullAllAdvisoryRules": 13752504
       },
       "typescript": {
-        "full": 319189672,
-        "singleVersion": 8506864,
-        "fullShippedAdvisories": 320330752,
-        "fullAllAdvisoryRules": 321503896
+        "full": 315704016,
+        "singleVersion": 8507936,
+        "fullShippedAdvisories": 316848616,
+        "fullAllAdvisoryRules": 318012928
       },
       "express": {
-        "full": 16841240,
-        "singleVersion": 832360,
-        "fullShippedAdvisories": 17058656,
-        "fullAllAdvisoryRules": 17152704
+        "full": 16758152,
+        "singleVersion": 834160,
+        "fullShippedAdvisories": 16974024,
+        "fullAllAdvisoryRules": 17066640
       },
       "@aws-sdk/client-s3": {
-        "full": 69761992,
-        "singleVersion": 1727928,
-        "fullShippedAdvisories": 70115640,
-        "fullAllAdvisoryRules": 70356416
+        "full": 68902912,
+        "singleVersion": 1731432,
+        "fullShippedAdvisories": 69255768,
+        "fullAllAdvisoryRules": 69497368
       },
       "webpack": {
-        "full": 82344712,
-        "singleVersion": 1993504,
-        "fullShippedAdvisories": 82788344,
-        "fullAllAdvisoryRules": 81450496
+        "full": 81367176,
+        "singleVersion": 1994848,
+        "fullShippedAdvisories": 81816008,
+        "fullAllAdvisoryRules": 80476480
       },
       "@types/node": {
-        "full": 93305568,
-        "singleVersion": 3357096,
-        "fullShippedAdvisories": 94326944,
-        "fullAllAdvisoryRules": 95053864
+        "full": 92656984,
+        "singleVersion": 3357064,
+        "fullShippedAdvisories": 93684432,
+        "fullAllAdvisoryRules": 94409040
       }
     },
     "pypi": {
       "requests": {
-        "full": 4345712,
-        "singleVersion": 1323912,
-        "fullShippedAdvisories": 4806944,
-        "fullAllAdvisoryRules": 4407760
+        "full": 4230720,
+        "singleVersion": 1317032,
+        "fullShippedAdvisories": 4691488,
+        "fullAllAdvisoryRules": 4292240
       },
       "numpy": {
-        "full": 62778648,
-        "singleVersion": 19249648,
-        "fullShippedAdvisories": 63064728,
-        "fullAllAdvisoryRules": 61392456
+        "full": 61750248,
+        "singleVersion": 19108528,
+        "fullShippedAdvisories": 62035952,
+        "fullAllAdvisoryRules": 60363240
       },
       "boto3": {
-        "full": 73633304,
-        "singleVersion": 21285816,
-        "fullShippedAdvisories": 74273504,
-        "fullAllAdvisoryRules": 74924264
+        "full": 71363888,
+        "singleVersion": 21151032,
+        "fullShippedAdvisories": 72003632,
+        "fullAllAdvisoryRules": 72653992
       }
     },
     "cargo": {
       "tokio": {
-        "full": 149612424,
-        "singleVersion": 137147216,
-        "fullShippedAdvisories": 149691984,
-        "fullAllAdvisoryRules": 149161624
+        "full": 149630576,
+        "singleVersion": 137203656,
+        "fullShippedAdvisories": 149709776,
+        "fullAllAdvisoryRules": 149179040
       },
       "windows": {
-        "full": 161940712,
-        "singleVersion": 150264104,
-        "fullShippedAdvisories": 161978800,
-        "fullAllAdvisoryRules": 162009376
+        "full": 161958176,
+        "singleVersion": 150294696,
+        "fullShippedAdvisories": 161995888,
+        "fullAllAdvisoryRules": 162026096
       },
       "aws-sdk-ec2": {
-        "full": 246519216,
-        "singleVersion": 225497408,
-        "fullShippedAdvisories": 246606080,
-        "fullAllAdvisoryRules": 246713872
+        "full": 246540920,
+        "singleVersion": 225582976,
+        "fullShippedAdvisories": 246627472,
+        "fullAllAdvisoryRules": 246734760
       }
     },
     "rubygems": {
       "aws-sdk-ec2": {
-        "full": 40744816,
-        "singleVersion": 21378576,
-        "fullShippedAdvisories": 40940472,
-        "fullAllAdvisoryRules": 41152240
+        "full": 31477912,
+        "singleVersion": 19851224,
+        "fullShippedAdvisories": 31690832,
+        "fullAllAdvisoryRules": 31902224
       },
       "nokogiri": {
-        "full": 76814440,
-        "singleVersion": 45205656,
-        "fullShippedAdvisories": 76887224,
-        "fullAllAdvisoryRules": 76951888
+        "full": 62949576,
+        "singleVersion": 42938120,
+        "fullShippedAdvisories": 63021408,
+        "fullAllAdvisoryRules": 63086272
       },
       "rails": {
-        "full": 50941392,
-        "singleVersion": 31166984,
-        "fullShippedAdvisories": 51193232,
-        "fullAllAdvisoryRules": 51318808
+        "full": 37160360,
+        "singleVersion": 28843984,
+        "fullShippedAdvisories": 37410888,
+        "fullAllAdvisoryRules": 37600400
       }
     }
   }

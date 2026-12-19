@@ -254,7 +254,7 @@ data ProxyEnd = ProxyEnd
     , peCgroup :: Maybe CgroupReading
     }
 
--- | Boot and stop a measured proxy. Retry once only when the RTS cannot start a thread.
+-- | Boot and stop a measured proxy. Retry up to twice, and only when the RTS cannot start a thread.
 withProxyProcess :: ProxySettings -> Int -> Maybe Int -> (ProxyProcess -> IO a) -> IO a
 withProxyProcess settings publicPort privatePort body = do
     shape <- podShapeFromEnv
@@ -591,22 +591,28 @@ bootDrainedWith startWorker manager attempts port command = mask $ \restore -> d
         void (stopDrained drained)
         BootFailure reason <$> capturedTailText (drStderr drained) <*> capturedTailText (drStdout drained)
 
--- | Retry once after an RTS thread-start failure, preserving diagnostics from both attempts.
+{- | Retry an RTS thread-start failure up to twice, doubling the pause, and keep every attempt's
+diagnostics. The failure is transient on the load runners, and one retry did not always clear it.
+-}
 retryingBoot :: Int -> (Text -> IO ()) -> (Int -> IO (Either (BootFailure, Text) a)) -> IO ([Text], Either BootFailure a)
-retryingBoot delayMicros announce boot = attempt 1 []
+retryingBoot delayMicros announce boot = attempt 1 delayMicros []
   where
-    attempt number notes =
+    attempt number pause notes =
         boot number >>= \case
             Right booted -> pure (reverse notes, Right booted)
             Left (failure, diagnostic) -> do
                 let note = renderBootFailure failure <> "\n" <> diagnostic
-                    retry = number < 2 && "failed to create OS thread" `T.isInfixOf` bfStderr failure
+                    retry = number < bootAttempts && "failed to create OS thread" `T.isInfixOf` bfStderr failure
                 if retry
                     then do
-                        announce ("bench-load: retrying a proxy boot once\n" <> note)
-                        threadDelay delayMicros
-                        attempt (number + 1) (note : notes)
+                        announce ("bench-load: retrying a proxy boot, attempt " <> show (number + 1) <> " of " <> show bootAttempts <> "\n" <> note)
+                        threadDelay pause
+                        attempt (number + 1) (2 * pause) (note : notes)
                     else pure (reverse (note : notes), Left failure)
+
+-- The boots one pass may try before a thread-start failure fails it.
+bootAttempts :: Int
+bootAttempts = 3
 
 -- | A diagnostic that cannot fail: an error reading it becomes a line of its text.
 guardDiagnostic :: IO Text -> IO Text
@@ -624,6 +630,9 @@ bootDiagnostic cgroup = do
     pidMax <- readIfExists "/proc/sys/kernel/pid_max"
     meminfo <- readIfExists "/proc/meminfo"
     overcommit <- readIfExists "/proc/sys/vm/overcommit_memory"
+    maxMaps <- readIfExists "/proc/sys/vm/max_map_count"
+    status <- readIfExists "/proc/self/status"
+    ancestry <- harnessCgroupPids
     cgroupLines <- maybe (pure ["proxy cgroup: none"]) cgroupFacts cgroup
     pure . T.unlines $
         [ "diagnostic:"
@@ -633,15 +642,35 @@ bootDiagnostic cgroup = do
         , "kernel threads-max / pid_max: " <> maybe "?" T.strip threadsMax <> " / " <> maybe "?" T.strip pidMax
         , "memory: " <> maybe "unreadable" (T.intercalate "; " . filter (\l -> any (`T.isPrefixOf` l) ["MemAvailable", "CommitLimit", "Committed_AS"]) . lines) meminfo
         , "vm.overcommit_memory: " <> maybe "?" T.strip overcommit
+        , "vm.max_map_count: " <> maybe "?" T.strip maxMaps
+        , "threads of this process: " <> maybe "unreadable" (T.intercalate "; " . filter ("Threads" `T.isPrefixOf`) . lines) status
         ]
+            <> ancestry
             <> cgroupLines
   where
     cgroupFacts dir = do
-        facts <- traverse (\file -> (file,) <$> readIfExists (dir </> file)) ["pids.current", "pids.max", "memory.current", "memory.max", "memory.events"]
+        facts <- traverse (\file -> (file,) <$> readIfExists (dir </> file)) ["pids.current", "pids.peak", "pids.max", "pids.events", "memory.current", "memory.max", "memory.events"]
         siblings <- filter (/= takeFileName dir) . filter ("proxy-" `isPrefixOf`) <$> listDirectory (takeDirectory dir)
         pure $
             ["proxy cgroup " <> toText file <> ": " <> maybe "absent" (T.unwords . words) value | (file, value) <- facts]
                 <> ["other proxy cgroups still present: " <> show (length siblings)]
+
+-- The pids use, peak, limit, and refusals of every cgroup that holds this process, innermost first, since any one of them can
+-- refuse a thread. The proxy has exited by now, so the peak and the refusal count, compared across attempts, show more than
+-- the current use.
+harnessCgroupPids :: IO [Text]
+harnessCgroupPids =
+    readIfExists "/proc/self/cgroup" <&> maybe (Left "harness cgroup: unreadable") unified >>= \case
+        Left line -> pure [line]
+        Right dirs -> traverse pidsOf dirs
+  where
+    unified membership = case [T.drop 3 line | line <- lines membership, "0::" `T.isPrefixOf` line] of
+        [path] -> Right (ancestors ("/sys/fs/cgroup" </> dropWhile (== '/') (toString path)))
+        _ -> Left "harness cgroup: no unified hierarchy entry"
+    ancestors dir = dir : if dir `elem` ["/sys/fs/cgroup", "/"] then [] else ancestors (takeDirectory dir)
+    pidsOf dir = do
+        facts <- traverse (\file -> readIfExists (dir </> file)) ["pids.current", "pids.peak", "pids.max", "pids.events"]
+        pure ("cgroup " <> toText dir <> " pids current / peak / max / events: " <> T.intercalate " / " (maybe "absent" (T.unwords . words) <$> facts))
 
 -- The threads of every process this user owns, from each process's status file.
 userTasks :: Int -> IO Int
