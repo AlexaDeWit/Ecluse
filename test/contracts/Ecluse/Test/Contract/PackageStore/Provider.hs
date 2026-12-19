@@ -139,7 +139,7 @@ publishNativeRelease native source publisher release = do
     case first show selected >>= maybeToRight "source fixture has no native release" . vrVersion >>= first show . mpPrepareVersion publisher package version of
         Left fault -> pure (Left fault)
         Right prepared -> do
-            target <- mpProbeInventory publisher (const (pure ())) package
+            target <- mpProbeInventory publisher Nothing package
             case target of
                 Left MetadataAbsent -> uploadFiles version prepared release
                 Left fault -> pure (Left (show fault))

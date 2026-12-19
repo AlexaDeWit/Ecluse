@@ -273,7 +273,8 @@ dist-tags, so its read pays 15,923 bytes of floor and holds them until it comple
 `alternate-locations` array, a `meta` object or a `tracks` member counts toward no floor, so the
 PyPI read reads its items and holds none of them. Because the floors charge every entry, a full read
 under memory admission has no version count. A full read outside it, such as the Dredger's read of a
-store document, pays its floor to nothing, so it still refuses past `maxVersionCount`.
+store document or a mirror worker's target probe without managed mirror state, pays its floor to
+nothing, so it still refuses past `maxVersionCount`.
 
 A listing's response pays per byte of its output basis. The basis is the larger of two estimates,
 one anchored on the largest document the listing merges and one on the base document, whose
@@ -334,7 +335,7 @@ with RAM.
 | `maxVersionCount` | The versions the Dredger gathers for one package across store listing pages | That work has no deadline, and no byte bound across pages |
 | `maxVersionCount` | The versions one mirror-state record holds | A pre-scan counts them before the record decodes |
 | `maxVersionCount` | Source entry positions on a Cargo or RubyGems listing read, which refuses at the first entry past it | Those reads pay no per-entry floor, so a dense listing could retain more than its bytes pay for |
-| `maxVersionCount` | The npm versions and PyPI files a full read outside memory admission retains, such as the Dredger's store reads, and the files a PyPI selected read retains | Those reads pay their floor to no meter, or pay none |
+| `maxVersionCount` | The npm versions and PyPI files a full read outside memory admission retains, such as the Dredger's store reads and the mirror worker's target probe without managed mirror state, and the files a PyPI selected read retains | Those reads pay their floor to no meter, or pay none |
 | `maxVersionCount` | The entries of one version list | The list keeps a set of versions that no per-entry floor charges |
 | Fixed ceilings in code | Multipart parts, mirror-state files, and RubyGems directory gem names | No per-entry charge covers a part, a file or a name yet, so each keeps a count that no key sets |
 

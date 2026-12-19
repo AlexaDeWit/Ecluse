@@ -78,9 +78,9 @@ limits:
   # maxVersionCount counts every source entry position in one Cargo index document or
   # RubyGems /info document, including invalid, skipped and unselected entries. A read
   # refuses at the first entry past it. Served npm and PyPI listings have no count, because
-  # their bytes and per-entry memory floor bound them, but the Dredger's store reads, which no
-  # memory floor charges, count npm versions and PyPI files, and a PyPI selected read counts
-  # the files it keeps. It also bounds the entries of one version list, the versions the Dredger
+  # their bytes and per-entry memory floor bound them, but the Dredger's store reads and a
+  # mirror worker's target probe without managed mirror state, which no memory floor charges,
+  # count npm versions and PyPI files, and a PyPI selected read counts the files it keeps. It also bounds the entries of one version list, the versions the Dredger
   # gathers for one package across store listing pages, and the versions one mirror-state
   # record holds.
   maxVersionCount: 1000000

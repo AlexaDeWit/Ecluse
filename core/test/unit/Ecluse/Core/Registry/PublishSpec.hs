@@ -21,7 +21,7 @@ import Ecluse.Core.Registry (
     PublishFault (PublishFetch),
     UrlFormationError (UnparseableUrl),
  )
-import Ecluse.Core.Registry.Metadata (MetadataError (MetadataFetch, MetadataUndecodable))
+import Ecluse.Core.Registry.Metadata (MetadataError (MetadataBoundExceeded, MetadataFetch, MetadataUndecodable))
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..), staticRead)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (erRequest))
 import Ecluse.Core.Registry.MirrorUpload (inventoryFiles, verifyMirrorBytes)
@@ -35,7 +35,7 @@ import Ecluse.Core.Registry.Publish (
     newMirrorPublish,
  )
 import Ecluse.Core.Registry.Request (AuthMechanism (AuthRawKey), baseRequestUrl, declaredPresentation, nativePresentation)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge), Limits (maxMetadataBytes), defaultLimits)
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge, TooManyVersions), Limits (maxMetadataBytes, maxVersionCount), defaultLimits)
 import Ecluse.Core.Security.Egress (registryUrlText)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
@@ -64,12 +64,27 @@ spec = do
         it "mints the bearer per probe and attaches it to the wire" $
             withStub status200 "{\"name\":\"is-odd\"}" $ \stub -> withSweeper $ \deadlines -> do
                 (publish, mints) <- mintCountingPublish deadlines stub
-                _ <- mpProbeInventory publish (const (pure ())) isOdd
+                _ <- mpProbeInventory publish Nothing isOdd
                 captured <- lastCaptured stub
                 headerValue "Authorization" captured `shouldBe` Just "Bearer minted-token"
-                _ <- mpProbeInventory publish (const (pure ())) isOdd
+                _ <- mpProbeInventory publish Nothing isOdd
                 minted <- readIORef mints
                 minted `shouldBe` 2
+
+        it "counts the target's versions when no memory meter holds the probe, and not when one does" $
+            withStub status200 "{\"name\":\"is-odd\",\"versions\":{\"1.0.0\":{},\"2.0.0\":{}}}" $ \stub ->
+                withExchangeClient (Client.newManager Client.defaultManagerSettings) $ \exchanges -> do
+                    let target = loopbackRegistryUrl (stubBaseUrl stub)
+                        transport =
+                            MirrorTransport
+                                { ptClient = exchanges
+                                , ptMintCredential = pure Nothing
+                                , ptLimits = defaultLimits{maxVersionCount = 1}
+                                , ptTracing = passthroughTracingPort
+                                }
+                        publish = newMirrorPublish transport target target (npmPublishCodec nativePresentation)
+                    mpProbeInventory publish Nothing isOdd `shouldReturn` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+                    mpProbeInventory publish (Just (const pass)) isOdd >>= (`shouldSatisfy` isRight)
 
         it "prepares a target after minting with the overlapping-inventory charge" $
             withStub status200 "{}" $ \stub ->
@@ -93,7 +108,7 @@ spec = do
                             pure (Left MetadataUndecodable)
                         codec = (npmPublishCodec nativePresentation){pcTargetRead = factory}
                         publish = newMirrorPublish transport target target codec
-                    mpProbeInventory publish (\bytes -> modifyIORef' charges (<> [bytes])) isOdd `shouldReturn` Left MetadataUndecodable
+                    mpProbeInventory publish (Just (\bytes -> modifyIORef' charges (<> [bytes]))) isOdd `shouldReturn` Left MetadataUndecodable
                     readIORef events `shouldReturn` ["mint", "prepare"]
                     readIORef charges `shouldReturn` [scaleCharge (2 * pcTargetReadPermille (npmPublishCodec nativePresentation)) 13]
                     allCaptured stub `shouldReturn` []
@@ -109,7 +124,7 @@ spec = do
 
         it "reports an unformable probe URL as a FetchFault value, never thrown" $ withSweeper $ \deadlines -> do
             publish <- publishAt deadlines ""
-            outcome <- mpProbeInventory publish (const (pure ())) isOdd
+            outcome <- mpProbeInventory publish Nothing isOdd
             outcome `shouldSatisfy` isProbeUrlFault
 
         it "reports an unformable publish URL as a PublishFault value, never thrown" $ withSweeper $ \deadlines -> do
@@ -119,7 +134,7 @@ spec = do
 
         it "reports a probe transport failure as a FetchTransport value, never thrown" $ withSweeper $ \deadlines -> do
             publish <- publishAt deadlines "http://127.0.0.1:1"
-            outcome <- mpProbeInventory publish (const (pure ())) isOdd
+            outcome <- mpProbeInventory publish Nothing isOdd
             outcome `shouldSatisfy` isProbeTransportFault
 
         it "refuses an over-cap probe body fail-closed as a FetchBoundExceeded value" $
@@ -133,7 +148,7 @@ spec = do
                                 , ptTracing = passthroughTracingPort
                                 }
                         publish = newMirrorPublish transport (loopbackRegistryUrl (stubBaseUrl stub)) (loopbackRegistryUrl (stubBaseUrl stub)) (npmPublishCodec nativePresentation)
-                    outcome <- mpProbeInventory publish (const (pure ())) isOdd
+                    outcome <- mpProbeInventory publish Nothing isOdd
                     outcome `shouldBe` Left (MetadataFetch (FetchBoundExceeded (BodyTooLarge (MetadataBodyLimit 16))))
 
         it "refuses an over-cap publish answer fail-closed as a PublishFetch bound breach" $
@@ -166,7 +181,7 @@ spec = do
                     publish = newMirrorPublish transport (loopbackRegistryUrl (stubBaseUrl stub)) (loopbackRegistryUrl (stubBaseUrl stub)) codec
                 probe <- either (fail . show) pure (pcProbeRequest codec "https://mirror.test" (Just (bareCredential (mkSecret "tok"))) isOdd)
                 lookup "Authorization" (Client.requestHeaders probe) `shouldBe` Just "tok"
-                _ <- mpProbeInventory publish (const pass) isOdd
+                _ <- mpProbeInventory publish Nothing isOdd
                 _ <- publishFixture publish
                 captured <- allCaptured stub
                 map capMethod captured `shouldBe` ["GET", "PUT"]
@@ -189,7 +204,7 @@ spec = do
             -- redirectCount of 10, so only the transport's re-seal stops the hop.
             withRoutedStub (redirectFrom "/probe") $ \stub -> withSweeper $ \deadlines -> do
                 publish <- unsealedPublishAt deadlines stub
-                _ <- mpProbeInventory publish (const (pure ())) isOdd
+                _ <- mpProbeInventory publish Nothing isOdd
                 servedPaths stub `shouldReturn` ["/probe"]
 
         it "refuses to chase a redirect on the write leg, where the bearer rides" $
@@ -201,7 +216,7 @@ spec = do
         it "identifies the proxy on the wire, whatever headers the codec set" $
             withStub status200 "{}" $ \stub -> withSweeper $ \deadlines -> do
                 publish <- unsealedPublishAt deadlines stub
-                _ <- mpProbeInventory publish (const (pure ())) isOdd
+                _ <- mpProbeInventory publish Nothing isOdd
                 captured <- lastCaptured stub
                 headerValue "User-Agent" captured `shouldBe` Just userAgent
 

@@ -47,7 +47,8 @@ data Limits = Limits
     -- ^ Artifact bytes buffered for mirror verification and publication.
     , maxVersionCount :: Int
     {- ^ Source entry positions in one Cargo or RubyGems package's metadata, the npm versions or
-    PyPI files a full read outside memory admission retains, the files a PyPI selected read retains,
+    PyPI files a full read outside memory admission retains (a Dredger store read, or a mirror
+    worker's target probe without managed mirror state), the files a PyPI selected read retains,
     the entries of one version list or store inventory across Dredger pages, and one mirror-state
     record's versions. An npm or PyPI full read under memory admission has no count: its bytes and
     per-entry floor bound it.

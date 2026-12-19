@@ -152,7 +152,7 @@ spec = describe "RubyGems publication" $ do
                         transport = MirrorTransport client (pure (Just credential)) defaultLimits passthroughTracingPort
                         endpoint = loopbackRegistryUrl (stubBaseUrl target <> "/private")
                         writer = newMirrorPublish transport endpoint endpoint codec
-                    void (mpProbeInventory writer (const pass) (pkgName details) >>= expectRight)
+                    void (mpProbeInventory writer Nothing (pkgName details) >>= expectRight)
                     publishOnlyFile writer doc (PublishPlan (pkgVersion details)) archive `shouldReturn` Right ()
                     captures <- allCaptured target
                     case filter ((== "GET") . capMethod) captures of

@@ -82,7 +82,7 @@ spec = do
                 withExchangeClient (newManager defaultManagerSettings) $ \exchanges -> do
                     let transport = MirrorTransport exchanges (pure (Just (ClientCredential (Just "publisher") (mkSecret "password")))) defaultLimits passthroughTracingPort
                         writer = newMirrorPublish transport (loopbackRegistryUrl (stubBaseUrl stub)) (loopbackRegistryUrl (stubBaseUrl stub <> "/custom-upload")) (pypiPublishCodec (declaredPresentation (const AuthBearer)))
-                    _ <- mpProbeInventory writer (const pass) (unscopedPyPI "example")
+                    _ <- mpProbeInventory writer Nothing (unscopedPyPI "example")
                     publishOnlyFile writer snapshot (PublishPlan (pypiVersion "1")) bytes `shouldReturn` Right ()
                     captured <- allCaptured stub
                     map capMethod captured `shouldBe` ["GET", "POST"]

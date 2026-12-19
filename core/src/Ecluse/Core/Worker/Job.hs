@@ -237,7 +237,8 @@ targetFiles job target = maybe [] (toList . pkgArtifacts) (Map.lookup (renderVer
 declare a tag chosen without the inventory. A 404 is a store holding this package not at all. -}
 probeInventory :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> WorkerM (Either JobOutcome PackageInfo)
 probeInventory charge policy job = do
-    probed <- liftIO (mpProbeInventory (wpPublish policy) (wsbTargets charge) (jobPackage job))
+    -- Only a managed binding holds a memory meter, so an unmanaged probe counts versions instead.
+    probed <- liftIO (mpProbeInventory (wpPublish policy) (wsbTargets charge <$ wpMirrorState policy) (jobPackage job))
     pure $ case probed of
         Right inventory -> Right inventory
         Left MetadataAbsent -> Right (PackageInfo (jobPackage job) mempty mempty [])
