@@ -4,13 +4,15 @@
 
 {- | Destructive requests are not replayed, digesting reads cover every consumed chunk, an exchange
 below the progress floor in either direction fails with the transport timeout on a closed
-connection, and only a serve-path exchange is capped.
+connection, only a serve-path exchange is capped, and a short body outside 2xx is read so its
+connection returns to the pool.
 -}
 module Ecluse.Core.Registry.ExchangeSpec (spec) where
 
 import Crypto.Hash (hashInit, hashUpdates)
 import Data.Aeson (Value (String))
 import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as LBS
 import Data.JsonStream.Parser qualified as J
 import Data.Text qualified as T
 import Data.Time (NominalDiffTime)
@@ -19,8 +21,8 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Network.HTTP.Client (Request (method, requestBody), RequestBody (RequestBodyBS, RequestBodyStreamChunked), defaultManagerSettings, httpLbs, newManager, parseRequest)
-import Network.HTTP.Types (status200)
-import Network.Wai (Application, pathInfo, responseLBS)
+import Network.HTTP.Types (status200, status404)
+import Network.Wai (Application, Response, pathInfo, responseLBS, responseStream)
 import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication, testWithApplicationSettings)
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
@@ -29,7 +31,7 @@ import UnliftIO.Concurrent (threadDelay)
 
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Fault (TransportCause (TransportTimeout, TransportUnreachable), TransportFault (tfCause, tfDetail))
-import Ecluse.Core.Registry (BodyOutcome (SuccessBody), FetchFault (FetchTransport))
+import Ecluse.Core.Registry (BodyOutcome (SuccessBody, UnreadStatus), FetchFault (FetchTransport))
 import Ecluse.Core.Registry.Exchange (accumulatingCharge, accumulatingChargeFrom, boundedChargedRead, boundedExchange, boundedIncrementalRead, digestingRead, newSingleAttemptManager, singleAttemptSettings, withSuccessBody, withinServeCap)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.JsonStream (StreamResult (..), readJsonStream, retainedValue)
@@ -54,6 +56,7 @@ spec = do
     digestingReadSpec
     floorSpec
     bodyResetSpec
+    unreadDrainSpec
 
 chargeSpec :: Spec
 chargeSpec = describe "cumulative charging" $ do
@@ -276,7 +279,37 @@ bodyResetSpec = describe "a TLS body the peer resets mid-read" $
                 transportCause outcome `shouldBe` Just TransportUnreachable
                 faultDetail outcome `shouldSatisfy` maybe False (T.isPrefixOf ("127.0.0.1:" <> show port <> ": "))
 
--- A stall long enough that finishing before it proves the floor fired.
+unreadDrainSpec :: Spec
+unreadDrainSpec = describe "a body outside 2xx" $ do
+    it "is read, so two 404s share one connection" $
+        twoReadsOf (responseLBS status404 [] "{\"error\":\"Not found\"}") `shouldReturn` (replicate 2 absent, 1)
+
+    it "past the bound is left, so each 404 opens its own connection" $
+        twoReadsOf (responseLBS status404 [] (LBS.replicate (1024 * 1024) 0x61)) `shouldReturn` (replicate 2 absent, 2)
+
+    it "that stalls is left after a short wait, and the 404 stands" $ do
+        let stalled = responseStream status404 [] $ \write flush -> write "{" >> flush >> threadDelay stallMicros
+        started <- getMonotonicTime
+        outcomes <- twoReadsOf stalled
+        finished <- getMonotonicTime
+        outcomes `shouldBe` (replicate 2 absent, 2)
+        (finished - started) `shouldSatisfy` between 1 8
+  where
+    absent = Right (UnreadStatus 404 Nothing)
+
+-- Two reads of an upstream giving one answer, with their outcomes and the connections it accepted.
+twoReadsOf :: Response -> IO ([Either FetchFault (BodyOutcome ())], Int)
+twoReadsOf answer = do
+    progress <- floorOf 30 5 1
+    opened <- newIORef 0
+    let settings = setOnOpen (\_ -> atomicModifyIORef' opened (\n -> (n + 1, True))) defaultSettings
+    testWithApplicationSettings settings (pure (\_ respond -> respond answer)) $ \port ->
+        withExchangeClient (newManager defaultManagerSettings) $ \client -> do
+            request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+            outcomes <- replicateM 2 (withSuccessBody client progress (const (pure (Right ()))) request)
+            (outcomes,) <$> readIORef opened
+
+-- A stall long enough that finishing before it proves a deadline fired.
 stallMicros :: Int
 stallMicros = 20_000_000
 
