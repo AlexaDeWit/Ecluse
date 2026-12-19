@@ -401,18 +401,17 @@
         # The image's trust store. Écluse's TLS stack takes every certificate in
         # SSL_CERT_FILE as a trust anchor and ignores OpenSSL trust rules, so the
         # image carries cacert's plain bundle alone: the roots NSS trusts for TLS
-        # servers. The blacklist drops the roots eMudhra's compromised intermediate
-        # CAs chain to, and the other emSign roots Mozilla removed with them.
-        # buildcatrust fails on a label NSS no longer carries, so drop the emSign
-        # labels when cacert reaches NSS 3.131.1, which removes those roots itself.
+        # servers. The blacklist drops AAA Certificate Services, which issued
+        # cross-signed copies of eMudhra's compromised intermediate CAs. NSS 3.131.1
+        # removed emSign ECC Root CA - G3, which those CAs chain to, and the two
+        # other emSign roots Mozilla removed with it. buildcatrust fails on a label
+        # NSS no longer carries, so the blacklist names none of them. The release
+        # build's image check still refuses a bundle holding any of them.
         tlsCaBundle = pkgs.runCommand "tls-ca-bundle" { } ''
           install -D -m 0444 ${
             pkgs.cacert.override {
               blacklist = [
                 "Comodo AAA Services root"
-                "emSign ECC Root CA - G3"
-                "emSign Root CA - C1"
-                "emSign ECC Root CA - C3"
               ];
             }
           }/etc/ssl/certs/ca-no-trust-rules-bundle.crt $out/etc/ssl/certs/ca-bundle.crt
