@@ -1439,11 +1439,13 @@ the relay has no public leg. Ordinary scenarios still subtract only the public b
 private work in Écluse overhead. p50 remains primary, and p99 remains the labelled tail.
 `pypi/wheel-ceiling`, `cargo/crate-ceiling`, and `rubygems/gem-ceiling` use the same settings and attribution.
 
-A boot that fails because the runtime could not start an OS thread is booted once more, two
-seconds later, into a fresh cgroup, so every reading comes from the boot that succeeded. That
-failure is a task limit reached outside the harness, which sets none. The harness prints the
-failure with the process limits, the task counts, and the failed attempt's cgroup as it read them,
-and the report counts the boot attempts. Any other boot failure fails the scenario.
+A boot that fails because the runtime could not start an OS thread is booted again into a fresh
+cgroup, up to three attempts in all, after two and then four seconds, so every reading comes from
+the boot that succeeded. The harness sets no task limit of its own, and the cause is still open.
+The harness prints each failure with the process limits, the task and thread counts,
+`vm.max_map_count`, the pids use, peak, limit, and refusals of every cgroup that holds the harness,
+and the failed attempt's cgroup as it read them, and the report counts the boot attempts. Any other
+boot failure fails the scenario.
 
 Four scenarios per ecosystem stress admission under memory pressure.
 `npm/herd` sends 100 simultaneous cold `typescript` listings to an idle proxy.
