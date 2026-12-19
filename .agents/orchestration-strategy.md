@@ -373,7 +373,7 @@ gating jobs are the `needs` of the terminal `gate` job in
 | `build` | Build & compile checks (all targets, residency, doctest) | `task build test-residency test-smoke-obligations doctest cabal-check` |
 | `allocation` | Allocation budgets (committed captures) | `task perf-allocation` |
 | `coverage` | Coverage (`<suite>`) for the core unit and integration legs, and Coverage (ecluse-runtime-unit, ecluse-unit) | `task coverage-unit SUITE=<suite>` per suite, or `task coverage-integration` (Docker) for the integration leg |
-| `codecov-notify` | Codecov statuses | none, it only releases the Codecov statuses |
+| `codecov-notify` | Codecov uploads and statuses | none, it uploads the legs' reports and releases the Codecov statuses |
 | `static-checks` | Static checks (format, lint, Semgrep, workflows, site) | `task static-checks` (also in `task check`) |
 | `docs` | Haddock builds | `task nix-check`, which builds the same three flake checks |
 | `e2e-prepare` | Prepare E2E image and plan | `task test-e2e-prepare` |
@@ -393,8 +393,8 @@ Verify a PR's gate with `gh pr checks`, which prints the display names above. Do
 The ruleset on `main` requires three contexts: `CI gate`, `codecov/project`, and `Semgrep OSS`.
 Code scanning posts `Semgrep OSS` from the SARIF file the `static-checks` job uploads. The Codecov
 statuses are a signal for the architect, so a pending or odd Codecov status does not hold a
-hand-off. The `gate` job does need the `Codecov statuses` job: when the coverage legs pass and
-that job fails to release the statuses, the gate is red.
+hand-off. The `gate` job does need the `Codecov uploads and statuses` job: when the coverage legs
+pass and that job fails to upload the reports or release the statuses, the gate is red.
 
 `task nix-check` is worth a _proactive_ local run after you touch the flake or add a module. It
 catches `-Werror` warnings and the _flakes only see git-tracked files_ trap. A new module needs

@@ -159,26 +159,23 @@ jobs:
     if: ${{ needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 75
+    # No OIDC permission here: every step of a leg could mint a token as this workflow.
+    # Each leg hands its reports to codecov-notify, which uploads them under their flags.
     permissions:
       contents: read
-      id-token: write # OIDC for tokenless Codecov upload (no stored token)
-    # Each suite uploads under its own flag, so Codecov receives four uploads from three legs.
     strategy:
       fail-fast: false
       matrix:
         include:
           - suite: ecluse-core-unit
             coverage-task: coverage-unit
-            flag: unit
           # ecluse-unit reuses the instrumented libraries this leg builds for ecluse-runtime-unit.
           - suite: ecluse-runtime-unit
             second-suite: ecluse-unit
             coverage-task: coverage-unit
-            flag: unit
           # Drives ministack through testcontainers, so this leg alone needs Docker.
           - suite: ecluse-integration
             coverage-task: coverage-integration
-            flag: integration
     env:
       CABAL_DIR: ${{ github.workspace }}/.cabal
       ECLTEST_SOURCE: ${{ github.sha }}
@@ -260,22 +257,13 @@ jobs:
             scratchpad/integration/${{ github.run_id }}-${{ github.run_attempt }}/report.json
           if-no-files-found: error
 
-      - name: Upload coverage to Codecov (${{ matrix.suite }})
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      # Runs only after every suite step succeeded, so each leg hands over all its reports.
+      - name: Hand over coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          use_oidc: true # tokenless upload via GitHub OIDC, no CODECOV_TOKEN secret
-          files: coverage/${{ matrix.suite }}.json
-          flags: ${{ matrix.flag }}
-          fail_ci_if_error: true # a lost upload must not silently skip the gate
-
-      - name: Upload coverage to Codecov (${{ matrix.second-suite }})
-        if: ${{ matrix.second-suite }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          use_oidc: true # tokenless upload via GitHub OIDC, no CODECOV_TOKEN secret
-          files: coverage/${{ matrix.second-suite }}.json
-          flags: ${{ matrix.flag }}
-          fail_ci_if_error: true # a lost upload must not silently skip the gate
+          name: coverage-${{ matrix.suite }}
+          path: coverage/*.json
+          if-no-files-found: error
 
       - name: Save dist-coverage (main)
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.restore-dist-coverage.outputs.cache-hit != 'true' }}
@@ -285,22 +273,67 @@ jobs:
           key: dist-coverage-${{ matrix.suite }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'cabal.project', 'cabal.project.freeze') }}-v${{ steps.toolchain.outputs.cabal-version }}-${{ github.sha }}
 
   codecov-notify:
-    name: Codecov statuses
+    name: Codecov uploads and statuses
     needs: [changes, coverage]
     # Without `always()`, a failed or skipped coverage leg skips this job, so Codecov
     # posts nothing rather than a number computed from a partial report.
     if: ${{ needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 20 # five sequential Codecov CLI calls, each fetching the CLI
+    # The only job that can mint an OIDC token for ci.yml. It runs no project code.
     permissions:
       contents: read
-      id-token: write # OIDC for the tokenless Codecov call, no stored token
+      id-token: write # OIDC for the tokenless Codecov uploads and call, no stored token
     steps:
       # The CLI derives the commit from git on a push to main, so the tree must be here.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Download coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+
+      # One upload per suite under its flag, so Codecov receives four uploads from three legs.
+      - name: Upload coverage to Codecov (ecluse-core-unit)
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true # tokenless upload via GitHub OIDC, no CODECOV_TOKEN secret
+          files: coverage/ecluse-core-unit.json
+          flags: unit
+          disable_search: true # upload only the named report, never other workspace files
+          fail_ci_if_error: true # a lost upload must not silently skip the gate
+
+      - name: Upload coverage to Codecov (ecluse-runtime-unit)
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true # tokenless upload via GitHub OIDC, no CODECOV_TOKEN secret
+          files: coverage/ecluse-runtime-unit.json
+          flags: unit
+          disable_search: true # upload only the named report, never other workspace files
+          fail_ci_if_error: true # a lost upload must not silently skip the gate
+
+      - name: Upload coverage to Codecov (ecluse-unit)
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true # tokenless upload via GitHub OIDC, no CODECOV_TOKEN secret
+          files: coverage/ecluse-unit.json
+          flags: unit
+          disable_search: true # upload only the named report, never other workspace files
+          fail_ci_if_error: true # a lost upload must not silently skip the gate
+
+      - name: Upload coverage to Codecov (ecluse-integration)
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true # tokenless upload via GitHub OIDC, no CODECOV_TOKEN secret
+          files: coverage/ecluse-integration.json
+          flags: integration
+          disable_search: true # upload only the named report, never other workspace files
+          fail_ci_if_error: true # a lost upload must not silently skip the gate
 
       # `codecov.notify.manual_trigger` holds every Codecov status until this call, so
       # the statuses post once, against the complete four-upload report.
