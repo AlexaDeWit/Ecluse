@@ -644,8 +644,9 @@ The controls serve different purposes:
 The structural limit keys are `limits.maxVersionCount` and `limits.maxNestingDepth`. Multipart and
 mirror-state decoders use fixed internal ceilings, which no key sets. Archive and compression
 decoders have no count, because their bytes and charges bound them, and a Marshal or YAML decode may
-do node work up to an eighth of `limits.maxMetadataBytes`. npm and PyPI listing reads have no count
-either: their bytes and per-entry memory floor bound them.
+do node work up to an eighth of `limits.maxMetadataBytes`. Served npm and PyPI listings have no
+count either: their bytes and per-entry memory floor bound them. The Dredger's store reads, which no
+memory floor charges, still count versions and files.
 
 A larger count bound lets more requests share public reads and wait for upstreams.
 Private listings still parse per-request, so more concurrency can increase their memory use and latency.
@@ -827,8 +828,8 @@ the document, so removing a document pin alone does not restore the automatic va
 |---|---|---|
 | `limits.maxResponseBytes: 12582912` | The old 12 MiB pin still refuses larger metadata after the upgrade | Remove the pin to adopt the shipped ingest ceiling, or retain it as an intentional policy |
 | A larger response pin used as a workaround | The declared ceiling still wins, including above the shipped default | Compare the effective ceiling and warning with your source sizes and process headroom |
-| An explicit `limits.maxVersionCount` pin | The pinned count still applies | Remove an old pin to adopt the larger default, or keep the intended restriction |
-| An explicit `limits.maxArtifactCount` pin | The key is removed, and a config that sets it refuses at load. Archive, compression, Marshal, YAML, multipart and mirror-state decoders use fixed internal ceilings | Remove it from the document and the environment. No key replaces it |
+| An explicit `limits.maxVersionCount` pin | The pinned count still applies to Cargo and RubyGems listings, Dredger reads and mirror state, but no longer to served npm and PyPI listings | Remove an old pin to adopt the larger default, or keep the intended restriction |
+| An explicit `limits.maxArtifactCount` pin | The key is removed, and a config that sets it refuses at load. Multipart and mirror-state decoders use fixed internal ceilings, and archive, compression, Marshal and YAML decoders are bounded by their bytes and charges | Remove it from the document and the environment. No key replaces it |
 | An explicit `runtime.serveMaxInFlight` pin | The declared positive concurrency still wins, and it also sizes the memory gate's waiting room | Review it against the pod's cores and concurrent workload |
 | No explicit response or CPU pin | The new automatic controls apply | Compare boot output with `check-config` under the deployment's actual resources |
 

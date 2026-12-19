@@ -33,7 +33,7 @@ import Ecluse.Core.Registry.Metadata (
 import Ecluse.Core.Registry.Metadata.Fetch (chargingSelectedReads, readManifest, readVersion)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..), prepareManifest, prepareRead, prepareVersion)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (erRequest), ReadTerms (..))
-import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullRead, ocLimits), chargingFullReads, originBaseUrl, originClient, perCallerOrigin)
+import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullRead, ocChargeFullReadWorkspace, ocLimits), chargingFullReads, originBaseUrl, originClient, perCallerOrigin)
 import Ecluse.Core.Registry.Request (baseRequestUrl, mkBaseRequest)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge, TooManyVersions), Limits (maxMetadataBytes, maxVersionCount), defaultLimits)
 import Ecluse.Core.Security.Egress (registryUrlText)
@@ -243,11 +243,18 @@ heldSpec eco = describe "held chunks, against the response" $ do
             (full, selected) <- bothWays eco defaultLimits (const pass) (const (rdDocument eco "other" 0))
             assertHeldFailure eco (MetadataNameMismatch "other") full selected
 
-    fetchCase eco "held-version-bound" "reports a version count over the limit as a bound the walk raised, where the read counts entries" $ do
+    fetchCase eco "held-version-bound" "reports a version count over the limit as a bound the walk raised, on a read no memory meter holds" $ do
         (full, _) <- bothWays eco defaultLimits{maxVersionCount = 1} (const pass) (\base -> rdReleases eco base ["1.2.3", "2.3.4"])
-        if rdCountsVersions eco
-            then void full `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
-            else void full `shouldBe` Right ()
+        void full `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+
+    fetchCase eco "metered-version-bound" "keeps the version count under a memory meter only where the full read pays no per-entry floor" $
+        withReadStub eco status200 [] (\base -> toLazy (rdReleases eco base ["1.2.3", "2.3.4"])) $ \stub -> withSweeper $ \deadlines -> do
+            served <- stubConfig deadlines loopbackRegistryUrl stub
+            let metered = served{ocLimits = defaultLimits{maxVersionCount = 1}, ocChargeFullReadWorkspace = Just (const pass)}
+            full <- prepareManifest (rdPrepareRead eco) passthroughTracingPort metered (thing eco)
+            if rdCountsVersions eco
+                then void full `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+                else void full `shouldBe` Right ()
 
 {- The full and selected reads of one served document under the limits, from the response and from
 the same bytes held in three chunks. The held reads must equal the response's. -}
@@ -297,7 +304,9 @@ data ReadFixture = ReadFixture
     , rdReleases :: Text -> [Text] -> ByteString
     -- ^ A document for @thing@ with these releases, whose artifacts an origin at the base URL honours.
     , rdCountsVersions :: Bool
-    -- ^ Whether a full read refuses past 'maxVersionCount'. A read that pays the per-entry floor has no count.
+    {- ^ Whether a full read under a memory meter refuses past 'maxVersionCount'. A read that pays
+    the per-entry floor has no count there, and every full read no meter holds counts.
+    -}
     }
 
 thing :: ReadFixture -> PackageName

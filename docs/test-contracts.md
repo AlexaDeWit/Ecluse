@@ -44,7 +44,8 @@ RubyGems' caller-bound framing replaces held-name-mismatch with held-origin-mism
 | held-byte-bound | Full and selected BodyTooLarge MetadataBodyLimit 64 |
 | held-malformed | Full and selected undecodable |
 | held-name-mismatch | Full and selected self-reported other identity |
-| held-version-bound | Full TooManyVersions 2 1 on Cargo and RubyGems. npm and PyPI read both releases, because their per-entry floor replaces the count |
+| held-version-bound | Full TooManyVersions 2 1 on every ecosystem, through an origin no memory meter holds |
+| metered-version-bound | Full TooManyVersions 2 1 on Cargo and RubyGems through an origin a memory meter holds. npm and PyPI read both releases there, because their per-entry floor replaces the count |
 
 The full and selected held-read versus response assertions remain inside the contract's bothWays helper for every held case. These were not moved into a provider callback.
 The fetch obligations define the required cases for each ecosystem, including Cargo record framing.
@@ -68,7 +69,7 @@ RubyGems runs the caller-bound variant, with name-binding and origin-binding in 
 | malformed | Both native full and selected "reports an undecodable body" examples |
 | missing-name | Native full and npm selected "reports an absent top-level name as undecodable". PyPI selected counterpart added |
 | name-mismatch | Native full and selected self-reported different-name errors remain MetadataNameMismatch, not decode errors |
-| version-bound | Native full and selected version/release/file count examples remain TooManyVersions 2 1 on Cargo and RubyGems. npm and PyPI project both and select each, because their per-entry floor replaces the count. Both selected present versions now run |
+| version-bound | Native full and selected version/release/file count examples remain TooManyVersions 2 1 on Cargo and RubyGems. npm and PyPI project both under a memory meter and select each, because their per-entry floor replaces the count and a selection keeps one release. Both selected present versions now run |
 | missing-version | Both native missing-release examples remain Right Nothing |
 | selected-parity | Exact domain PackageDetails equality between the production full read and the production selected read, nonempty expected two-version map. Native rich/corpus and grouping parity remain |
 

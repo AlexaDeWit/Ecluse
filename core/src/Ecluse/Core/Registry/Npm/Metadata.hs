@@ -48,7 +48,7 @@ import Ecluse.Core.Registry.Json.Shape (Trees (..))
 import Ecluse.Core.Registry.Json.Walk (Step, Steps, Walked (..), pureStep, readJsonWalk)
 import Ecluse.Core.Registry.JsonStream (StreamResult (..))
 import Ecluse.Core.Registry.Metadata (MetadataError, VersionDoc (..), VersionRead (..))
-import Ecluse.Core.Registry.Metadata.EntryFloor (countingEntries, readFlooredWalk)
+import Ecluse.Core.Registry.Metadata.EntryFloor (ReleaseCheck, countingEntries, readFlooredWalk, releaseCheck)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (PrepareRead))
 import Ecluse.Core.Registry.Metadata.Fetch.Types (DocumentWalk, EcosystemRead (..))
 import Ecluse.Core.Registry.Metadata.Projection (streamError)
@@ -63,12 +63,12 @@ import Ecluse.Core.Security (AllowedHostPorts, Limits, ecosystemArtifactAuthorit
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (..))
 import Ecluse.Core.Version (Version, renderVersion)
 
--- | Bind the selected origin's full-read workspace, which pays the per-entry floor.
+-- | Bind the selected origin's full-read workspace, which pays the per-entry floor. With none bound, the full read counts versions.
 prepareNpmRead :: PrepareRead
 prepareNpmRead = PrepareRead (pure . Right . npmReadWith . ocChargeFullReadWorkspace)
 
 -- | What the read driver needs to read a packument, with the full read's absolute workspace payer.
-npmReadWith :: (Int -> IO ()) -> EcosystemRead
+npmReadWith :: Maybe (Int -> IO ()) -> EcosystemRead
 npmReadWith pay =
     EcosystemRead
         { erRequest = \base token -> metadataRequestUnder base token Full
@@ -94,10 +94,10 @@ npmPackumentWalk limits name mode table = npmWalk Trees (maxNestingDepth limits)
 -- | What a full read finishes with: the read's table, and its typed facts and packed releases.
 type NpmFullRead = Walked PackedRead
 
-readNpmFull :: (Int -> IO ()) -> Limits -> PackageName -> Text -> DocumentWalk NpmFullRead
+readNpmFull :: Maybe (Int -> IO ()) -> Limits -> PackageName -> Text -> DocumentWalk NpmFullRead
 readNpmFull pay limits name base bound table0 readChunk = do
     (table, writer) <- stToIO (npmFullTable base name table0)
-    readFlooredWalk pay (cfFullReadPermille npmChargeFactors) bound (\owed -> npmFullWalk owed writer limits name table) readChunk
+    readFlooredWalk (fromMaybe (const pass) pay) (cfFullReadPermille npmChargeFactors) bound (\owed -> npmFullWalk (releaseCheck limits pay) owed writer limits name table) readChunk
 
 -- | Seed the source author pointer and observe policy facts beside the packed writer.
 npmFullTable :: Text -> PackageName -> InternTable -> ST st (InternTable, VersionWriter st)
@@ -106,11 +106,13 @@ npmFullTable base name table0 = (seeded,) <$> newVersionWriter (Just (authorKey,
     Interned authorKey withKey = internName (decodedName "author") table0
     Interned pointer seeded = internName (decodedName (authorPointer base name)) withKey
 
--- | Pack retained releases and collect direct typed facts over the caller's table, publishing the floors its retained entries owe.
-npmFullWalk :: PrimVar st Int -> VersionWriter st -> Limits -> PackageName -> InternTable -> Cursor -> ST st (Steps (ST st) NpmFullRead)
-npmFullWalk owed writer limits name table = npmWalk writer (maxNestingDepth limits) WholePackument step keepsPackedRelease table emptyPackedRead
+{- | Pack retained releases and collect direct typed facts over the caller's table, publishing the
+floors its retained entries owe and checking its retained versions after each step.
+-}
+npmFullWalk :: ReleaseCheck -> PrimVar st Int -> VersionWriter st -> Limits -> PackageName -> InternTable -> Cursor -> ST st (Steps (ST st) NpmFullRead)
+npmFullWalk check owed writer limits name table = npmWalk writer (maxNestingDepth limits) WholePackument step keepsPackedRelease table emptyPackedRead
   where
-    step acc field next = packedStep writer name acc field (countingEntries owed retainedEntries next . Right)
+    step acc field next = packedStep writer name acc field (countingEntries check owed retainedEntries next . Right)
 {-# INLINE npmFullWalk #-}
 
 finishNpmFull :: Limits -> PackageName -> Text -> StreamResult NpmFullRead -> Either MetadataError (PackageInfo, CachedDoc)

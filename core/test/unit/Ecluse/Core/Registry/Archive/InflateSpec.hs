@@ -41,6 +41,12 @@ chunkSpec = describe "withInflatedChunks" $ do
         withInflatedChunks (GzipMembers 2) (const (pure ())) (member <> member) collect `shouldReturn` Right ["one", "one"]
         for_ [(GzipMembers 1, member <> member, "compressed member count exceeds its bound"), (GzipMembers 2, member <> "junk", "malformed or truncated compressed stream"), (GzipMembers 1, BS.take (BS.length member - 1) member, "malformed or truncated compressed stream")] $ \(format, bytes, reason) ->
             withInflatedChunks format (const (pure ())) bytes collect `shouldReturn` Left (ParseError reason)
+    it "reads a gzip sequence of many members, checking each, and rejects trailing junk or truncation" $ do
+        let member = BSL.toStrict (GZip.compress "one")
+            sequenceOf count = mconcat (replicate count member)
+        withInflatedChunks GzipSequence (const (pure ())) (sequenceOf 1000) collect `shouldReturn` Right (replicate 1000 "one")
+        for_ [sequenceOf 3 <> "junk", sequenceOf 3 <> BS.take (BS.length member - 1) member] $ \bytes ->
+            withInflatedChunks GzipSequence (const (pure ())) bytes collect `shouldReturn` Left (ParseError "malformed or truncated compressed stream")
     it "refuses trailing raw-deflate bytes and a zero-member allowance" $ do
         let raw = BSL.toStrict (Raw.compress "one")
             gzip = BSL.toStrict (GZip.compress "one")

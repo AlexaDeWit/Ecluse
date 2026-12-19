@@ -28,7 +28,7 @@ import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..), bindToOrigin, presentedRead)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (..))
 import Ecluse.Core.Registry.Metadata.Projection (finishSelectedVersion, streamError)
-import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullReadWorkspace, ocChargeSelectedRead))
+import Ecluse.Core.Registry.Origin (OriginClient (ocChargeSelectedRead), fullReadWorkspace)
 import Ecluse.Core.Registry.Request (CredentialMapping)
 import Ecluse.Core.Registry.ServedDocument (stringField)
 import Ecluse.Core.Security (Limits)
@@ -48,7 +48,7 @@ prepareCargoReadAs :: CredentialMapping -> PrepareRead
 prepareCargoReadAs mapping = presentedRead mapping (readAfterDiscovery mapping)
 
 readAfterDiscovery :: CredentialMapping -> PrepareRead
-readAfterDiscovery mapping = PrepareRead (\origin -> fmap (cargoReadWith (ocChargeFullReadWorkspace origin) (ocChargeSelectedRead origin)) <$> cargoDiscovery mapping origin)
+readAfterDiscovery mapping = PrepareRead (\origin -> fmap (cargoReadWith (fullReadWorkspace origin) (ocChargeSelectedRead origin)) <$> cargoDiscovery mapping origin)
 
 -- | Full and selected reads reserve row workspace through separate absolute callbacks.
 cargoReadWith :: (Int -> IO ()) -> (Int -> IO ()) -> CargoDiscovery -> EcosystemRead

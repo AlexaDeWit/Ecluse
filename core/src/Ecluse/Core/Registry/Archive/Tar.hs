@@ -41,8 +41,7 @@ data TarMember = Regular | Directory | Link Text
 
 -- | A complete bounded inventory and only the selected regular-file payloads.
 data TarScan = TarState
-    { tsCount :: !Int
-    , tsCharge :: !Int
+    { tsCharge :: !Int
     , tsMembers :: Map Text TarMember
     , tsGlobal :: Map ByteString ByteString
     , tsLocal :: Map ByteString ByteString
@@ -54,8 +53,7 @@ data TarScan = TarState
 emptyState :: TarScan
 emptyState =
     TarState
-        { tsCount = 0
-        , tsCharge = 0
+        { tsCharge = 0
         , tsMembers = Map.empty
         , tsGlobal = Map.empty
         , tsLocal = Map.empty
@@ -117,7 +115,7 @@ walkTar limits charge select tarState = do
             next <- case Tar.entryContent entry of
                 Tar.OtherEntryType code _ size | code `elem` ['x', 'g', 'L', 'K'] -> extendedEntry limits charge code size tarState{tsRawNames = False}
                 content -> ordinaryEntry limits charge select header content tarState
-            walkTar limits charge select next{tsCount = tsCount tarState + 1}
+            walkTar limits charge select next
 
 readHeader :: ByteString -> Either ParseError Tar.Entry
 readHeader header = case Tar.read (BSL.fromStrict header) of

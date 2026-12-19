@@ -42,7 +42,7 @@ data ProjectionDriver = ProjectionDriver
     , projectionVersions :: [Text]
     , projectionMissingName :: ByteString
     , projectionCountsVersions :: Bool
-    -- ^ Whether a read refuses past 'maxVersionCount'. A listing read that pays the per-entry floor has no count.
+    -- ^ Whether a read refuses past 'maxVersionCount' under a memory meter. A full read that pays the per-entry floor has no count there.
     }
 
 -- | The captured source remains fixed when a test supplies a different response origin.

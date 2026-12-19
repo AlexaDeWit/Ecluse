@@ -46,9 +46,11 @@ data Limits = Limits
     , maxMirrorArtifactBytes :: Int
     -- ^ Artifact bytes buffered for mirror verification and publication.
     , maxVersionCount :: Int
-    {- ^ Source entry positions in one Cargo or RubyGems package's metadata, the entries of one
-    version list or store inventory across Dredger pages, and one mirror-state record's versions.
-    npm and PyPI listings have no count: their bytes and per-entry floor bound them.
+    {- ^ Source entry positions in one Cargo or RubyGems package's metadata, the npm versions or
+    PyPI files a full read outside memory admission retains, the files a PyPI selected read retains,
+    the entries of one version list or store inventory across Dredger pages, and one mirror-state
+    record's versions. An npm or PyPI full read under memory admission has no count: its bytes and
+    per-entry floor bound it.
     -}
     , maxNestingDepth :: Int
     -- ^ Retained JSON nesting depth. Skipped metadata fields do not use this bound.

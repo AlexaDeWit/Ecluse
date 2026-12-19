@@ -594,7 +594,7 @@ retained-live measurements remain distinct from the cached accounting estimate.
 
 RubyGems merges caller-authorised private gems with admitted public gems. It discovers gems through the global Compact Index and acquires metadata per gem.
 The public directory shares bounded retention. Caller-authorised private discovery remains fresh and separate from public retention.
-Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit for npm or PyPI cannot break RubyGems discovery.
+Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit cannot break RubyGems discovery.
 The public directory follows public availability, except that a bound breach refuses the request as an exceeded input bound does.
 Per-gem `/info/<gem>` rows follow the shared merge, admission and mirror restoration paths.
 Unknown transformed info-file MD5 values use explicit blank hints in the supported clients.

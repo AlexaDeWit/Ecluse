@@ -125,7 +125,7 @@ probeInventory transport target targetRead factor charge name = do
     workspace <- newChargeRegion pay
     credential <- ptMintCredential transport
     -- The initial and final target snapshots can overlap during completion.
-    let origin = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = workspace}
+    let origin = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = Just workspace}
     fmap manifestInfo <$> prepareManifest targetRead (ptTracing transport) origin name
 
 -- | Preserve the native publication response under the origin's metadata and progress limits.

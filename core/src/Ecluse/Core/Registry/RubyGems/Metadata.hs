@@ -14,7 +14,7 @@ import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..), bindToOrigin)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (..))
 import Ecluse.Core.Registry.Metadata.Projection (finishSelectedVersion, streamError)
-import Ecluse.Core.Registry.Origin (OriginClient (..), originBaseUrl)
+import Ecluse.Core.Registry.Origin (OriginClient (..), fullReadWorkspace, originBaseUrl)
 import Ecluse.Core.Registry.RubyGems.Document (selectGemVersion)
 import Ecluse.Core.Registry.RubyGems.Reader (GemRead (..), GemReadResult (..), readGemInfoCharged)
 import Ecluse.Core.Registry.RubyGems.Request (gemInfoRequestUnder)
@@ -30,7 +30,7 @@ rubyGemsChargeFactors =
 
 -- | Bind charging callbacks without performing discovery or metadata IO at boot.
 prepareGemRead :: PrepareRead
-prepareGemRead = PrepareRead (\origin -> pure (Right (gemReadWith (ocChargeFullReadWorkspace origin) (ocChargeSelectedRead origin) (originBaseUrl origin))))
+prepareGemRead = PrepareRead (\origin -> pure (Right (gemReadWith (fullReadWorkspace origin) (ocChargeSelectedRead origin) (originBaseUrl origin))))
 
 -- | Keep full and selected reads under the same captured source authority.
 gemReadWith :: (Int -> IO ()) -> (Int -> IO ()) -> Text -> EcosystemRead

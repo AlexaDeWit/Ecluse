@@ -62,15 +62,14 @@ archiveScratchBytes :: Int
 archiveScratchBytes = 65536
 
 data Scan = Scan
-    { scanCount :: !Int
-    , scanPathBytes :: !Int
+    { scanPathBytes :: !Int
     , scanInflated :: !Integer
     , scanNames :: Set Text
     , scanMetadata :: Maybe ByteString
     }
 
 emptyScan :: Scan
-emptyScan = Scan 0 0 0 Set.empty Nothing
+emptyScan = Scan 0 0 Set.empty Nothing
 
 entryPathCost :: Limits -> Text -> Scan -> Either ParseError Int
 entryPathCost limits path scan = do
@@ -118,7 +117,7 @@ extractZip limits decoderCharge charge package version kind bytes = do
         Left fault -> pure (Left fault)
         Right (pathCost, selected) -> do
             charge (workspace directoryCharge scan 0 0 + 2 * pathCost)
-            let next = scan{scanCount = scanCount scan + 1, scanPathBytes = scanPathBytes scan + pathCost, scanNames = Set.insert (zmName member) (scanNames scan)}
+            let next = scan{scanPathBytes = scanPathBytes scan + pathCost, scanNames = Set.insert (zmName member) (scanNames scan)}
                 compressed = BS.take (fromInteger (zmCompressed member)) (BS.drop (fromInteger (zmDataOffset member)) bytes)
                 consume source = runExceptT . runConduit $ source .| memberBytes directoryCharge next member selected 0 0 [] 0
             result <- case zmMethod member of

@@ -13,6 +13,8 @@ module Ecluse.Core.Registry.Metadata.EntryFloor (
     RetainedEntries (..),
     noRetainedEntries,
     entryFloorCharge,
+    ReleaseCheck,
+    releaseCheck,
     countingEntries,
     readFlooredWalk,
 ) where
@@ -24,7 +26,7 @@ import Data.Primitive.PrimVar (PrimVar, newPrimVar, readPrimVar, writePrimVar)
 
 import Ecluse.Core.Registry.Json.Walk (readJsonWalkST)
 import Ecluse.Core.Registry.JsonStream (Steps, StreamResult, maxChunkBytes)
-import Ecluse.Core.Security (BodyLimit, LimitError)
+import Ecluse.Core.Security (BodyLimit, LimitError, Limits, checkVersionCountOf)
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
 
 -- | The bytes each retained entry other than a version or file costs at least. A residency case measures dense listings to set it: see @docs/testing.md@.
@@ -59,11 +61,20 @@ entryFloorCharge entries
     -- Up to this count each product stays within half the largest 'Int'.
     bound = maxBound `div` (2 * releaseFloorBytes)
 
--- | Continue a step after publishing the floors its accepted state's retained entries owe.
-countingEntries :: PrimVar st Int -> (s -> RetainedEntries) -> (Either LimitError s -> ST st r) -> Either LimitError s -> ST st r
-countingEntries owed entries next taken = do
+-- | What a full read checks its retained npm versions or PyPI files against after each step.
+type ReleaseCheck = Int -> Either LimitError ()
+
+{- | The release check for a full read with this workspace payer. A read no meter holds pays its
+floor to nothing, so it refuses past the version count instead.
+-}
+releaseCheck :: Limits -> Maybe (Int -> IO ()) -> ReleaseCheck
+releaseCheck limits = maybe (checkVersionCountOf limits) (const (const pass))
+
+-- | Continue a step after publishing the floors its accepted state's retained entries owe, refusing a state the release check refuses.
+countingEntries :: ReleaseCheck -> PrimVar st Int -> (s -> RetainedEntries) -> (Either LimitError s -> ST st r) -> Either LimitError s -> ST st r
+countingEntries check owed entries next taken = do
     traverse_ (writePrimVar owed . entryFloorCharge . entries) taken
-    next taken
+    next $! taken >>= \accepted -> accepted <$ check (retainedReleases (entries accepted))
 {-# INLINE countingEntries #-}
 
 {- | Walk a body, raising @pay@'s absolute workspace before each piece to the floors the walk has

@@ -49,7 +49,7 @@ import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (..), ReadTerms 
 import Ecluse.Core.Registry.Npm.Credential (npmCredential)
 import Ecluse.Core.Registry.Npm.Route (npmRouter)
 import Ecluse.Core.Registry.Npm.Route.Internal (npmPackumentContract, npmPackumentReplies, npmTarballContract, npmTarballReplies)
-import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullRead, ocChargeFullReadWorkspace))
+import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullRead, ocChargeFullReadWorkspace), fullReadWorkspace)
 import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
 import Ecluse.Core.Registry.PyPI.Route (pypiRouter)
 import Ecluse.Core.Registry.Request (CredentialMapping)
@@ -226,13 +226,13 @@ observingFullRead meter factor sourcePaid peak balances factory = PrepareRead $ 
                 , erFinishSelected
                 }
         workspace amount = do
-            ocChargeFullReadWorkspace origin amount
+            fullReadWorkspace origin amount
             modifyIORef' peak (max amount)
             sourceHeld <- readIORef sourcePaid
             rowHeld <- readIORef peak
             held <- snChargedBytes <$> meterSnapshot meter
             modifyIORef' balances ((held - sourceHeld - rowHeld) :)
-     in fmap observeBody <$> prepareRead factory origin{ocChargeFullRead = source, ocChargeFullReadWorkspace = workspace}
+     in fmap observeBody <$> prepareRead factory origin{ocChargeFullRead = source, ocChargeFullReadWorkspace = Just workspace}
 
 runCargoFull :: ServeRuntime -> PackumentDeps -> MemoryTicket -> Bool -> IO OriginResult
 runCargoFull = runFullRead ("cargo", cargoRouter, cargoCredential) cargoTestName

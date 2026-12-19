@@ -95,7 +95,7 @@ import Ecluse.Test.Registry.JsonBytes (damaged, genChunks, genPackumentBytes, ge
 import Ecluse.Test.Registry.JsonStream (byteChunks, testTable, walkJsonChunks, walkWritingChunks)
 import Ecluse.Test.Registry.Metadata.Fetch (captureChunks, heldManifest, heldVersion, heldWorkspacePeak)
 import Ecluse.Test.Registry.Npm (densePackument, minimalPackument, timedPackument)
-import Ecluse.Test.Registry.Npm.Metadata (npmFullTestWalk, npmRead, projectNpmManifest, projectNpmVersion)
+import Ecluse.Test.Registry.Npm.Metadata (npmFullTestWalk, npmMeteredRead, npmRead, projectNpmManifest, projectNpmVersion)
 import Ecluse.Test.Registry.Packed (walkedLength)
 import Ecluse.Test.Snapshot (digestOf, readDetails)
 import Ecluse.Test.Support (expectRight)
@@ -854,7 +854,7 @@ baseFinishPacked requested authorPointer table (BasePackedRead acc heldReleases)
 projectionDriver :: ProjectionDriver
 projectionDriver =
     ProjectionDriver
-        { projectFull = \limits bytes -> fmap manifestInfo <$> heldManifest npmRead limits fixtureRegistry (unscopedNpm "is-odd") [bytes]
+        { projectFull = \limits bytes -> fmap manifestInfo <$> heldManifest npmMeteredRead limits fixtureRegistry (unscopedNpm "is-odd") [bytes]
         , projectSelected = \limits version bytes -> fmap readDetails <$> heldVersion npmRead limits fixtureRegistry (unscopedNpm "is-odd") (mkVersion Npm version) [bytes]
         , projectionFraming = SingleDocument
         , projectionDocument = richPackumentBytes
