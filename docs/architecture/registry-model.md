@@ -282,7 +282,8 @@ track which input a survivor came from, so assembly can select its retained sour
   anonymously, so a public `401` or `403` is an unusable reply and answers `502` as well. That holds on a mount with no
   private upstream, beside a private `404`, and beside a private document that admits nothing, such
   as one whose every version fails the trusted floor. An artifact request whose public version read
-  fails answers by the same cause, on the distribution and the PyPI companion alike.
+  fails answers by the same cause, on the distribution and the PyPI companion alike, though only
+  the companion forwards the public `Retry-After` with its `503`.
 
 A packument request filters but never mirrors. See
 [Applying verdicts to a packument](rules-engine.md#applying-verdicts-to-a-packument).

@@ -145,9 +145,10 @@ projectRubyGemsTree limits name bytes = do
         ruby <- requirement "ruby" fields
         rubygems <- requirement "rubygems" fields
         source <- maybeToRight MetadataUndecodable (Map.lookup (rowPosition observed) physical)
-        -- Aeson's own UTCTime decoding, which production's fast path must match. Data.Time's
-        -- String-based ISO 8601 parser had doubled this oracle's benchmark after 11a544f6d.
-        let published = Map.lookup "created_at" fields >>= parseMaybe parseJSON . String
+        -- Aeson's own UTCTime decoding, held to the stamps ending in Z that production's reader
+        -- takes. Data.Time's String-based ISO 8601 parser had doubled this oracle's benchmark
+        -- after 11a544f6d.
+        let published = Map.lookup "created_at" fields >>= \stamp -> guard ("Z" `T.isSuffixOf` stamp) *> parseMaybe parseJSON (String stamp)
         pure (rowVersion observed, archiveFilename observed, GemRow (RecordEntry (rowPosition observed)) coordinate dependencies ruby rubygems checksum published fields (BS.copy (encodeUtf8 source)))
     requirement field fields = maybe (Right (">= 0" :| [])) (maybeToRight MetadataUndecodable . nonEmpty . map T.copy . T.splitOn "&") (Map.lookup field fields)
     -- The native archive name: the gem name, its raw version and any platform other than ruby.
