@@ -15,15 +15,16 @@ import UnliftIO.Exception (throwIO)
 import Ecluse.Composition (PublishTarget (ptEcosystem, ptMirrorUrl, ptUploadUrl), planMounts, planPublishTargets)
 import Ecluse.Composition.MirrorRole (MirrorMintPlan (MintMirrorWrite))
 import Ecluse.Composition.MirrorState (MirrorStateBinding (MirrorStateBinding))
-import Ecluse.Composition.Support (expectConfig, expectProviders, expectValidated, fixedNow, overrideEnv, pypiMirrorEnv, scopedName, staticEnvVars, testLimits)
+import Ecluse.Composition.Support (cargoMirrorEnv, expectConfig, expectProviders, expectValidated, fixedNow, overrideEnv, pypiMirrorEnv, scopedName, staticEnvVars, testLimits)
 import Ecluse.Composition.Worker (mirrorTransportFor, workerPoliciesWithState)
 import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
 import Ecluse.Core.Fault (RetryAfter (RetryAfter))
 import Ecluse.Core.Mirror.State (MirrorState (..), stateTarget)
 import Ecluse.Core.Package (Artifact (artFilename, artUrl), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName)
 import Ecluse.Core.Package.Admission (ArtifactAdmission (AdmissionDenied))
 import Ecluse.Core.Registry.CachedDocument (pypiSimpleCached)
+import Ecluse.Core.Registry.Cargo.Request (cargoArtifactHosts)
 import Ecluse.Core.Registry.Metadata (VersionDoc (vdDetails, vdRaw), VersionEvaluation (VersionCooling, VersionPresent))
 import Ecluse.Core.Registry.Publish (MirrorPublish (mpProbeInventory), MirrorTransport (ptLimits))
 import Ecluse.Core.Registry.PyPI.Document (simpleEnvelope, simpleFiles)
@@ -48,6 +49,7 @@ import Ecluse.Service (mountBindingFor)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Package (pypiVersion, requestsName, sampleDetails, thingName, unsafeFilename, v1_0_0)
 import Ecluse.Test.Package.Admission (admitArtifactWithEvidence)
+import Ecluse.Test.Registry.Cargo.Metadata (cargoTestName, cargoTestRecord, cargoTestVersion)
 import Ecluse.Test.Registry.Npm (packumentValue, versionSpec, versionValue)
 import Ecluse.Test.Registry.Public (PublicFixture (..), newPublicFixture)
 import Ecluse.Test.Registry.PyPI (filesNamed, simpleIndexWith)
@@ -58,6 +60,7 @@ import Ecluse.Test.Support (TestContractEscape (TestContractEscape), expectRight
 spec :: Spec
 spec = do
     pypiCapabilitiesSpec
+    cargoCapabilitiesSpec
     managedBudgetSpec
     policyInputsSpec
 
@@ -204,6 +207,31 @@ pypiCapabilitiesSpec = describe "composed PyPI worker capabilities" $ do
                 map capPath targetRequests `shouldBe` ["/simple/requests/"]
                 map capMethod targetRequests `shouldBe` ["GET"]
                 map (headerValue "Authorization") targetRequests `shouldBe` [Just "Basic cHVibGlzaGVyOmZpeHR1cmUtdG9rZW4="]
+
+-- A native worker read is charged to the job's budget and reread anonymously, never from the serve cache.
+cargoCapabilitiesSpec :: Spec
+cargoCapabilitiesSpec = describe "composed Cargo worker capabilities" $
+    it "charges each native worker read and rereads the index anonymously" $ do
+        let discovery = "{\"dl\":\"https://static.crates.io/crates/{crate}/{crate}-{version}.crate\"}"
+            row = encode (cargoTestRecord "1.0.0") <> "\n"
+            reply captured = pure (status200, [], if capPath captured == "/config.json" then discovery else row)
+        withRoutedStubIO reply $ \source -> withSweeper $ \deadlines -> do
+            (env, bindings, targets) <- composedFixturesFrom deadlines cargoMirrorEnv testLimits
+            let bind mount = mount{bindingPackumentDeps = deps{pdUpstreams = mountUpstreams cargoArtifactHosts Nothing (loopbackRegistryUrl (stubBaseUrl source)) (MirrorOnAdmit (loopbackRegistryUrl "http://mirror.test"))}}
+                  where
+                    deps = bindingPackumentDeps mount
+            policy <- maybe (fail "missing composed Cargo policy") pure (Map.lookup Cargo (workerPoliciesWithState env Map.empty (map bind bindings) targets testArtifactCap))
+            charges <- newIORef ([] :: [Int])
+            let resolve = do
+                    writeIORef charges []
+                    wpResolveVersion policy (\bytes -> modifyIORef' charges (<> [bytes])) cargoTestName (cargoTestVersion "1.0.0") >>= \case
+                        VersionPresent _ _ -> pass
+                        other -> expectationFailure ("expected a native Cargo release, got " <> show other)
+                    readIORef charges >>= (`shouldSatisfy` any (> 0))
+            replicateM_ 2 resolve
+            requests <- filter ((/= "/config.json") . capPath) <$> allCaptured source
+            length requests `shouldBe` 2
+            map (headerValue "Authorization") requests `shouldBe` replicate 2 Nothing
 
 managedBudgetSpec :: Spec
 managedBudgetSpec = describe "composed managed worker budget" $ do

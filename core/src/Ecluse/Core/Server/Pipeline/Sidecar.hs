@@ -34,6 +34,7 @@ import Ecluse.Core.Server.Conditional (Conditional (..), etagHeader, evaluateETa
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ResponseAction (RunPipeline), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBase, pdTarballHostGate, tarballHostHonoured)
 import Ecluse.Core.Server.MirrorView (mirrorVersionView, mirrorViewDocuments, publicMirrorCoverage, readMirrorCompanion, validateMirrorProject)
 import Ecluse.Core.Server.Path (Filename, unFilename)
+import Ecluse.Core.Server.Pipeline.Internal (recordDenials, serveDecisionClass)
 import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadUnavailable), statusReadFailure, withPrivateMetadataClient, withPublicMetadata)
 import Ecluse.Core.Server.Pipeline.Shared
 import Ecluse.Core.Server.Pipeline.Tarball.Private (RecordedCopy (RecordedCopyGone), privateMetadataMiss, privateReadFailure, recordedCopy)
@@ -43,6 +44,8 @@ import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballR
 import Ecluse.Core.Server.Response (ServeDecision, mkRefusal)
 import Ecluse.Core.Server.Route (isHead)
 import Ecluse.Core.Server.Stream (UpstreamResult (..))
+import Ecluse.Core.Telemetry.Metrics qualified as Metric
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
 import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
 import Ecluse.Core.Version (Version, renderVersion)
 
@@ -170,7 +173,7 @@ servePrivate ctx = \case
     Selected request -> do
         result <- relay ctx True (srPrivateClient (arRuntime ctx)) acceptPrivateArtifact request
         case result of
-            UpstreamRelayed (_, received) -> pure received
+            UpstreamRelayed (_, answered) -> recordRelayed ctx answered
             UpstreamRejected status retry
                 | status == status404 -> answerError ctx versionAbsent
                 | otherwise -> readFailed (statusReadFailure (statusCode status) retry)
@@ -196,11 +199,11 @@ servePublic ctx = \case
     Missing (MissUnresolved _) -> answerError ctx upstreamUnavailable
     Selected request ->
         relay ctx False (srPublicClient (arRuntime ctx)) (const True) request >>= \case
-            UpstreamRelayed (_, received) -> pure received
+            UpstreamRelayed (_, answered) -> recordRelayed ctx answered
             UpstreamCooling retry -> answerError ctx (upstreamCooling retry)
             _ -> answerError ctx upstreamUnavailable
 
-relay :: ArtifactRequest response -> Bool -> ExchangeClient -> (Status -> Bool) -> HTTP.Request -> Handler (UpstreamResult ((), ResponseReceived))
+relay :: ArtifactRequest response -> Bool -> ExchangeClient -> (Status -> Bool) -> HTTP.Request -> Handler (UpstreamResult ((), (Metric.Decision, ResponseReceived)))
 relay ctx private client accepts request =
     liftIO $
         relayRead (arMode ctx) client (progressFloor (pdLimits (arDeps ctx))) shaped accepts relayUnjudged responder
@@ -209,28 +212,44 @@ relay ctx private client accepts request =
     shaped = withValidators (arValidators ctx) (withMethod (arMode ctx) request)
     replies = arReplies ctx
     respond = arRespond ctx
+    -- A private authorisation failure is a denial. Any other relayed answer admits the companion.
     responder =
         if private
-            then privateArtifactResponder (const (respond (privateRefusal ctx))) id upstreamResponder
-            else upstreamResponder
-    upstreamResponder = relayResponder replies respond
+            then privateArtifactResponder (const ((Metric.Deny,) <$> respond (privateRefusal ctx))) (Metric.Admit,) (relayResponder replies respond)
+            else relayResponder replies (fmap (Metric.Admit,) . respond)
+
+recordRelayed :: ArtifactRequest response -> (Metric.Decision, ResponseReceived) -> Handler ResponseReceived
+recordRelayed ctx (decision, received) = do
+    liftIO (mpServeDecision (srMetrics (arRuntime ctx)) decision)
+    pure received
 
 privateRefusal :: ArtifactRequest response -> response
 privateRefusal ctx = tarballError (arReplies ctx) status403 [] (privateAuthorisationRefusal (pdHelp (arDeps ctx)))
 
 refusePrivate :: ArtifactRequest response -> Handler ResponseReceived
-refusePrivate ctx = liftIO (arRespond ctx (privateRefusal ctx))
+refusePrivate ctx = liftIO $ do
+    mpServeDecision (srMetrics (arRuntime ctx)) Metric.Deny
+    arRespond ctx (privateRefusal ctx)
 
+-- A refusal records its decision and denial before answering, as an artifact refusal does.
 answerError :: ArtifactRequest response -> ServeDecision -> Handler ResponseReceived
-answerError ctx decision = liftIO (arRespond ctx (artifactError (arReplies ctx) (arDeps ctx) decision))
+answerError ctx decision = liftIO $ do
+    mpServeDecision metrics (serveDecisionClass decision)
+    recordDenials metrics [decision]
+    arRespond ctx (artifactError (arReplies ctx) (arDeps ctx) decision)
+  where
+    metrics = srMetrics (arRuntime ctx)
 
 serveRetained :: ArtifactRequest response -> ByteString -> Handler ResponseReceived
-serveRetained ctx bytes = liftIO $ arRespond ctx $ case evaluateETag (arValidators ctx) etag of
-    NotModified matched -> tarballEmpty replies status304 [etagHeader matched]
-    Modified fresh -> case arMode ctx of
-        ServeHead -> tarballEmpty replies status200 (headers fresh)
-        ServeFull -> tarballStream replies status200 (headers fresh) (\send flush -> send (byteString bytes) >> flush)
+serveRetained ctx bytes = liftIO $ do
+    mpServeDecision (srMetrics (arRuntime ctx)) Metric.Admit
+    arRespond ctx retainedResponse
   where
+    retainedResponse = case evaluateETag (arValidators ctx) etag of
+        NotModified matched -> tarballEmpty replies status304 [etagHeader matched]
+        Modified fresh -> case arMode ctx of
+            ServeHead -> tarballEmpty replies status200 (headers fresh)
+            ServeFull -> tarballStream replies status200 (headers fresh) (\send flush -> send (byteString bytes) >> flush)
     replies = arReplies ctx
     etag = mkStrongETag (hash bytes :: Digest SHA256)
     headers fresh = [etagHeader fresh, (hContentLength, show (BS.length bytes))]

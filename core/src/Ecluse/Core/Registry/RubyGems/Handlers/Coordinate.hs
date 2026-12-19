@@ -40,13 +40,13 @@ import Ecluse.Core.Server.Admission.Types (ChargeFactors (cfOutputPermille))
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBaseUrl, pdPublicBaseUrl)
 import Ecluse.Core.Server.MirrorView (readMirrorCompanion, validateMirrorProject)
 import Ecluse.Core.Server.Path (Filename, unFilename)
-import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict), logDenials, recordDenials, statusServeDecision)
+import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict), logDenials, recordDenials, serveDecisionClass, statusServeDecision)
 import Ecluse.Core.Server.Pipeline.Origin (ObservedReadBoundExceeded (ObservedReadBoundExceeded), ReadFailure (ReadInvalid, ReadUnavailable), fetchReadFailure, statusReadFailure)
 import Ecluse.Core.Server.Pipeline.Packument (DocumentRejectionObserver (..), PackumentReplies (..), answerMetadataBytes, mapPackumentReplies, noSurvivors, notFoundReply, withObservedAdmittedDocument)
 import Ecluse.Core.Server.Pipeline.Shared (forwardedCredential, retryAfterHeaders, withListingAdmission, withMetadataAdmission)
 import Ecluse.Core.Server.Pipeline.Tarball (headTarball, serveTarball)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (TarballReplies)
-import Ecluse.Core.Server.Response (RejectReason (..), Rejection (rejectionReason), ServeDecision (Reject), mkRefusal, packumentStatus)
+import Ecluse.Core.Server.Response (RejectReason (..), Rejection (Rejection, rejectionReason), ServeDecision (Reject), Transience (WillResolve), mkRefusal, packumentStatus, rejectUnavailable)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind (Companion))
@@ -195,19 +195,31 @@ fetchCompact :: MemoryTicket -> (Int -> IO ()) -> Request -> (GemRow, Provenance
 fetchCompact ticket observe request (row, provenance) = do
     mount <- asks ctxMount
     rt <- asks ctxRuntime
-    -- The artifact relay records a gem archive's decision. A compact specification records its coordinate's admission here.
-    liftIO (mpServeDecision (srMetrics rt) Metric.Admit)
     let deps = bindingPackumentDeps mount
         coordinate = grCoordinate row
         limits = pdLimits deps
         token = forwardedCredential mount request
-        unavailableAfter retry = packumentUnavailable rubyReplies (retryAfterHeaders retry) (mkRefusal (pdHelp deps) "the compact specification source is unavailable")
+        metrics = srMetrics rt
+        -- The artifact relay records a gem archive's decision. A compact specification records its own here, by outcome.
+        refuse decision reply = do
+            mpServeDecision metrics (serveDecisionClass decision)
+            recordDenials metrics [decision]
+            pure reply
+        unavailableAfter retry =
+            let message = "the compact specification source is unavailable"
+             in refuse (rejectUnavailable (WillResolve retry) message) (packumentUnavailable rubyReplies (retryAfterHeaders retry) (mkRefusal (pdHelp deps) message))
         unavailable = unavailableAfter Nothing
-        invalid = packumentBadGateway rubyReplies [] (mkRefusal (pdHelp deps) "the compact specification disagrees with its admitted coordinate")
+        badGateway help message = refuse (Reject (Rejection UpstreamInvalid message)) (packumentBadGateway rubyReplies [] (mkRefusal help message))
+        invalid = badGateway (pdHelp deps) "the compact specification disagrees with its admitted coordinate"
+        -- A private refusal of access counts as a denial decision, as a private artifact refusal does.
+        privateRefused code = do
+            mpServeDecision metrics Metric.Deny
+            pure (packumentPrivateRefused rubyReplies code [] (mkRefusal Nothing "the private compact specification source refused access"))
+        absent = notFoundReply metrics rubyReplies Nothing "the compact specification is absent"
         -- A failed private read refuses by cause. A public one stays unavailable.
         privateFailure = \case
             ReadUnavailable retry -> unavailableAfter retry
-            ReadInvalid -> packumentBadGateway rubyReplies [] (mkRefusal (pdHelp deps) "the private compact specification source returned an invalid or unusable reply")
+            ReadInvalid -> badGateway (pdHelp deps) "the private compact specification source returned an invalid or unusable reply"
     retained <- case (provenance, pdMirrorState deps) of
         (TrustedSource, Just mirror) ->
             liftIO (validateMirrorProject mirror ticket (coordinateName coordinate)) >>= \case
@@ -238,21 +250,23 @@ fetchCompact ticket observe request (row, provenance) = do
                         )
                     )
                     <&> \case
-                        Left (ObservedReadBoundExceeded fault) -> Left (packumentBadGateway rubyReplies [] (mkRefusal Nothing ("the cumulative compact input exceeded its bound: " <> show fault)))
+                        Left (ObservedReadBoundExceeded fault) -> Left (badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault))
                         Right (Right (SuccessBody _ (_, body))) -> Right body
-                        Right (Right (UnreadStatus code _)) | private && (code == 401 || code == 403) -> Left (packumentPrivateRefused rubyReplies code [] (mkRefusal Nothing "the private compact specification source refused access"))
-                        Right (Right (UnreadStatus 404 _)) -> Left (packumentNotFound rubyReplies [] (mkRefusal Nothing "the compact specification is absent"))
+                        Right (Right (UnreadStatus code _)) | private && (code == 401 || code == 403) -> Left (privateRefused code)
+                        Right (Right (UnreadStatus 404 _)) -> Left absent
                         Right (Right (UnreadStatus code retry)) | private -> Left (privateFailure (statusReadFailure code retry))
                         Right (Left fault) | private -> Left (privateFailure (fetchReadFailure fault))
                         _ -> Left unavailable
     case bytes of
-        Left refusal -> pure refusal
+        Left refusal -> liftIO refusal
         Right body -> do
             pay <- liftIO (newChargeRegion (charge ticket))
             checked <- liftIO (validateCompactSpec limits pay coordinate row body)
             case checked of
-                Left _ -> pure invalid
-                Right compact -> answerMetadataBytes rubyReplies deps ticket request (compactSpecBytes compact)
+                Left _ -> liftIO invalid
+                Right compact -> do
+                    liftIO (mpServeDecision metrics Metric.Admit)
+                    answerMetadataBytes rubyReplies deps ticket request (compactSpecBytes compact)
 
 sourceLocation :: PackumentDeps -> Provenance -> Maybe RegistryUrl
 sourceLocation deps TrustedSource = pdPrivateBaseUrl deps
