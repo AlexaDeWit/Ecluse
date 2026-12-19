@@ -429,6 +429,9 @@ library ecluse-core
     Ecluse.Core.Server.Pipeline.Diagnostics
     Ecluse.Core.Server.Pipeline.Origin
     Ecluse.Core.Server.Pipeline.Packument
+    Ecluse.Core.Server.Pipeline.Packument.Answer
+    Ecluse.Core.Server.Pipeline.Packument.Refusal
+    Ecluse.Core.Server.Pipeline.Packument.Replies
     Ecluse.Core.Server.Pipeline.Packument.Representation
     Ecluse.Core.Server.Pipeline.Packument.Response
     Ecluse.Core.Server.Pipeline.Sidecar
@@ -1317,6 +1320,9 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.RubyGems.StreamingSpec
     Ecluse.Core.Registry.RubyGems.Handlers.BudgetSpec
     Ecluse.Core.Registry.RubyGems.HandlersSpec
+    Ecluse.Core.Registry.RubyGems.Handlers.CompactIndexSpec
+    Ecluse.Core.Registry.RubyGems.Handlers.CoordinateSpec
+    Ecluse.Core.Registry.RubyGems.Handlers.Support
     Ecluse.Core.Registry.RubyGems.MetadataSpec
     Ecluse.Core.Registry.RubyGems.MirrorSpec
     Ecluse.Core.Registry.RubyGems.PublishSpec
@@ -1413,6 +1419,8 @@ test-suite ecluse-core-unit
     Ecluse.Core.Server.Pipeline.OriginSpec
     Ecluse.Core.Server.Pipeline.PackumentSpec
     Ecluse.Core.Server.Pipeline.Packument.RepresentationSpec
+    Ecluse.Core.Server.Pipeline.Packument.RefusalSpec
+    Ecluse.Core.Server.Pipeline.Support
     Ecluse.Core.Server.Pipeline.SharedSpec
     Ecluse.Core.Server.Pipeline.SidecarSpec
     Ecluse.Core.Server.Pipeline.Tarball.PrivateSpec

@@ -43,3 +43,14 @@ spec = describe "firstPartyName (the derived first-party predicate)" $ do
                 (firstPartyName (FirstParty cargoFirstPartyNames (OwnedName owned :| [])))
                 [owned, mkPackageName Cargo Nothing "acme-tools", mkPackageName Cargo Nothing "acme-toolsx", mkPackageName RubyGems Nothing "acme_tools"]
                 `shouldBe` [True, True, False, False]
+
+    it "compares declarations by their entries and never across adapters" $ do
+        let owned = mkPackageName Cargo Nothing "acme_tools"
+            cargo entries = FirstParty cargoFirstPartyNames (OwnedName <$> entries)
+            rubyGems entries = FirstParty rubyGemsFirstPartyNames (OwnedName <$> entries)
+            other = mkPackageName Cargo Nothing "beta"
+        cargo (owned :| []) `shouldBe` cargo (owned :| [])
+        cargo (owned :| []) `shouldNotBe` cargo (other :| [])
+        cargo (owned :| []) `shouldNotBe` cargo (owned :| [other])
+        -- The same entry value under another adapter's entry type is a different declaration.
+        cargo (owned :| []) `shouldNotBe` rubyGems (owned :| [])

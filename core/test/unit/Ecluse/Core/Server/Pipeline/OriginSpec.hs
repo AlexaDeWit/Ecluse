@@ -85,6 +85,7 @@ import Ecluse.Core.Server.Pipeline.Origin (
 import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpCacheRequest, mpVersionCacheRequest, mpVersionCacheResidentBytes))
+import Ecluse.Core.Version (Version)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Log (newTestLogEnv)
 import Ecluse.Test.Package (leftpadName, npmVersion, requestsName, sampleManifest, thingName, unscopedPyPI)
@@ -440,10 +441,10 @@ runSelectedRead :: Bool -> ServeRuntime -> PackumentDeps -> MemoryTicket -> IO (
 runSelectedRead public runtime deps ticket = do
     base <- maybe (fail "the inert mount has no private base") pure (pdPrivateBase deps)
     let version = npmVersion "1.0.0"
-    runMounted runtime (MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing) $
-        if public
-            then withPublicMetadata runtime deps ticket leftpadName version liftIO
-            else withPrivateMetadataClient runtime deps (Just ticket) base Nothing (\client -> fetchVersionMetadata client leftpadName version)
+        binding = MountBinding ("npm" :| []) npmRouter npmCredential deps Nothing
+    if public
+        then runPublicRead runtime binding ticket leftpadName version id
+        else runMounted runtime binding (withPrivateMetadataClient runtime deps (Just ticket) base Nothing (\client -> fetchVersionMetadata client leftpadName version))
 
 retainedCargoFixture :: IO (ByteString, VersionRead, VersionRead)
 retainedCargoFixture = do
@@ -462,9 +463,13 @@ runCargoConsumer runtime deps ticket consume =
     runCargoRead runtime deps ticket (>>= traverse consume)
 
 runCargoRead :: ServeRuntime -> PackumentDeps -> MemoryTicket -> (IO (Either MetadataError VersionRead) -> IO a) -> IO a
-runCargoRead runtime deps ticket consume =
-    runMounted runtime (MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing) $
-        withPublicMetadata runtime deps ticket cargoTestName (cargoTestVersion "1.0.0") (liftIO . consume)
+runCargoRead runtime deps ticket =
+    runPublicRead runtime (MountBinding ("cargo" :| []) cargoRouter cargoCredential deps Nothing) ticket cargoTestName (cargoTestVersion "1.0.0")
+
+-- Hand one version's public selected-metadata read on the mount to @consume@.
+runPublicRead :: ServeRuntime -> MountBinding -> MemoryTicket -> PackageName -> Version -> (IO (Either MetadataError VersionRead) -> IO a) -> IO a
+runPublicRead runtime binding ticket name version consume =
+    runMounted runtime binding (withPublicMetadata runtime (bindingPackumentDeps binding) ticket name version (liftIO . consume))
 
 runMounted :: ServeRuntime -> MountBinding -> Handler a -> IO a
 runMounted runtime binding action = do

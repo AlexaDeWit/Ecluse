@@ -27,14 +27,12 @@ module Ecluse.Core.Server.Pipeline.Packument (
     notFoundReply,
 ) where
 
-import Crypto.Hash (Digest, SHA256, hash)
-import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Katip (Severity (DebugS), logFM, ls)
-import Network.HTTP.Types (Method, ResponseHeaders, hContentLength)
-import Network.Wai (Request, ResponseReceived, requestHeaders, requestMethod)
+import Network.HTTP.Types (Method)
+import Network.Wai (Request, ResponseReceived)
 import UnliftIO (concurrently)
 import UnliftIO.Exception (catchAny, evaluate, throwIO)
 
@@ -42,34 +40,13 @@ import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Cve.Types (DbEtag)
 import Ecluse.Core.Mirror.Documents (MirrorDocuments)
 import Ecluse.Core.Mirror.State (ProjectMirrorRecord, StateRevision)
-import Ecluse.Core.Package (
-    Artifact (artHashes),
-    InvalidEntry (invalidKind),
-    InvalidEntryKind (..),
-    PackageDetails (pkgArtifacts),
-    PackageInfo (infoInvalidEntries, infoVersions),
-    PackageName,
-    renderPackageName,
- )
+import Ecluse.Core.Package (Artifact (artHashes), PackageDetails (pkgArtifacts), PackageInfo (infoInvalidEntries, infoVersions), PackageName, renderPackageName)
 import Ecluse.Core.Package.Filter (filterPlanFromDecisions, fpDecisions, fpSurvivors, restrictToSurvivors)
-import Ecluse.Core.Package.Integrity (
-    IntegrityFloor,
-    MinTrustedIntegrity,
-    VersionIntegrity (BelowFloor, MeetsFloor, NoIntegrity),
-    classifyDigests,
- )
-import Ecluse.Core.Package.Merge (
-    MergePlan (mpDivergences, mpSurvivors),
-    Provenance (GatedSource, TrustedSource),
-    integrityDivergences,
-    mergePackuments,
-    withoutTrustedReleases,
- )
+import Ecluse.Core.Package.Integrity (IntegrityFloor, MinTrustedIntegrity, VersionIntegrity (BelowFloor, MeetsFloor, NoIntegrity), classifyDigests)
+import Ecluse.Core.Package.Merge (MergePlan (mpDivergences, mpSurvivors), Provenance (GatedSource, TrustedSource), integrityDivergences, mergePackuments, withoutTrustedReleases)
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors, metadataSerialise))
 import Ecluse.Core.Registry.CachedDocument (CachedDoc)
-import Ecluse.Core.Registry.Metadata (
-    Manifest (manifestBodyBytes, manifestDigest, manifestInfo, manifestRaw),
- )
+import Ecluse.Core.Registry.Metadata (Manifest (manifestBodyBytes, manifestDigest, manifestInfo, manifestRaw))
 import Ecluse.Core.Rules (newEvaluator)
 import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext (ctxAdvisoryEtag), completeEvidence, mkEvalContext)
 import Ecluse.Core.Security.Egress (registryUrlText)
@@ -78,92 +55,24 @@ import Ecluse.Core.Server.Admission.Meter (ChargePart, MemoryTicket, awaitingFli
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (cfOutputPermille))
 import Ecluse.Core.Server.Cache (resolveAssembled)
 import Ecluse.Core.Server.Cache.Types (assembledKey)
-import Ecluse.Core.Server.Conditional (Conditional (Modified, NotModified), ETag, etagHeader, evaluateETag, mkStrongETag)
-import Ecluse.Core.Server.Context (
-    Handler,
-    MountBinding (bindingPackumentDeps),
-    PackumentDeps (..),
-    ResponseAction (RunPipeline),
-    ServeRuntime (..),
-    ctxMount,
-    ctxRuntime,
-    pdPrivateBaseUrl,
-    pdPublicBaseUrl,
- )
-import Ecluse.Core.Server.Encoding (
-    CodingChoice (NoAcceptableCoding, ServeCoding),
-    ContentCoding (GzipCoding, IdentityCoding),
-    MetadataCompression (GzipWhenAccepted, IdentityOnly),
-    chooseCoding,
-    gzipEncodingHeader,
-    varyAcceptEncoding,
- )
+import Ecluse.Core.Server.Conditional (ETag)
+import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ResponseAction (RunPipeline), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBaseUrl, pdPublicBaseUrl)
 import Ecluse.Core.Server.Fault (RenderEscape (RenderEscape))
-import Ecluse.Core.Server.MetadataGzip (GzipBody (gzipLength), gzipLazyBody, gzipMetadata)
 import Ecluse.Core.Server.MirrorView (mirrorProjectViews, mirrorViewDocuments, publicMirrorCoverage, validateMirrorProject)
 import Ecluse.Core.Server.Pipeline.Diagnostics (logVersionlessRefusal, warnDivergences)
-import Ecluse.Core.Server.Pipeline.Internal (
-    VersionVerdict (..),
-    admitByIntegrity,
-    evalTier,
-    logDenials,
-    packumentServeDecision,
-    recordDenials,
-    recordEffectfulFailures,
-    serveDecisionClass,
-    statusServeDecision,
- )
-import Ecluse.Core.Server.Pipeline.Origin (
-    OriginMiss (MissAbsent, MissUnresolved),
-    OriginResult (..),
-    ReadFailure (ReadInvalid, ReadUnavailable),
-    fetchPrivateOriginObserved,
-    fetchPublicOriginObserved,
-    originManifest,
-    originMiss,
-    readFailureRefusal,
- )
-import Ecluse.Core.Server.Pipeline.Packument.Representation
-import Ecluse.Core.Server.Pipeline.Shared
-import Ecluse.Core.Server.Response (
-    HelpMessage,
-    PackumentStatus (PackumentBadGateway, PackumentDenied, PackumentForbidden, PackumentOk, PackumentServerError, PackumentUnavailable),
-    Refusal,
-    RejectReason (ByPolicy, Unavailable, UpstreamInvalid),
-    Rejection (Rejection),
-    RetryAfter,
-    ServeDecision (Admit, Reject),
-    Transience (WillResolve, WontResolve),
-    mkRefusal,
-    packumentStatus,
-    rejectUnavailable,
-    serveDecisionOf,
- )
-import Ecluse.Core.Server.Response.Summary (detailedRejections)
+import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict, vvDecision), admitByIntegrity, evalTier, logDenials, packumentServeDecision, recordDenials, recordEffectfulFailures, statusServeDecision)
+import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), OriginResult (OriginAbsent, OriginAuthorisationFailure, OriginBudgetExceeded, OriginCooling, OriginNotFound), ReadFailure, fetchPrivateOriginObserved, fetchPublicOriginObserved, originManifest, originMiss)
+import Ecluse.Core.Server.Pipeline.Packument.Answer (PackumentServe (..), answerDigestedMetadataBytes, answerMetadataBytes, answerMetadataConditional)
+import Ecluse.Core.Server.Pipeline.Packument.Refusal (collectDecisions, droppedEveryEntry, firstPartyMissDecision, firstPartyMissReply, malformedEntries, noSurvivors, notFoundReply, privateDecision, unheldMessage)
+import Ecluse.Core.Server.Pipeline.Packument.Replies (PackumentReplies (..), mapPackumentReplies)
+import Ecluse.Core.Server.Pipeline.Packument.Representation (Contribution (Contribution, srcBodyBytes, srcDigest, srcInfo, srcProvenance), assembleServedBody, fingerprintPiece, outputBasisBytes, packumentETag)
+import Ecluse.Core.Server.Pipeline.Shared (edgeTokenMatches, flightOf, forwardedCredential, integrityBelowFloor, integrityMissing, privateAuthorisationRefusal, retryAfterHeaders, shedMessage, trustedIntegrityBelowFloor, trustedIntegrityMissing, unauthorisedMessage, withListingAdmission)
+import Ecluse.Core.Server.Response (RejectReason (UpstreamInvalid), Rejection (Rejection), RetryAfter, ServeDecision (..), mkRefusal, packumentStatus, serveDecisionOf)
 import Ecluse.Core.Server.Route (isHead)
 import Ecluse.Core.Snapshot (Snapshot (..))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (..), timedSeconds)
 import Ecluse.Core.Telemetry.Span (TracingPort, spanPackumentGate)
-
--- | The route-owned ways the ecosystem-neutral packument pipeline may answer.
-data PackumentReplies response = PackumentReplies
-    { packumentDeniedText :: [ServeDecision] -> Text
-    -- ^ Render the refusals of a listing with no survivor and no outage, after status selection.
-    , packumentOk :: ResponseHeaders -> LByteString -> response
-    , packumentNotModified :: ResponseHeaders -> response
-    , packumentUnauthorised :: ResponseHeaders -> Refusal -> response
-    , packumentPrivateRefused :: Int -> ResponseHeaders -> Refusal -> response
-    -- ^ Preserve or collapse the private origin status according to the native protocol.
-    , packumentForbidden :: ResponseHeaders -> Refusal -> response
-    , packumentDenied :: ResponseHeaders -> Refusal -> response
-    -- ^ Answer a listing that admitted nothing because every exclusion was a policy or integrity refusal.
-    , packumentNotFound :: ResponseHeaders -> Refusal -> response
-    , packumentNotAcceptable :: ResponseHeaders -> Refusal -> response
-    , packumentInternal :: ResponseHeaders -> Refusal -> response
-    , packumentBadGateway :: ResponseHeaders -> Refusal -> response
-    , packumentUnavailable :: ResponseHeaders -> Refusal -> response
-    }
 
 -- | Observe checked version and file rejections for native coordinate resolution.
 data DocumentRejectionObserver response = DocumentRejectionObserver
@@ -174,24 +83,6 @@ data DocumentRejectionObserver response = DocumentRejectionObserver
     , coordinateVersions :: Set Text
     -- ^ The versions the coordinate names under this name. Mirror coverage is checked for these alone.
     }
-
--- | Change only response construction while retaining shared admission and refusal decisions.
-mapPackumentReplies :: (a -> b) -> PackumentReplies a -> PackumentReplies b
-mapPackumentReplies convert replies =
-    PackumentReplies
-        { packumentDeniedText = packumentDeniedText replies
-        , packumentOk = \headers -> convert . packumentOk replies headers
-        , packumentNotModified = convert . packumentNotModified replies
-        , packumentUnauthorised = \headers -> convert . packumentUnauthorised replies headers
-        , packumentPrivateRefused = \code headers -> convert . packumentPrivateRefused replies code headers
-        , packumentForbidden = \headers -> convert . packumentForbidden replies headers
-        , packumentDenied = \headers -> convert . packumentDenied replies headers
-        , packumentNotFound = \headers -> convert . packumentNotFound replies headers
-        , packumentNotAcceptable = \headers -> convert . packumentNotAcceptable replies headers
-        , packumentInternal = \headers -> convert . packumentInternal replies headers
-        , packumentBadGateway = \headers -> convert . packumentBadGateway replies headers
-        , packumentUnavailable = \headers -> convert . packumentUnavailable replies headers
-        }
 
 -- | GET and HEAD use the same gate and merge. HEAD withholds the body.
 packumentAction :: PackumentReplies response -> Method -> PackageName -> ResponseAction response
@@ -218,13 +109,6 @@ headPackument ::
     (response -> IO ResponseReceived) ->
     Handler ResponseReceived
 headPackument = packumentWith PackumentHead
-
-data PackumentServe
-    = -- A @GET@: serve the merged packument body.
-      PackumentFull
-    | -- HEAD shares GET admission and representation headers.
-
-      PackumentHead
 
 data PackumentServing response = PackumentServing
     { psvMode :: PackumentServe
@@ -466,9 +350,8 @@ serveMergedPackument serving evalCtx record privResult pubResult
             for_ dropped $ \(upstream, url, manifest) -> logVersionlessRefusal name upstream url (length (infoInvalidEntries (manifestInfo manifest)))
             noServeableVersions serving (ctxAdvisoryEtag evalCtx) refused [malformedEntries [upstream | (upstream, _, _) <- dropped]]
     origins = [("the private upstream", maybe "" registryUrlText (pdPrivateBaseUrl deps), privResult), ("the public upstream", registryUrlText (pdPublicBaseUrl deps), pubResult)]
-    -- Beside a private 404, a recorded version the public document lacks is gone from both upstreams. It leaves the
-    -- coverage requirement, so a coordinate lookup answers 404 and a listing serves what the public still holds. A
-    -- public outage supplies no document and keeps every recorded version required.
+    -- Beside a private 404, a recorded version the public document lacks is gone from both upstreams and leaves the
+    -- coverage requirement. A public outage supplies no document, so every recorded version stays required.
     goneFromBoth pending = case originManifest pubResult of
         Just manifest | settledAbsence privResult -> Map.keysSet (Map.withoutKeys pending (Map.keysSet (infoVersions (manifestInfo manifest))))
         _ -> Set.empty
@@ -595,48 +478,9 @@ answerPackumentConditional serving sources plan =
     origins = map registryUrlText (maybeToList (pdPrivateBaseUrl deps) <> [pdPublicBaseUrl deps])
     identityTag = packumentETag (pdMountBaseUrl deps) origins (psvName serving) (map fingerprintPiece sources)
 
--- | Finalise bounded native bytes only after current authorisation, admission and validation.
-answerMetadataBytes :: PackumentReplies response -> PackumentDeps -> MemoryTicket -> Request -> ByteString -> Handler response
-answerMetadataBytes replies deps ticket request bytes = answerDigestedMetadataBytes replies deps ticket request (hash bytes) bytes
-
--- | 'answerMetadataBytes' with the caller's SHA-256 of the same bytes, so a caller that also sends it hashes once.
-answerDigestedMetadataBytes :: PackumentReplies response -> PackumentDeps -> MemoryTicket -> Request -> Digest SHA256 -> ByteString -> Handler response
-answerDigestedMetadataBytes replies deps ticket request digest bytes =
-    answerMetadataConditional replies deps ticket request mode (mkStrongETag digest) (pure bytes)
-  where
-    mode = if isHead (requestMethod request) then PackumentHead else PackumentFull
-
--- Choose coding before its validator. An input-derived tag can skip assembly and compression on 304.
-answerMetadataConditional :: PackumentReplies response -> PackumentDeps -> MemoryTicket -> Request -> PackumentServe -> ETag -> IO ByteString -> Handler response
-answerMetadataConditional replies deps ticket request mode identityTag render =
-    case chooseCoding (pdMetadataCompression deps) headers of
-        NoAcceptableCoding ->
-            pure (packumentNotAcceptable replies (represented []) (mkRefusal (pdHelp deps) "the request's Accept-Encoding excludes both gzip and identity"))
-        ServeCoding coding -> case evaluateETag headers (codedETag coding identityTag) of
-            NotModified matched -> pure (packumentNotModified replies (represented [etagHeader matched]))
-            Modified fresh -> do
-                bytes <- liftIO render
-                listing <- liftIO (codedListing ticket coding bytes)
-                pure (packumentResponse replies mode (represented [etagHeader fresh]) listing)
-  where
-    headers = requestHeaders request
-    represented = case pdMetadataCompression deps of
-        GzipWhenAccepted -> varyAcceptEncoding
-        IdentityOnly -> id
-
 -- Once the body exists nothing reaches the reads' documents, so only the output charge stays while it is sent.
 releaseReads :: PackumentServing response -> IO ()
 releaseReads serving = traverse_ (`stepDown` 0) [psvPrivateRead serving, psvPublicRead serving]
-
-data CodedListing
-    = IdentityListing ByteString
-    | GzipListing GzipBody
-
--- The request's ticket pays for the deflater and its output, on a cache hit as on a miss.
-codedListing :: MemoryTicket -> ContentCoding -> ByteString -> IO CodedListing
-codedListing ticket = \case
-    IdentityCoding -> pure . IdentityListing
-    GzipCoding -> fmap GzipListing . gzipMetadata (charge ticket)
 
 -- Distinct private views produce distinct cache keys. A cache miss pays for the merged document and
 -- its encoding before either exists, and wraps a render escape, which breaks the totality contract.
@@ -658,16 +502,6 @@ servedBytes serving sources plan etag =
 renderServedBody :: PackumentDeps -> [Contribution] -> MergePlan -> CachedDoc
 renderServedBody deps = assembleServedBody (pdMetadata deps) (pdMountBaseUrl deps)
 
--- A HEAD states the GET's exact length. A gzip GET states it too, because its length is known before it is sent.
-packumentResponse :: PackumentReplies response -> PackumentServe -> ResponseHeaders -> CodedListing -> response
-packumentResponse replies mode headers = \case
-    IdentityListing bytes -> case mode of
-        PackumentFull -> packumentOk replies headers (LBS.fromStrict bytes)
-        PackumentHead -> packumentOk replies (headers <> [contentLength (BS.length bytes)]) (LBS.fromStrict bytes)
-    GzipListing body -> packumentOk replies (headers <> [gzipEncodingHeader, contentLength (gzipLength body)]) (gzipLazyBody body)
-  where
-    contentLength size = (hContentLength, show size)
-
 noServeableVersions ::
     PackumentServing response ->
     Maybe DbEtag ->
@@ -682,115 +516,6 @@ noServeableVersions serving etag verdicts decisions = do
   where
     metrics = servingMetrics serving
     status = packumentStatus decisions
-
--- | Answer an empty listing, finishing the selected refusal text before writing the reply.
-noSurvivors :: PackumentReplies response -> Maybe HelpMessage -> PackumentStatus -> [ServeDecision] -> response
-noSurvivors replies help status decisions = case status of
-    PackumentOk -> packumentInternal replies [] body
-    PackumentDenied -> packumentDenied replies [] body
-    PackumentForbidden -> packumentForbidden replies [] body
-    PackumentUnavailable retry -> packumentUnavailable replies (retryAfterHeaders retry) body
-    PackumentBadGateway -> packumentBadGateway replies [] body
-    PackumentServerError -> packumentInternal replies [] body
-  where
-    message = case status of
-        PackumentDenied -> packumentDeniedText replies decisions
-        PackumentForbidden -> packumentDeniedText replies decisions
-        _ -> detailedRejections decisions
-
-    !body = mkRefusal help message
-
-collectDecisions :: OriginResult -> OriginResult -> [ServeDecision] -> [ServeDecision]
-collectDecisions privResult pubResult exclusions =
-    privateLeg <> publicDecision pubResult <> exclusions
-  where
-    -- A private 404 leaves the listing to the public origin. A public document the gate refused in full or
-    -- that lists no version settles it, and a failed public read refuses it by its own cause.
-    privateLeg = case (privResult, pubResult) of
-        (OriginNotFound, OriginResolved _) | packumentStatus exclusions == PackumentDenied -> []
-        (OriginNotFound, OriginResolved manifest) | Map.null (infoVersions (manifestInfo manifest)) -> []
-        (OriginNotFound, _) | publicReadFailed pubResult -> []
-        _ -> privateDecision privResult
-
--- The refusal of a listing whose documents dropped every version entry they listed, naming the upstreams that sent them.
-malformedEntries :: [Text] -> ServeDecision
-malformedEntries upstreams =
-    Reject (Rejection UpstreamInvalid ("every version entry from " <> mconcat (intersperse " and " upstreams) <> " was malformed or unusable"))
-
--- Whether a document listed version entries and dropped every one. A dropped tag, time or listing entry is no version.
-droppedEveryEntry :: Manifest -> Bool
-droppedEveryEntry manifest = Map.null (infoVersions info) && any (dropsVersion . invalidKind) (infoInvalidEntries info)
-  where
-    info = manifestInfo manifest
-    dropsVersion = \case
-        InvalidVersionManifest -> True
-        InvalidIndexFile -> True
-        InvalidDistTag -> False
-        InvalidPublishTime -> False
-        InvalidVersionListing -> False
-
-privateDecision :: OriginResult -> [ServeDecision]
-privateDecision = \case
-    OriginBudgetExceeded _ -> [upstreamInvalidDecision]
-    OriginAuthorisationFailure _ -> []
-    OriginResolved _ -> []
-    -- Unless the public origin settled the name or failed with its own cause, a private 404 with no
-    -- public survivor keeps the outage refusal.
-    OriginNotFound -> [neededUpstreamUnavailable Nothing]
-    OriginUnresolved failure -> [readFailureRefusal "the private upstream" neededUpstreamUnavailableMessage failure]
-    OriginCooling retry -> [upstreamCooling retry]
-    OriginNameMismatch -> [upstreamInvalidDecision]
-    -- An unconfigured private leg (a serve-only pure gate) is not an outage:
-    -- nothing was needed, so nothing is unavailable.
-    OriginAbsent -> []
-
--- A public read that failed never reached the gate, so whatever the private side held, its cause
--- refuses the listing as a failed private read would.
-publicDecision :: OriginResult -> [ServeDecision]
-publicDecision = \case
-    OriginBudgetExceeded _ -> [upstreamInvalidDecision]
-    -- The public read is anonymous, so its 401 or 403 is a reply Écluse cannot use, as a 400 is.
-    OriginAuthorisationFailure _ -> [publicReadRefusal ReadInvalid]
-    OriginNameMismatch -> [upstreamInvalidDecision]
-    OriginResolved _ -> []
-    OriginNotFound -> []
-    OriginUnresolved failure -> [publicReadRefusal failure]
-    OriginCooling retry -> [upstreamCooling retry]
-    OriginAbsent -> []
-  where
-    publicReadRefusal = readFailureRefusal "the public upstream" neededUpstreamUnavailableMessage
-
--- Whether the public read failed, so that its cause, not a private 404, decides a listing with nothing admitted.
-publicReadFailed :: OriginResult -> Bool
-publicReadFailed = \case
-    OriginUnresolved _ -> True
-    OriginAuthorisationFailure _ -> True
-    OriginNameMismatch -> True
-    _ -> False
-
-neededUpstreamUnavailable :: Maybe RetryAfter -> ServeDecision
-neededUpstreamUnavailable retry = rejectUnavailable (WillResolve retry) neededUpstreamUnavailableMessage
-
-neededUpstreamUnavailableMessage :: Text
-neededUpstreamUnavailableMessage = "a needed upstream was unavailable"
-
-upstreamInvalidDecision :: ServeDecision
-upstreamInvalidDecision = Reject (Rejection UpstreamInvalid "an upstream returned a packument for a different package")
-
--- | Answer 404 with this cause, recorded as the artifact path records a missing version.
-notFoundReply :: MetricsPort -> PackumentReplies response -> Maybe HelpMessage -> Text -> IO response
-notFoundReply metrics replies help message = do
-    mpServeDecision metrics (serveDecisionClass decision)
-    recordDenials metrics [decision]
-    pure (packumentNotFound replies [] (mkRefusal help message))
-  where
-    decision = rejectUnavailable WontResolve message
-
--- Why a name no configured origin holds is absent, naming only the configured origins.
-unheldMessage :: PackumentDeps -> Text
-unheldMessage deps
-    | isJust (pdPrivateBaseUrl deps) = "neither the private nor the public upstream has the requested package"
-    | otherwise = "the public upstream does not have the requested package"
 
 -- A private origin that was not read refuses every name, so no public namesake stands in for a
 -- private package. Its cause alone sets the status, whatever the public leg did.
@@ -808,39 +533,3 @@ firstPartyMissed serving miss = do
     metrics = servingMetrics serving
     name = psvName serving
     decision = firstPartyMissDecision name miss
-
--- Why a first-party name did not resolve, in the words the client reads.
-firstPartyMissMessage :: PackageName -> OriginMiss -> Text
-firstPartyMissMessage name = \case
-    MissAbsent ->
-        "'"
-            <> rendered
-            <> "' did not resolve from the private upstream, and its namespace is first-party to this deployment, so it is never fetched from the public registry"
-    MissUnresolved (ReadUnavailable _) ->
-        "the private upstream did not answer for '"
-            <> rendered
-            <> "', and its namespace is first-party to this deployment, so no public document may stand in for it"
-    MissUnresolved ReadInvalid ->
-        "the private upstream returned an invalid or unusable reply for '"
-            <> rendered
-            <> "', and its namespace is first-party to this deployment, so no public document may stand in for it"
-  where
-    rendered = renderPackageName name
-
--- | Classify a first-party absence as a policy refusal, and an unread origin by its cause.
-firstPartyMissDecision :: PackageName -> OriginMiss -> ServeDecision
-firstPartyMissDecision name miss = Reject (Rejection reason (firstPartyMissMessage name miss))
-  where
-    reason = case miss of
-        MissAbsent -> ByPolicy firstPartyRule []
-        MissUnresolved (ReadUnavailable retry) -> Unavailable (WillResolve retry)
-        MissUnresolved ReadInvalid -> UpstreamInvalid
-
--- | Render a settled absence as @404@, an unavailable origin as @503@ with its delay, and an invalid reply as @502@.
-firstPartyMissReply :: PackumentReplies response -> Maybe HelpMessage -> PackageName -> OriginMiss -> response
-firstPartyMissReply replies help name miss = case miss of
-    MissAbsent -> packumentNotFound replies [] body
-    MissUnresolved (ReadUnavailable retry) -> packumentUnavailable replies (retryAfterHeaders retry) body
-    MissUnresolved ReadInvalid -> packumentBadGateway replies [] body
-  where
-    body = mkRefusal help (firstPartyMissMessage name miss)
