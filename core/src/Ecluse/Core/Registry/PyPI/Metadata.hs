@@ -80,7 +80,7 @@ readPyPIIndex limits name mode bound table = readJsonWalk bound (pypiIndexWalk l
 
 -- | The production Simple-index walk over a caller's intern table.
 pypiIndexWalk :: Limits -> PackageName -> PyPIRead -> InternTable -> Cursor -> Step PyPIProjection
-pypiIndexWalk limits name mode table = pypiWalk (maxNestingDepth limits) mode (collectField limits) keepsFile claimsEnvelope table (emptyProjection name)
+pypiIndexWalk limits name mode table = pypiWalk (maxNestingDepth limits) mode (\acc field -> Right $! collectField acc field) keepsFile claimsEnvelope table (emptyProjection name)
 
 -- | The packed read returns its final table beside the typed projection and supported files.
 type PyPIFullRead = Walked PyPIProjection
@@ -97,8 +97,8 @@ pypiPackedWalk owed writer build limits name table =
     pypiFullWalk build (maxNestingDepth limits) step keepsFile claimsEnvelope fileStep table (emptyProjection name)
   where
     counted = countingEntries owed retainedEntries
-    step acc field next = counted next (collectField limits acc field)
-    fileStep acc position value next = packedFileStep writer limits acc position value (counted next)
+    step acc field next = counted next (Right $! collectField acc field)
+    fileStep acc position value next = packedFileStep writer acc position value (counted next . Right)
 {-# INLINE pypiPackedWalk #-}
 
 -- | Finish packed full reads without rebuilding file trees for their typed facts.

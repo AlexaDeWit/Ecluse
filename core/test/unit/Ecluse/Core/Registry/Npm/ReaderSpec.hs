@@ -18,7 +18,7 @@ import Ecluse.Core.Registry.JsonStream (StreamResult (..))
 import Ecluse.Core.Registry.Npm.Reader (PackumentRead (..), npmWalk, releaseUniqueFields)
 import Ecluse.Core.Registry.Npm.Streaming (NpmField)
 import Ecluse.Core.Registry.Npm.StreamingProjection (TreeRead, emptyTreeRead, keepsTreeRelease, treeStep)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (TooManyVersions), defaultLimits)
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (TooManyVersions))
 import Ecluse.Test.Package (unscopedNpm)
 import Ecluse.Test.Registry.JsonBytes (damaged, genChunks, genPackumentBytes, releaseKeys)
 import Ecluse.Test.Registry.JsonStream (parseJsonChunks, readOutcome, testTable, walkJsonChunks)
@@ -76,7 +76,7 @@ bothReads production depth selected cap chunks =
     emitted :: Either LimitError (StreamResult (TreeRead, [NpmField])) -> Either LimitError (Int, Either Bool [NpmField])
     emitted = fmap (second (fmap snd)) . readOutcome
     step (projection, events) field = do
-        projected <- treeStep defaultLimits (unscopedNpm "thing") projection field
+        let projected = treeStep (unscopedNpm "thing") projection field
         case cap of
             Just most | length events >= most -> Left (TooManyVersions (length events) most)
             _ -> Right (projected, field : events)

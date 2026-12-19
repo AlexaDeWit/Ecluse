@@ -41,6 +41,8 @@ data ProjectionDriver = ProjectionDriver
     , projectionOtherName :: Text
     , projectionVersions :: [Text]
     , projectionMissingName :: ByteString
+    , projectionCountsVersions :: Bool
+    -- ^ Whether a read refuses past 'maxVersionCount'. A listing read that pays the per-entry floor has no count.
     }
 
 -- | The captured source remains fixed when a test supplies a different response origin.
@@ -102,13 +104,19 @@ metadataProjectionContract provider driver = describe "shared metadata projectio
 
 projectionCountAndSelectionContract :: Text -> ProjectionDriver -> Spec
 projectionCountAndSelectionContract provider driver = do
-    contractExample "version-bound" "rejects two entries above a one-entry version ceiling" $ do
+    contractExample "version-bound" "rejects two entries above a one-entry version ceiling, where the read counts entries" $ do
         let limits = defaultLimits{maxVersionCount = 1}
-            expected = Left (MetadataBoundExceeded (TooManyVersions 2 1))
         length versions `shouldBe` 2
-        fmap void (full limits document) `shouldReturn` expected
-        for_ versions $ \version ->
-            fmap void (selected limits version document) `shouldReturn` expected
+        if projectionCountsVersions driver
+            then do
+                let expected = Left (MetadataBoundExceeded (TooManyVersions 2 1))
+                fmap void (full limits document) `shouldReturn` expected
+                for_ versions $ \version ->
+                    fmap void (selected limits version document) `shouldReturn` expected
+            else do
+                fmap void (full limits document) `shouldReturn` Right ()
+                for_ versions $ \version ->
+                    fmap (fmap isJust) (selected limits version document) `shouldReturn` Right True
     contractExample "missing-version" "returns no details for a missing version" $
         selected defaultLimits "9.9.9" document `shouldReturn` Right Nothing
     contractExample "selected-parity" "projects every selected version identically to the full document" $ do

@@ -67,11 +67,11 @@ spec = do
 defaultLimitsSpec :: Spec
 defaultLimitsSpec =
     describe "defaultLimits" $
-        it "ships a 128 MiB body, a one million version ceiling, 64 nesting levels and fixed one million decoder ceilings" $
+        it "ships a 128 MiB body, a one million version ceiling, 64 nesting levels and fixed one million multipart and mirror-state ceilings" $
             ( (maxMetadataBytes defaultLimits, maxVersionCount defaultLimits, maxNestingDepth defaultLimits)
-            , [archiveEntryCeiling defaultLimits, compressedMemberCeiling defaultLimits, inertNodeCeiling defaultLimits, multipartPartCeiling defaultLimits, mirrorStateFileCeiling defaultLimits]
+            , [multipartPartCeiling defaultLimits, mirrorStateFileCeiling defaultLimits]
             )
-                `shouldBe` ((128 * 1024 * 1024, 1_000_000, 64), replicate 5 1_000_000)
+                `shouldBe` ((128 * 1024 * 1024, 1_000_000, 64), replicate 2 1_000_000)
 
 progressFloorSpec :: Spec
 progressFloorSpec = describe "mkProgressFloor" $ do

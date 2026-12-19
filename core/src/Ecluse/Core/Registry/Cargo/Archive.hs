@@ -21,7 +21,7 @@ import UnliftIO.Exception (evaluate)
 
 import Ecluse.Core.Package.Hash (sha256Hex)
 import Ecluse.Core.Registry (ParseError (..), parseRefusal)
-import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (GzipMembers), withInflatedChunks)
+import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (GzipSequence), withInflatedChunks)
 import Ecluse.Core.Registry.Archive.Tar (TarMember (..), TarScan, scanTar, sourceReader, tarContents, tarMembers)
 import Ecluse.Core.Registry.CachedDocument (estimateValueBytes)
 import Ecluse.Core.Registry.Cargo.Archive.Internal (CargoArchiveMetadata (..))
@@ -110,7 +110,7 @@ archivePass :: Limits -> (Int -> IO ()) -> Text -> Set Text -> ByteString -> IO 
 archivePass limits charge root selected bytes = do
     (decoderCharge, retainedCharge) <- newChargePair charge
     scanTar limits retainedCharge select $ \consume ->
-        withInflatedChunks (GzipMembers (compressedMemberCeiling limits)) decoderCharge bytes (consume . sourceReader)
+        withInflatedChunks GzipSequence decoderCharge bytes (consume . sourceReader)
   where
     select parts = case parts of
         actualRoot : relative | actualRoot == root -> Right (Set.member (T.intercalate "/" relative) selected)

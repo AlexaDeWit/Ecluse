@@ -76,9 +76,8 @@ import Ecluse.Core.Registry.ServedDocument (RenderRefused, rebaseArtifactUrl)
 import Ecluse.Core.Registry.WireSupport (checkNameAgreement, parsePublishTime)
 import Ecluse.Core.Security (
     BodyLimit (MetadataBodyLimit),
-    LimitError (BodyTooLarge, TooDeeplyNested, TooManyVersions),
+    LimitError (BodyTooLarge, TooDeeplyNested),
     Limits (maxMetadataBytes, maxNestingDepth, maxVersionCount),
-    checkVersionCountOf,
     defaultLimits,
  )
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
@@ -318,14 +317,13 @@ integratedFactsSpec = describe "production direct facts against the frozen base"
         (withoutAuthor, _) <- expectRight (directFullRead defaultLimits (unscopedNpm "thing") (bodyLimit [absent]) [absent])
         map (fieldAt "author" . invalidValue) (infoInvalidEntries withoutAuthor) `shouldBe` [Nothing]
 
-    it "counts duplicate keys before name validation" $ do
+    it "reads duplicate keys through to name validation, whatever maxVersionCount says" $ do
         let body = "{\"name\":\"different\",\"versions\":{\"alias\":" <> policyRelease [] <> ",\"alias\":null}}"
             name = unscopedNpm "thing"
             readWith limits bytes = directFullRead limits name (bodyLimit [bytes]) [bytes]
-        assertIntegrated defaultLimits{maxVersionCount = 1} body
-        readWith defaultLimits{maxVersionCount = 1} body `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
-        assertIntegrated defaultLimits{maxVersionCount = 2} body
-        readWith defaultLimits{maxVersionCount = 2} body `shouldBe` Left (MetadataNameMismatch "different")
+        for_ [defaultLimits{maxVersionCount = 1}, defaultLimits] $ \limits -> do
+            assertIntegrated limits body
+            readWith limits body `shouldBe` Left (MetadataNameMismatch "different")
 
     it "preserves first versions, containers, timestamps, tags and malformed first fields" $
         for_ duplicateBodies (assertIntegrated defaultLimits)
@@ -386,7 +384,7 @@ baseFullRead limits name bound chunks = do
         let Interned authorKey withKey = internName (decodedName "author") (testTable releaseUniqueFields)
             Interned author seeded = internName (decodedName pointer) withKey
         writer <- newWriter (Just (authorKey, author))
-        pure (npmWalk writer (maxNestingDepth limits) WholePackument (basePackedStep writer limits name) baseKeepsPackedRelease seeded baseEmptyPackedRead)
+        pure (npmWalk writer (maxNestingDepth limits) WholePackument (basePackedStep writer name) baseKeepsPackedRelease seeded baseEmptyPackedRead)
 
 policyRelease :: [(Text, Value)] -> ByteString
 policyRelease fields = rawObject (fields <> [("name", String "thing"), ("version", String "wire-version"), ("dist", object ["tarball" .= ("https://registry.npmjs.org/thing/-/one.tgz" :: Text)])])
@@ -495,9 +493,9 @@ projectNpmVersionSpec = describe "projectNpmVersion" $ do
         selectedDetails (defaultLimits{maxNestingDepth = 2}) (unscopedNpm "is-odd") (mkVersion Npm "1.0.0") (richPackumentBytes "is-odd" ["1.0.0"])
             `shouldBe` Left (MetadataBoundExceeded (TooDeeplyNested 2))
 
-    it "stops at the version ceiling before completing name validation" $
+    it "completes name validation past maxVersionCount, which bounds no npm listing read" $
         selectedDetails (defaultLimits{maxVersionCount = 1}) (unscopedNpm "is-odd") (mkVersion Npm "1.0.0") (richPackumentBytes "is-even" ["1.0.0", "2.0.0"])
-            `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+            `shouldBe` Left (MetadataNameMismatch "is-even")
 
     it "reads the document's own dist-tags.latest, matching the full projection" $ do
         let versions = ["1.0.0", "2.1.3"]
@@ -734,10 +732,10 @@ baseEmptyProjection =
         }
 baseKeepsRelease :: BaseNpmProjection -> Text -> Bool
 baseKeepsRelease acc key = baseProjectedActiveContainer acc == Just VersionsContainer && Map.notMember key (baseProjectedVersions acc)
-baseCollectRelease :: Limits -> BaseNpmProjection -> NpmFieldOf release -> Text -> BaseTypedRelease -> Either LimitError BaseNpmProjection
-baseCollectRelease limits acc field key typed = (\counted -> counted{baseProjectedVersions = Map.insert key typed (baseProjectedVersions counted)}) <$> baseCollectField limits acc field
-baseCollectField :: Limits -> BaseNpmProjection -> NpmFieldOf release -> Either LimitError BaseNpmProjection
-baseCollectField limits acc = \case
+baseCollectRelease :: BaseNpmProjection -> NpmFieldOf release -> Text -> BaseTypedRelease -> Either LimitError BaseNpmProjection
+baseCollectRelease acc field key typed = (\counted -> counted{baseProjectedVersions = Map.insert key typed (baseProjectedVersions counted)}) <$> baseCollectField acc field
+baseCollectField :: BaseNpmProjection -> NpmFieldOf release -> Either LimitError BaseNpmProjection
+baseCollectField acc = \case
     IgnoredField -> Right acc{baseProjectedActiveContainer = Nothing}
     BeginContainer container ->
         Right
@@ -754,10 +752,7 @@ baseCollectField limits acc = \case
                 }
     NameField value -> Right acc{baseProjectedName = baseProjectedName acc <|> Just value}
     VersionField _ _ | baseProjectedActiveContainer acc /= Just VersionsContainer -> Right acc
-    VersionField _ _ -> do
-        let count = baseProjectedCount acc + 1
-        checkVersionCountOf limits count
-        pure acc{baseProjectedCount = count}
+    VersionField _ _ -> Right acc{baseProjectedCount = baseProjectedCount acc + 1}
     TimeField _ _ | baseProjectedActiveContainer acc /= Just TimeContainer -> Right acc
     TimeField key _ | Map.member key (baseProjectedTimes acc) -> Right acc
     TimeField key value ->
@@ -816,8 +811,8 @@ baseEmptyPackedRead = BasePackedRead baseEmptyProjection []
 baseKeepsPackedRelease :: BasePackedRead -> Text -> Bool
 baseKeepsPackedRelease (BasePackedRead acc _) = baseKeepsRelease acc
 
-basePackedStep :: Writer st -> Limits -> PackageName -> BasePackedRead -> NpmFieldOf () -> (Either LimitError BasePackedRead -> ST st r) -> ST st r
-basePackedStep writer limits name (BasePackedRead acc heldReleases) field next = case field of
+basePackedStep :: Writer st -> PackageName -> BasePackedRead -> NpmFieldOf () -> (Either LimitError BasePackedRead -> ST st r) -> ST st r
+basePackedStep writer name (BasePackedRead acc heldReleases) field next = case field of
     VersionField key (Just ())
         | baseKeepsRelease acc key -> do
             sealed <- sealValue writer tarballHole
@@ -827,12 +822,12 @@ basePackedStep writer limits name (BasePackedRead acc heldReleases) field next =
                 Left reason -> (\whole original -> baseInvalidRelease key (asRead original whole) reason) <$> decodeWhole writer sealed <*> replacedMember writer
             let !release = if baseRebases picked then sealed else withoutHole sealed
             next $! do
-                kept <- baseCollectRelease limits acc field key typed
+                kept <- baseCollectRelease acc field key typed
                 pure (BasePackedRead kept ((key, release) : heldReleases))
         | otherwise -> discard writer >> unchanged
     _ -> unchanged
   where
-    unchanged = next $! (`BasePackedRead` heldReleases) <$> baseCollectField limits acc field
+    unchanged = next $! (`BasePackedRead` heldReleases) <$> baseCollectField acc field
     asRead original = \case
         Object fields -> Object (maybe (KeyMap.delete "author") (KeyMap.insert "author") original fields)
         other -> other
@@ -867,6 +862,7 @@ projectionDriver =
         , projectionOtherName = "is-even"
         , projectionVersions = ["1.0.0", "2.0.0"]
         , projectionMissingName = BL.toStrict (encode (object ["versions" .= object []]))
+        , projectionCountsVersions = False
         }
 
 -- | The authority of every tarball URL in 'richVersionObject'.

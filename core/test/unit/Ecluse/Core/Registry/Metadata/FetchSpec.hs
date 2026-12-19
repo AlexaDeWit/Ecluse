@@ -81,6 +81,7 @@ registered =
                     [(version, versionValue (versionSpec "thing" version (base <> "/thing/-/thing-" <> version <> ".tgz"))) | version <- versions]
                     [Key.fromText version .= ("2020-01-01T00:00:00.000Z" :: Text) | version <- versions]
                     []
+        , rdCountsVersions = False
         }
     , ReadFixture
         { rdEcosystem = adapterEcosystem pypiAdapter
@@ -91,6 +92,7 @@ registered =
         , rdDiscovery = Nothing
         , rdDocument = \name padding -> "{\"meta\":{\"api-version\":\"1.0\"},\"name\":\"" <> name <> "\",\"files\":[]" <> paddingMember padding
         , rdReleases = \_ versions -> toStrict (encode (simpleIndex "thing" (filesNamed ["thing-" <> version <> ".tar.gz" | version <- versions])))
+        , rdCountsVersions = False
         }
     , ReadFixture
         { rdEcosystem = Cargo
@@ -103,6 +105,7 @@ registered =
         , rdDiscovery = Just discovery
         , rdDocument = \name padding -> cargoRow (decodeUtf8 name) "0.0.0" padding
         , rdReleases = \_ versions -> BS.intercalate "\n" [cargoRow "thing" version 0 | version <- versions]
+        , rdCountsVersions = True
         }
     , ReadFixture
         { rdEcosystem = RubyGems
@@ -115,6 +118,7 @@ registered =
         , rdDiscovery = Nothing
         , rdDocument = \_ padding -> rubyRows ["0.0.0"] padding
         , rdReleases = \_ versions -> rubyRows versions 0
+        , rdCountsVersions = True
         }
     ]
   where

@@ -243,9 +243,11 @@ heldSpec eco = describe "held chunks, against the response" $ do
             (full, selected) <- bothWays eco defaultLimits (const pass) (const (rdDocument eco "other" 0))
             assertHeldFailure eco (MetadataNameMismatch "other") full selected
 
-    fetchCase eco "held-version-bound" "reports a version count over the limit as a bound the walk raised" $ do
+    fetchCase eco "held-version-bound" "reports a version count over the limit as a bound the walk raised, where the read counts entries" $ do
         (full, _) <- bothWays eco defaultLimits{maxVersionCount = 1} (const pass) (\base -> rdReleases eco base ["1.2.3", "2.3.4"])
-        void full `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+        if rdCountsVersions eco
+            then void full `shouldBe` Left (MetadataBoundExceeded (TooManyVersions 2 1))
+            else void full `shouldBe` Right ()
 
 {- The full and selected reads of one served document under the limits, from the response and from
 the same bytes held in three chunks. The held reads must equal the response's. -}
@@ -294,6 +296,8 @@ data ReadFixture = ReadFixture
     -- ^ A valid named document with that many padding bytes.
     , rdReleases :: Text -> [Text] -> ByteString
     -- ^ A document for @thing@ with these releases, whose artifacts an origin at the base URL honours.
+    , rdCountsVersions :: Bool
+    -- ^ Whether a full read refuses past 'maxVersionCount'. A read that pays the per-entry floor has no count.
     }
 
 thing :: ReadFixture -> PackageName

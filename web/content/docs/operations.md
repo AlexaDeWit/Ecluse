@@ -641,9 +641,11 @@ The controls serve different purposes:
 | Cache budget | How much eligible metadata the selected provider retains locally |
 | Runtime heap ceiling | The heap limit applied to the process |
 
-The structural limit keys are `limits.maxVersionCount` and `limits.maxNestingDepth`. Archive,
-compression, Marshal, YAML, multipart and mirror-state decoders use fixed internal ceilings, which
-no key sets.
+The structural limit keys are `limits.maxVersionCount` and `limits.maxNestingDepth`. Multipart and
+mirror-state decoders use fixed internal ceilings, which no key sets. Archive and compression
+decoders have no count, because their bytes and charges bound them, and a Marshal or YAML decode may
+do node work up to an eighth of `limits.maxMetadataBytes`. npm and PyPI listing reads have no count
+either: their bytes and per-entry memory floor bound them.
 
 A larger count bound lets more requests share public reads and wait for upstreams.
 Private listings still parse per-request, so more concurrency can increase their memory use and latency.

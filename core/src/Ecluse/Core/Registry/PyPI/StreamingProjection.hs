@@ -34,7 +34,6 @@ import Ecluse.Core.Registry.PyPI.Project (FilenameMemo, ProjectedFile, filenameM
 import Ecluse.Core.Registry.PyPI.Streaming (PyPIField (..))
 import Ecluse.Core.Registry.PyPI.Wire (IndexFile (ifEntryKey, ifFilename, ifUrl), checkApiVersion, decodeIndexFiles)
 import Ecluse.Core.Registry.ServedDocument (artifactUrlPacked)
-import Ecluse.Core.Security (LimitError, Limits, checkVersionCountOf)
 
 -- | Pending files wait for the reported name so member order cannot change the package identity.
 data PyPIProjection = PyPIProjection
@@ -70,26 +69,26 @@ claimsEnvelope acc key = KeyMap.member (Key.fromText key) (projectedEnvelope acc
 retainedEntries :: PyPIProjection -> RetainedEntries
 retainedEntries acc = RetainedEntries (projectedReleases acc) (projectedOthers acc)
 
--- | Take one field. A file refuses the read at the first file position past the version ceiling.
-collectField :: Limits -> PyPIProjection -> PyPIField -> Either LimitError PyPIProjection
-collectField limits acc = \case
-    IgnoredField -> Right acc
+{- | Take one field. No file count bounds the listing read: its bytes and the per-entry floor bound
+the files it holds.
+-}
+collectField :: PyPIProjection -> PyPIField -> PyPIProjection
+collectField acc = \case
+    IgnoredField -> acc
     EnvelopeField key value
-        | KeyMap.member (Key.fromText key) (projectedEnvelope acc) -> Right acc
-        | otherwise -> Right acc{projectedEnvelope = KeyMap.insert (Key.fromText key) value (projectedEnvelope acc)}
+        | KeyMap.member (Key.fromText key) (projectedEnvelope acc) -> acc
+        | otherwise -> acc{projectedEnvelope = KeyMap.insert (Key.fromText key) value (projectedEnvelope acc)}
     -- The walk reports items only for an envelope key no earlier occurrence has claimed.
-    EnvelopeItem _ -> Right acc{projectedOthers = projectedOthers acc + 1}
-    FilesShape valid -> Right acc{projectedFilesSeen = True, projectedFilesActive = not (projectedFilesSeen acc), projectedShape = projectedShape acc && (projectedFilesSeen acc || valid)}
-    VersionsShape valid -> Right acc{projectedVersionsSeen = True, projectedVersionsActive = not (projectedVersionsSeen acc), projectedShape = projectedShape acc && (projectedVersionsSeen acc || valid)}
+    EnvelopeItem _ -> acc{projectedOthers = projectedOthers acc + 1}
+    FilesShape valid -> acc{projectedFilesSeen = True, projectedFilesActive = not (projectedFilesSeen acc), projectedShape = projectedShape acc && (projectedFilesSeen acc || valid)}
+    VersionsShape valid -> acc{projectedVersionsSeen = True, projectedVersionsActive = not (projectedVersionsSeen acc), projectedShape = projectedShape acc && (projectedVersionsSeen acc || valid)}
     InvalidVersionField position value
         | projectedVersionsActive acc ->
-            Right acc{projectedVersionDrops = mkInvalidEntry InvalidVersionListing (show position) value "expected a version string" : projectedVersionDrops acc, projectedOthers = projectedOthers acc + 1}
-        | otherwise -> Right acc
+            acc{projectedVersionDrops = mkInvalidEntry InvalidVersionListing (show position) value "expected a version string" : projectedVersionDrops acc, projectedOthers = projectedOthers acc + 1}
+        | otherwise -> acc
     FileField position raw
-        | projectedFilesActive acc -> do
-            checkVersionCountOf limits (position + 1)
-            Right (maybe acc (\value -> retainFile position value acc) raw)
-        | otherwise -> Right acc
+        | projectedFilesActive acc -> maybe acc (\value -> retainFile position value acc) raw
+        | otherwise -> acc
 
 -- The served file, or its invalid-entry diagnostic, under its source position.
 retainFile :: Int -> Value -> PyPIProjection -> PyPIProjection
@@ -104,21 +103,20 @@ retainFileFact served current file =
         !projected = projectFile file coordinate
      in current{projectedFiles = (projected, served) : projectedFiles current, projectedMemo = memo, projectedReleases = projectedReleases current + 1}
 
--- | Refuse at the first file position past the version ceiling. Decode a whole file only for its invalid-entry diagnostic.
-packedFileStep :: Writer st -> Limits -> PyPIProjection -> Int -> FileValue -> (Either LimitError PyPIProjection -> ST st r) -> ST st r
-packedFileStep writer limits acc position value next
-    | not (projectedFilesActive acc) = discard writer >> next (Right acc)
-    | Left fault <- checkVersionCountOf limits (position + 1) = discard writer >> next (Left fault)
+-- | Pack a file the listing keeps. Decode a whole file only for its invalid-entry diagnostic.
+packedFileStep :: Writer st -> PyPIProjection -> Int -> FileValue -> (PyPIProjection -> ST st r) -> ST st r
+packedFileStep writer acc position value next
+    | not (projectedFilesActive acc) = discard writer >> next acc
     | otherwise = do
         packed <- sealValue writer urlHole
         case value of
             FileValue (Just file) -> do
                 let !indexed = file{ifEntryKey = ArrayEntry position}
                     !served = artifactUrlPacked (Just (ifUrl file)) packed
-                next (Right $! retainFileFact (PackedFile served) acc indexed)
+                next $! retainFileFact (PackedFile served) acc indexed
             _ -> do
                 diagnostic <- decodeWhole writer packed
-                next (Right $! retainFile position diagnostic acc)
+                next $! retainFile position diagnostic acc
 
 -- | Check protocol, name and shape, then project the source's retained files.
 finishProjection :: PackageName -> PyPIProjection -> Either MetadataError (PackageInfo, SimpleDocument)

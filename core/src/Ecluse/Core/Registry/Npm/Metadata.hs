@@ -89,7 +89,7 @@ readNpmPackument limits name mode bound table = readJsonWalk bound (npmPackument
 
 -- | The production packument walk into aeson's tree over a caller's intern table.
 npmPackumentWalk :: Limits -> PackageName -> PackumentRead -> InternTable -> Cursor -> Step (Walked TreeRead)
-npmPackumentWalk limits name mode table = npmWalk Trees (maxNestingDepth limits) mode (pureStep (treeStep limits name)) keepsTreeRelease table emptyTreeRead
+npmPackumentWalk limits name mode table = npmWalk Trees (maxNestingDepth limits) mode (pureStep (\acc field -> Right $! treeStep name acc field)) keepsTreeRelease table emptyTreeRead
 
 -- | What a full read finishes with: the read's table, and its typed facts and packed releases.
 type NpmFullRead = Walked PackedRead
@@ -110,7 +110,7 @@ npmFullTable base name table0 = (seeded,) <$> newVersionWriter (Just (authorKey,
 npmFullWalk :: PrimVar st Int -> VersionWriter st -> Limits -> PackageName -> InternTable -> Cursor -> ST st (Steps (ST st) NpmFullRead)
 npmFullWalk owed writer limits name table = npmWalk writer (maxNestingDepth limits) WholePackument step keepsPackedRelease table emptyPackedRead
   where
-    step acc field next = packedStep writer limits name acc field (countingEntries owed retainedEntries next)
+    step acc field next = packedStep writer name acc field (countingEntries owed retainedEntries next . Right)
 {-# INLINE npmFullWalk #-}
 
 finishNpmFull :: Limits -> PackageName -> Text -> StreamResult NpmFullRead -> Either MetadataError (PackageInfo, CachedDoc)

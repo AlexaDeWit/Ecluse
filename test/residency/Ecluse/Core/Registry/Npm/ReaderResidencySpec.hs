@@ -40,7 +40,7 @@ spec = describe "npmWalk live bytes" $ do
 
 -- A selected read builds aeson's tree, and a full read packs each release as production does.
 selectedRead, fullRead :: ByteString -> IO Integer
-selectedRead = heldDuring (npmWalk Trees 64 (OneRelease "1.0.0") (pureStep (treeStep defaultLimits thing)) keepsTreeRelease (testTable releaseUniqueFields) emptyTreeRead)
+selectedRead = heldDuring (npmWalk Trees 64 (OneRelease "1.0.0") (pureStep (\acc field -> Right $! treeStep thing acc field)) keepsTreeRelease (testTable releaseUniqueFields) emptyTreeRead)
 fullRead = heldWritingDuring (npmFullTestWalk defaultLimits thing "https://registry.npmjs.org")
 
 thing :: PackageName

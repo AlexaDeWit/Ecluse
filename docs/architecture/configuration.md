@@ -332,8 +332,15 @@ with RAM.
 | `maxNestingDepth` | Recursion while decoding, and tar path depth and link chains | Source bytes do not bound depth or link chains |
 | `maxVersionCount` | The versions the Dredger gathers for one package across store listing pages | That work has no deadline, and no byte bound across pages |
 | `maxVersionCount` | The versions one mirror-state record holds | A pre-scan counts them before the record decodes |
-| `maxVersionCount` | Source entry positions on every listing read, which refuses at the first entry past it | Per-byte charges are calibrated on realistic listings, so a dense npm or PyPI listing can retain more than its bytes pay for |
-| Fixed ceilings in code | Tar and ZIP entries, gzip and bzip2 members, Marshal and YAML nodes, multipart parts, mirror-state files, and RubyGems directory gem names | Bytes and per-entry charges already bound this work, so it has no key |
+| `maxVersionCount` | Source entry positions on a Cargo or RubyGems listing read, which refuses at the first entry past it | Those reads pay no per-entry floor, so a dense listing could retain more than its bytes pay for |
+| `maxVersionCount` | The entries of one version list | The list keeps a set of versions that no per-entry floor charges |
+| Fixed ceilings in code | Multipart parts, mirror-state files, and RubyGems directory gem names | No per-entry charge covers a part, a file or a name yet, so each keeps a count that no key sets |
+
+npm and PyPI listing reads have no count. Their bytes bound them, and the per-entry floor charges
+every entry they hold, so a dense listing pays for what it retains. Tar and ZIP entries and gzip and
+bzip2 members have no count either: the inflated or compressed bytes bound how many there are, and
+each decoder charges its workspace as it reads. A Marshal or YAML decode may do node work up to an
+eighth of `maxMetadataBytes`.
 
 Resolution remains role-agnostic across proxy, Pilot, and Dredger. The body bounds name their
 operations separately:

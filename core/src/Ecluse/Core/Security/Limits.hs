@@ -46,15 +46,12 @@ data Limits = Limits
     , maxMirrorArtifactBytes :: Int
     -- ^ Artifact bytes buffered for mirror verification and publication.
     , maxVersionCount :: Int
-    -- ^ Source entry positions in one package's metadata, and its inventory across Dredger pages.
+    {- ^ Source entry positions in one Cargo or RubyGems package's metadata, the entries of one
+    version list or store inventory across Dredger pages, and one mirror-state record's versions.
+    npm and PyPI listings have no count: their bytes and per-entry floor bound them.
+    -}
     , maxNestingDepth :: Int
     -- ^ Retained JSON nesting depth. Skipped metadata fields do not use this bound.
-    , archiveEntryCeiling :: Int
-    -- ^ Members of one inspected tar archive, or entries of one ZIP archive.
-    , compressedMemberCeiling :: Int
-    -- ^ gzip or bzip2 members of one compressed archive.
-    , inertNodeCeiling :: Int
-    -- ^ Nodes and alias or reference work of one Marshal or YAML decode, and one declared collection length.
     , multipartPartCeiling :: Int
     -- ^ Parts of one multipart upload.
     , mirrorStateFileCeiling :: Int
@@ -73,9 +70,6 @@ defaultLimits =
         , maxMirrorArtifactBytes = 12 * 1024 * 1024
         , maxVersionCount = 1_000_000
         , maxNestingDepth = 64
-        , archiveEntryCeiling = 1_000_000
-        , compressedMemberCeiling = 1_000_000
-        , inertNodeCeiling = 1_000_000
         , multipartPartCeiling = 1_000_000
         , mirrorStateFileCeiling = 1_000_000
         , progressFloor = ProgressFloor (fromInteger (toMicros 10)) (1024 * 1024) (fromInteger (toMicros (fromIntegral serveCapSeconds)))

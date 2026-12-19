@@ -199,7 +199,7 @@ spec = describe "npmFields" $ do
                 ( parseJsonChunks
                     (MetadataBodyLimit (BS.length body))
                     (npmFields (maxNestingDepth defaultLimits) FullRead)
-                    (treeStep defaultLimits name)
+                    (\acc field -> Right (treeStep name acc field))
                     emptyTreeRead
                     (byteChunks body)
                 )
@@ -213,7 +213,7 @@ spec = describe "npmFields" $ do
                 ( parseJsonChunks
                     (MetadataBodyLimit (BS.length body))
                     (npmFields (maxNestingDepth defaultLimits) (SelectedRead "absent"))
-                    (treeStep defaultLimits name)
+                    (\acc field -> Right (treeStep name acc field))
                     emptyTreeRead
                     [body]
                 )

@@ -80,6 +80,7 @@ projectionDriver =
                 , projectionOtherName = "foreign"
                 , projectionVersions = ["1.0.0", "2.0.0"]
                 , projectionMissingName = "missing delimiter"
+                , projectionCountsVersions = True
                 }
         , callerOrigin = origin
         , callerFullAt = fullAt

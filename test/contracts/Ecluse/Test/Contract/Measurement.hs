@@ -74,7 +74,6 @@ obligations =
         , "retention/pypi/selected/members"
         , "retention/pypi/selected/other-releases"
         , "retention/pypi/full/members"
-        , "retention/pypi/full/past-limit"
         , "retention/pypi/full/repeated-envelope"
         ]
     , required

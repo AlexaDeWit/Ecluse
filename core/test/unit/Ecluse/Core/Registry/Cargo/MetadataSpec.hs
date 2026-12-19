@@ -140,6 +140,7 @@ projectionDriver =
         , projectionOtherName = "foreign"
         , projectionVersions = ["1.0.0", "2.0.0"]
         , projectionMissingName = toStrict (encode (Object (KeyMap.delete "name" (fields "4.0.0"))))
+        , projectionCountsVersions = True
         }
   where
     origin = "https://index.crates.io"

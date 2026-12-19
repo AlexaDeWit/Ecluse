@@ -5,7 +5,6 @@
 -- | Policy timestamps and artifact coordinates stay joined to their source release key.
 module Ecluse.Core.Registry.Npm.StreamingProjectionSpec (spec) where
 
-import Control.Monad (foldM)
 import Data.Aeson (Value (Null, Number, String), object, parseJSON, (.=))
 import Data.Aeson.Types (parseEither)
 import Data.Map.Strict qualified as Map
@@ -23,7 +22,6 @@ import Ecluse.Core.Registry.Npm.Filter (assembleMergedPackument)
 import Ecluse.Core.Registry.Npm.Metadata (selectNpmVersionDoc)
 import Ecluse.Core.Registry.Npm.Streaming (NpmContainer (..), NpmField, NpmFieldOf (..))
 import Ecluse.Core.Registry.Npm.StreamingProjection
-import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Snapshot (Snapshot (..))
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Json (fieldAt, withKeys)
@@ -115,8 +113,7 @@ publishedAt value = (\(info, _) -> Map.lookup "1.0.0" (infoVersions info) >>= pk
 
 project :: [NpmField] -> Either Text (PackageInfo, Value)
 project fields = do
-    collected <- first show (foldM (treeStep defaultLimits name) emptyTreeRead fields)
-    first show (finishTree name "See source" collected)
+    first show (finishTree name "See source" (foldl' (treeStep name) emptyTreeRead fields))
   where
     name = unscopedNpm "thing"
 
