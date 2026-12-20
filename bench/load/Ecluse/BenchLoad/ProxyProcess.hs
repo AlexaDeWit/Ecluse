@@ -316,19 +316,36 @@ launch settings shape root dir publicPort privatePort = do
     capabilities <- getNumCapabilities
     base <- getEnvironment
     manager <- newManager defaultManagerSettings{managerResponseTimeout = responseTimeoutMicro 60_000_000}
+    traceDir <- lookupEnv "BENCH_LOAD_STRACE_DIR"
     let environment = proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort) publicPort privatePort base
-        commandIn = \case
+        traceFile attempt = (</> ("strace-" <> show port <> "-" <> show attempt)) <$> traceDir
+        commandIn tf = \case
             Nothing -> proc self [serveProxyFlag]
             -- The shell joins the cgroup and then becomes the proxy, so the boot already sees its limits.
-            Just cg -> proc "/bin/sh" ["-c", "echo $$ > \"$0\" && exec \"$@\"", cg </> "cgroup.procs", self, serveProxyFlag]
+            Just cg -> case tf of
+                Nothing -> proc "/bin/sh" ["-c", "echo $$ > \"$0\" && exec \"$@\"", cg </> "cgroup.procs", self, serveProxyFlag]
+                -- EXPERIMENT (#1931): record every failed thread, memory or exec call of the boot.
+                Just f ->
+                    proc
+                        "/bin/sh"
+                        [ "-c"
+                        , "echo $$ > \"$0\" && f=\"$1\" && shift && exec strace --seccomp-bpf -f -qq -tt -e trace=clone,clone3,mmap,mprotect,munmap,execve,set_robust_list,rseq,sched_setaffinity,prlimit64 -e status=failed -o \"$f\" \"$@\""
+                        , cg </> "cgroup.procs"
+                        , f
+                        , self
+                        , serveProxyFlag
+                        ]
         bootAttempt attempt = do
             cgroup <- acquireCgroup shape (psTuning settings) root attempt
-            outcome <- bootDrained manager 1200 port (setEnv environment (commandIn cgroup)) `onException` traverse_ retireCgroup cgroup
+            let tf = traceFile attempt
+            outcome <- bootDrained manager 1200 port (setEnv environment (commandIn tf cgroup)) `onException` traverse_ retireCgroup cgroup
             case outcome of
                 Right drained -> pure (Right (drained, cgroup))
                 Left failure -> do
                     -- Read the failed attempt's cgroup before it goes.
-                    diagnostic <- guardDiagnostic (bootDiagnostic cgroup)
+                    diagnostic0 <- guardDiagnostic (bootDiagnostic cgroup)
+                    traced <- maybe (pure Nothing) readIfExists tf
+                    let diagnostic = diagnostic0 <> "\nfailed calls (strace):\n" <> fromMaybe "(no trace)" traced
                     traverse_ retireCgroup cgroup
                     pure (Left (failure, diagnostic))
     (retries, booting) <- retryingBoot 2_000_000 (TIO.hPutStrLn stderr) bootAttempt

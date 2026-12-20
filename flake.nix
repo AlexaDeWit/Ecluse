@@ -698,7 +698,7 @@
         # without a closure that genuinely differs, because a second closure means a
         # second cache entry to warm and evict.
         ciShellInputs =
-          toolchainInputs ++ gateInputs ++ opsInputs ++ benchInputs;
+          toolchainInputs ++ gateInputs ++ opsInputs ++ benchInputs ++ [ pkgs.strace ];
       in {
         packages = {
           default = ecluse;

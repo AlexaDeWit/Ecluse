@@ -135,6 +135,9 @@ jobs:
 
       - name: Run load tests
         id: measure
+        env:
+          # EXPERIMENT (#1931): trace failed calls in each cgroup-bound proxy boot.
+          BENCH_LOAD_STRACE_DIR: ${{ runner.temp }}
         run: nix develop .#ci --command task performance:load-measure
 
       - name: Record load evidence
