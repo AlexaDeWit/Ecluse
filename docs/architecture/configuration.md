@@ -47,13 +47,15 @@ its own host. It drops a plaintext tarball on any other host and skips that vers
 ### The TLS trust store
 
 The CA bundle decides which servers Écluse believes, and Écluse has no second check behind it: it
-verifies neither Certificate Transparency nor revocation. Its TLS stack (`crypton-x509-store`) also
-takes every certificate in the `SSL_CERT_FILE` bundle as a trust anchor for servers and ignores
-OpenSSL trust rules. A `TRUSTED CERTIFICATE` block that rejects servers still anchors a server
-chain. So the distroless image ships one bundle of plain certificates: the roots NSS trusts for TLS
-servers, minus the roots that eMudhra's compromised intermediate CAs chain to and the other emSign
-roots Mozilla removed with them. The release build refuses an image whose bundle holds a trust-rule
-block or one of those roots.
+verifies neither Certificate Transparency nor revocation. Its TLS stack (`crypton-x509-system`) also
+takes every plain certificate in the `SSL_CERT_FILE` bundle, and in each directory `SSL_CERT_DIR`
+lists, as a trust anchor for servers. It skips a `TRUSTED CERTIFICATE` block, whose OpenSSL trust
+rules it cannot read, so a root held only in such a block is not trusted at all. So the distroless
+image ships one bundle of plain certificates, sets `SSL_CERT_FILE` to it and leaves `SSL_CERT_DIR`
+unset. The bundle holds the roots NSS trusts for TLS servers, minus the roots that eMudhra's
+compromised intermediate CAs chain to and the other emSign roots Mozilla removed with them. The
+release build refuses an image whose bundle holds a trust-rule block or one of those roots, or whose
+configuration sets `SSL_CERT_DIR`.
 [Trusted certificate authorities](https://ecluse-proxy.com/docs/deployment/#trusted-certificate-authorities)
 lists the roots and covers a bundle an operator brings.
 

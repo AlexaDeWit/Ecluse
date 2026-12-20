@@ -133,20 +133,20 @@
         transportOverlay = hself: _hsuper:
           let fromHackage = hackageNoCheck hself;
           in {
-            warp = fromHackage "warp" "3.4.16"
-              "03sn2vjpy99xhkj7yi80hc00hr7aaskwjypv6crknj1arhc7h4pd";
+            warp = fromHackage "warp" "3.4.22"
+              "sha256-nra+JksA+joLcN7XEeG4OfOBHPFK/ZqhsqM11uAEcs0=";
             wai = fromHackage "wai" "3.2.5"
               "17ay74pj72jhzvs60xqmhx50qrc0779mac3a1f4vfnfmp57z8s1y";
-            http2 = fromHackage "http2" "5.4.9"
-              "16018v8rxxcl3axzz0d8c4r7dhpazyll9k7d6lfbg571sbpd61wv";
-            http-semantics = fromHackage "http-semantics" "0.4.1"
-              "0pl6fm4q11j2i9li736i4ynrrzbcvyn3fd7q34ckslmlsq860cwg";
-            time-manager = fromHackage "time-manager" "0.4.0"
-              "sha256-olmyB/haQjdvaPKOoB0GqUcu6Ncp5JzW+AjKRwSUq1I=";
-            network = fromHackage "network" "3.2.9.0"
-              "1vabvmmyypr8p2y7skw62i3q7m0dl9ia930x8ivfd3ad4nd5a92n";
-            recv = fromHackage "recv" "0.1.2"
-              "12cs8cibkx6mz6593x708j3wj4iv76ga90sc7v31bg0dzzgphpdd";
+            http2 = fromHackage "http2" "5.4.14"
+              "sha256-4LuEwCjPiyM04KCE+daaVHCg2Cq7eBVq82b0Jk/B9wM=";
+            http-semantics = fromHackage "http-semantics" "0.4.2"
+              "sha256-S/14+gi+H4KTZEAKrx8TJgZgZHgsnFvDbYLG97J1xXs=";
+            time-manager = fromHackage "time-manager" "0.5.3"
+              "sha256-NMn1K/9xR/hDXfzeRx1qf+numbLTT3Qj0abKGcJd6YU=";
+            network = fromHackage "network" "3.2.17.0"
+              "sha256-09/VkJnqmnrYL5aRGZNtAybBh6CaVxxD5MESgT+GHVc=";
+            recv = fromHackage "recv" "0.1.3"
+              "sha256-Vu7uYcxXE9Yu7vT6l1xwyIjj2/fC/phFjL0gFoLjomk=";
           };
 
         # The rev cabal.project pins, not nixpkgs' (Hackage's amazonka stops at GHC 9.6).
@@ -181,38 +181,39 @@
           };
 
         # Fixes for HSEC-2026-0007 (JSON decoding DoS) and HSEC-2026-0008 (X.509 Name Constraints).
-        # tls 2.4.11 needs hpke 0.3, x509 1.10, and crypton 2.1.9 or later.
+        # tls 2.4.18 needs hpke 0.4, x509-store 1.10, and crypton 2.1.9 or later.
         advisoryOverlay = hself: hsuper:
           let fromHackage = hackageNoCheck hself;
           in {
-            aeson = fromHackage "aeson" "2.3.0.0"
-              "sha256-nIUIE+wLCHTxhiKimKb1v8iTFxpQrzgyF8yY+27BrXY=";
+            aeson = fromHackage "aeson" "2.3.3.0"
+              "sha256-AZsuUXlWYNkbwpIPhe8ogLKDZy3dUmJiFg90XBtnZLQ=";
             text-iso8601 = fromHackage "text-iso8601" "0.2.0.0"
               "sha256-EGwbQnjRumL2ztwXman6uEEvB0oRspEUB1tl0NyjAGI=";
             # 0.8.11 admits aeson 2.3.
             aeson-pretty = fromHackage "aeson-pretty" "0.8.11"
               "sha256-SmMKRymEU239HsYJL5oVh5eJpFqHoQdKTcw/jyWLeAU=";
-            crypton-x509 = fromHackage "crypton-x509" "1.10.0"
-              "sha256-1DPBXykSxOHBl1Eb/FTRy72Faw+bgZnDBAstgDwgxiY=";
-            crypton-x509-store = fromHackage "crypton-x509-store" "1.10.0"
-              "sha256-aPUxmoF6OQSq8xJyFfPQwG4+EAwoBZs3y6vxSERqVdI=";
-            crypton-x509-system = fromHackage "crypton-x509-system" "1.10.0"
-              "sha256-CweEELCYvhtGiodo7x0PK4lr8xxD6khrXsI5/ZLqHb8=";
-            crypton-x509-validation = fromHackage "crypton-x509-validation" "1.10.0"
-              "sha256-PTK9YMG+MGpHCnDDuIBKH2IzafLNJoK45iyTpoTSQo4=";
-            tls = fromHackage "tls" "2.4.11"
-              "sha256-X/BL0b3b+gNIn9Sy7fXce76jJ7JZlUPhUtsFEs8lYqc=";
-            # Drop the jailbreak when crypton-connection admits x509 1.10. It also
-            # strips the tls <2.4 cap that Hackage revision 1 already lifts.
+            crypton-x509 = fromHackage "crypton-x509" "1.10.3"
+              "sha256-fgbpNqjalvmaeueSz9GUmga1A8KxS6Mts1NqieEulwE=";
+            crypton-x509-store = fromHackage "crypton-x509-store" "1.10.1"
+              "sha256-Oo7I3gwtCyw+RFdyvi94ypSRmxMoE41fo1b97QQXgpk=";
+            crypton-x509-system = fromHackage "crypton-x509-system" "1.10.1"
+              "sha256-cLbT4UavafT9EIxlJrSvd68OcSm0W7/YvY1ql8ArNBw=";
+            crypton-x509-validation = fromHackage "crypton-x509-validation" "1.10.3"
+              "sha256-iEFN1IT7SMI5Hc+0y41ovDe7Vt9rf32ENarkH4z1fpw=";
+            tls = fromHackage "tls" "2.4.18"
+              "sha256-o6Zcp7F3chNmMWzzQVYp0utHHZm6eh7MJ7a62mHfzjU=";
+            # callHackageDirect builds the original cabal file, which caps x509-store and
+            # -system below 1.10 and tls below 2.4. Hackage's revisions lift both caps, so
+            # drop the jailbreak when a release carries them.
             crypton-connection = hlib.doJailbreak
               (fromHackage "crypton-connection" "0.4.6"
                 "sha256-B+fGwEBaChFx9mrrG5JbIjTnCSfiwuPetOOoua5FMGA=");
             # At least 2.2.1. From 2.1.8 to 2.2.0, crypton compiles all of its C with
             # AVX2 and BMI2 on x86-64, so the binary fails on older processors.
-            crypton = fromHackage "crypton" "2.2.1"
-              "sha256-GuTj0ChGkqAYER//1drYRnwEoozCBnJVn/31neRMPJg=";
-            hpke = fromHackage "hpke" "0.3.0"
-              "sha256-nOLaB+4hq66QKM5Fftn0QNRxDXjM57rB5oJQqPcYRD4=";
+            crypton = fromHackage "crypton" "2.2.9"
+              "sha256-r7LB9K9NYowRHLd+dXELNDrJCpbsJjvBtt/eYx1x/fY=";
+            hpke = fromHackage "hpke" "0.4.0"
+              "sha256-jIYXGVaSSM4DCiG3Sdu7U6x8+0JsoAcIff0A08FJb7U=";
             http-client-tls = fromHackage "http-client-tls" "0.4.0"
               "sha256-OvQMk+ewLWN+zMrWc6hphID9DQ32FnasXNeMG/+A/OE=";
             # attoparsec-aeson 2.2.2.0 revision 1 is Hackage's own widening to
@@ -398,8 +399,8 @@
           else
             ecluseBinUnpruned;
 
-        # The image's trust store. Écluse's TLS stack takes every certificate in
-        # SSL_CERT_FILE as a trust anchor and ignores OpenSSL trust rules, so the
+        # The image's trust store. Écluse's TLS stack anchors the plain certificates
+        # in SSL_CERT_FILE and skips blocks that carry OpenSSL trust rules, so the
         # image carries cacert's plain bundle alone: the roots NSS trusts for TLS
         # servers. The blacklist drops AAA Certificate Services, which issued
         # cross-signed copies of eMudhra's compromised intermediate CAs. NSS 3.131.1
