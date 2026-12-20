@@ -248,7 +248,10 @@ initializeObservedMeterProvider logEnv sink = do
             envResources <- mkResource . map Just <$> detectResourceAttributes
             let resources = materializeResources (mergeResources envResources builtInResources)
             Exception.bracketOnError (createMeterProvider resources defaultSdkMeterProviderOptions) (\(provider, _) -> void (shutdownMeterProvider provider Nothing)) $ \(sdkProvider, env) -> do
-                (batched, flushStep) <- batchMeterProvider (observeFlushFault sink) sdkProvider
+                -- Experiment, not for merge: record straight into the SDK, bypassing the batching wrapper.
+                (_batched, _flushStep) <- batchMeterProvider (observeFlushFault sink) sdkProvider
+                let batched = sdkProvider
+                    flushStep = pure ()
                 initializeMeterWorkers logEnv flushStep (forkPeriodicMetricReader env exporter readerOptions) $ \stop -> do
                     let provider = beforeShutdown stop batched
                     setGlobalMeterProvider provider
