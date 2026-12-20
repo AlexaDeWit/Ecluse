@@ -67,6 +67,18 @@
         "loaded": { "floor": 6745, "median": 11241, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 147, "median": 245, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -355,6 +367,18 @@
         "loaded": { "floor": 17585, "median": 29308, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 441, "median": 734, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -452,6 +476,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 3522, "median": 5869, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 146, "median": 242, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -729,6 +765,18 @@
         "loaded": { "floor": 11717, "median": 19527, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 438, "median": 729, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -822,6 +870,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 10179, "median": 16965, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 145, "median": 241, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -1099,6 +1159,18 @@
         "loaded": { "floor": 20631, "median": 34385, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 435, "median": 724, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -1192,6 +1264,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 10569, "median": 17614, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 147, "median": 245, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -1468,6 +1552,18 @@
       "rubygems/info-working-set-one": {
         "loaded": { "floor": 21419, "median": 35698, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 438, "median": 730, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": null },
+        "concurrencyOne": { "floor": null }
       },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }

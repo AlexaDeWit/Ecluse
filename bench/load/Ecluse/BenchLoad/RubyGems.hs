@@ -20,6 +20,7 @@ import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, preflightDistinct, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), Target, UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
+import Ecluse.BenchLoad.ManagedMirror (managedMirrorScenarios, rubyGemsManaged)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
 import Ecluse.BenchLoad.PrivateCopy (PrivateCopy (..))
 import Ecluse.BenchLoad.ProxyProcess (ProxyProcess)
@@ -41,7 +42,7 @@ import Ecluse.Test.Wai (localhost, pacedBody)
 
 -- | Native scenarios satisfy the ecosystem's full read, artifact and worker obligations.
 rubyGemsFixture :: UpstreamFixture
-rubyGemsFixture = readLoadContract nativeDriver [quickScenario, rubyGemsDirectoryScenario, rubyGemsWorkerScenario]
+rubyGemsFixture = readLoadContract nativeDriver (managedMirrorScenarios rubyGemsManaged <> [quickScenario, rubyGemsDirectoryScenario, rubyGemsWorkerScenario])
 
 nativeDriver :: LoadReadDriver
 nativeDriver =

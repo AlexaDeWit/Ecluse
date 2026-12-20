@@ -1342,7 +1342,7 @@ They keep the duration, traffic, limits and assertions unchanged.
 
 | Profile | Selected measurements |
 | --- | --- |
-| `read-paths` | Cold metadata, shipped advisories, full private copies, assembled hits, 304 revalidation, cache-fit and eviction controls, and every managed PyPI read |
+| `read-paths` | Cold metadata, shipped advisories, full private copies, assembled hits, 304 revalidation, cache-fit and eviction controls, and every managed PyPI, Cargo and RubyGems read |
 | `memory-admission` | Full private copies, slow readers, idle bursts, bursts under private load, warm reads under cold load, and admission ramps |
 | `artifacts` | Private artifact relay, public onboarding, and relay ceilings for npm, PyPI, Cargo, and RubyGems |
 | `full` | Every routine scenario, including worker and replay measurements |
@@ -1656,7 +1656,7 @@ A held run fails on a missing cell or a cell that names no count, and a schedule
 shape the file does not hold fails as not held. These checks run only in a load run.
 
 The PyPI worker row runs in process under `unlimited`. Its admission capacity is `maxBound(Int) / 2`,
-not a constrained worker pod. The three managed-read HTTP rows retain constrained-pod coverage.
+not a constrained worker pod. The managed-read HTTP rows of PyPI, Cargo and RubyGems retain constrained-pod coverage.
 The worker payload setting controls uncompressed bytes per archive file. Its timer excludes fixture
 reset, queue setup and assertions, while the scenario duration includes that work.
 The Cargo worker uses the same in-process scope and nonbinding admission capacity.

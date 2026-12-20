@@ -35,6 +35,7 @@ The ordinary manifest, info rows, archives and compact paths keep the same forma
 
 Use `--state-versions 128` for inventory growth with ordinary specifications.
 Use `--state-versions 1 --metadata-bytes 1048576` for large external compact objects.
+The managed-mirror load rows use `--state-versions 256`, the widest gem, and leave its newest version, `1.0.255`, unmanaged.
 `--metadata-bytes` sets the exact description length in each genuine native specification.
 The description uses deterministic pseudorandom hexadecimal text. RubyGems metadata hash values have native length limits.
 The description limit is 2097152 bytes per artifact and 16777216 bytes across all generated artifacts.

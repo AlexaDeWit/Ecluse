@@ -8,6 +8,8 @@ module Ecluse.Test.Mirror.RubyGems (
     RubyStateProbeFixture (..),
     rubyStateProbeFixture,
     makeRubyStateProbeFixture,
+    RubyManagedRecords (..),
+    makeRubyManagedRecords,
     padRubyStateProbeSource,
     rubyStateSourceOmissionCharge,
     rubyStateCompanionOmissionCharge,
@@ -37,7 +39,7 @@ import Ecluse.Core.Registry.RubyGems.Project (coordinateFilename, coordinatePlat
 import Ecluse.Core.Registry.RubyGems.Wire (decodeInfoRow)
 import Ecluse.Core.Security (Limits (maxMetadataBytes), defaultLimits)
 import Ecluse.Core.Server.Path (unFilename)
-import Ecluse.Core.Version (renderVersion)
+import Ecluse.Core.Version (compareVersions, renderVersion)
 import Ecluse.Test.Corpus.RubyGems (projectRubyGemsInfo)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Registry.RubyGems.Fixtures (RubyRelease (..), loadRubyReleasesFrom, rubyRelease)
@@ -58,6 +60,55 @@ rubyStateProbeFixture = makeRubyStateProbeFixture "test/fixtures/rubygems" "eclu
 -- | Generated native fixture directories use the same archive, specification and membership checks.
 makeRubyStateProbeFixture :: FilePath -> Text -> IO RubyStateProbeFixture
 makeRubyStateProbeFixture directory rawName = do
+    (name, source, releases, info, _) <- loadNativeGem directory rawName
+    let target = stateTarget "https://private.test"
+    (record, objects) <- foldM (retainVersion target name source releases) (Nothing, Map.empty) (Map.elems (infoVersions info))
+    complete <- maybe (fail "native state fixture has no expected versions") pure record
+    encoded <- expectRight (encodeProjectRecord rubyGemsStateFormat defaultLimits complete)
+    pure (RubyStateProbeFixture target name encoded objects)
+
+-- | A gem's native /info bytes and two encoded records for it, which leave out its newest version.
+data RubyManagedRecords = RubyManagedRecords
+    { rubyManagedInfo :: ByteString
+    , rubyManagedEarlier :: ByteString
+    , rubyManagedComplete :: ByteString
+    , rubyManagedVersions :: Int
+    , rubyManagedRows :: Int
+    }
+
+{- | Records for a generated gem under a given mirror target. Both leave out the newest version, by version order,
+which stays unmanaged. The earlier record also lacks one platform file of the newest recorded version, so replacing it with
+the complete record adds that file.
+-}
+makeRubyManagedRecords :: FilePath -> Text -> StateTarget -> IO RubyManagedRecords
+makeRubyManagedRecords directory rawName target = do
+    (name, source, releases, info, bytes) <- loadNativeGem directory rawName
+    versions <- maybe (fail "a managed gem fixture's versions do not order") pure (inVersionOrder (Map.elems (infoVersions info)))
+    (recorded, changed) <- case reverse versions of
+        _ : newest : older -> pure (reverse older, newest)
+        _ -> fail "a managed gem fixture needs at least two versions"
+    partial <- case pkgArtifacts changed of
+        _ :| [] -> fail "a managed gem fixture's changed version needs two platform files"
+        kept :| rest -> pure changed{pkgArtifacts = kept :| take (length rest - 1) rest}
+    let without = Set.fromList (map artFilename (toList (pkgArtifacts changed))) `Set.difference` Set.fromList (map artFilename (toList (pkgArtifacts partial)))
+        partialSource = source{gemRows = filter ((`Set.notMember` without) . unFilename . coordinateFilename . grCoordinate) (gemRows source)}
+        retainAll document = foldM (retainVersion target name document releases)
+        encoded = maybe (fail "managed gem fixture has no expected versions") (expectRight . encodeProjectRecord rubyGemsStateFormat defaultLimits)
+    older <- retainAll source (Nothing, Map.empty) recorded
+    earlier <- encoded . fst =<< retainAll partialSource older [partial]
+    complete <- encoded . fst =<< retainAll source older [changed]
+    pure (RubyManagedRecords bytes earlier complete (length versions) (length releases))
+
+-- The map's keys are raw version strings, whose order is lexical, so 1.0.99 would sort after 1.0.255.
+inVersionOrder :: [PackageDetails] -> Maybe [PackageDetails]
+inVersionOrder versions = sorted <$ guard (and (zipWith ascending sorted (drop 1 sorted)))
+  where
+    sorted = sortBy (\a b -> fromMaybe EQ (compareVersions (pkgVersion a) (pkgVersion b))) versions
+    ascending a b = compareVersions (pkgVersion a) (pkgVersion b) == Just LT
+
+-- Every source row of the named gem pairs with exactly one generated release.
+loadNativeGem :: FilePath -> Text -> IO (PackageName, GemDocument, [RubyRelease], PackageInfo, ByteString)
+loadNativeGem directory rawName = do
     name <- expectRight (projectName rawName)
     releases <- filter ((== renderPackageName name) . releaseName) <$> loadRubyReleasesFrom directory
     when (null releases) (fail "native state fixture has no releases")
@@ -67,11 +118,7 @@ makeRubyStateProbeFixture directory rawName = do
     source <- maybe (fail "native state fixture lost its original rows") pure (snd rubyGemsCached cached)
     let sourceFiles = map (unFilename . coordinateFilename . grCoordinate) (gemRows source)
     unless (length sourceFiles == length releases && Set.fromList sourceFiles == Set.fromList (map releaseFilename releases)) (fail "native state fixture releases disagree with source membership")
-    let target = stateTarget "https://private.test"
-    (record, objects) <- foldM (retainVersion target name source releases) (Nothing, Map.empty) (Map.elems (infoVersions info))
-    complete <- maybe (fail "native state fixture has no expected versions") pure record
-    encoded <- expectRight (encodeProjectRecord rubyGemsStateFormat defaultLimits complete)
-    pure (RubyStateProbeFixture target name encoded objects)
+    pure (name, source, releases, info, bytes)
 
 retainVersion :: StateTarget -> PackageName -> GemDocument -> [RubyRelease] -> (Maybe ProjectMirrorRecord, Map Text ByteString) -> PackageDetails -> IO (Maybe ProjectMirrorRecord, Map Text ByteString)
 retainVersion target name source releases (previous, objects) details = do

@@ -107,11 +107,14 @@ requiredLoadLaws scope ecosystem =
             ReadLoadFoundation -> []
             FullLoad -> [MirrorWorker]
         <> case ecosystem of
-            PyPI -> [ManagedMirrorBaseline, ManagedMirrorWarm, ManagedMirrorRevision]
-            RubyGems -> [RepeatedInfo, OneProjectInfo, ManyProjectInfo, QuickSpecification]
-            _ -> []
+            PyPI -> managedMirrorLaws
+            Cargo -> managedMirrorLaws
+            RubyGems -> managedMirrorLaws <> [RepeatedInfo, OneProjectInfo, ManyProjectInfo, QuickSpecification]
+            Npm -> []
   where
     applicable law = ecosystem /= RubyGems || law `notElem` [AssembledResponseHit, CacheFits, CacheEvicts]
+    -- npm reads native inventory alone, so it has no durable mirror read to compare with its baseline.
+    managedMirrorLaws = [ManagedMirrorBaseline, ManagedMirrorWarm, ManagedMirrorRevision]
 
 -- | Extra variants remain available through explicit scenario selection.
 onRequestLoadLaws :: [LoadLaw]
