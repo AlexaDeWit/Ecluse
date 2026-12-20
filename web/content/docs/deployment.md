@@ -610,10 +610,13 @@ every internal range. The trust assumptions behind the credential split are in
 
 ### Trusted certificate authorities
 
-Écluse validates each upstream's certificate against the CA bundle that `SSL_CERT_FILE` names. The
-image sets it to a bundle of the roots Mozilla trusts for TLS servers, also linked at
-`/etc/ssl/certs/ca-bundle.crt`. The bundle leaves out four roots, because the private keys of eight
-eMudhra intermediate CAs are compromised:
+Écluse validates each upstream's certificate against the CA bundle that `SSL_CERT_FILE` names, plus
+every certificate file in each directory that `SSL_CERT_DIR` lists. The image sets `SSL_CERT_FILE`
+to a bundle of the roots Mozilla trusts for TLS servers, also linked at
+`/etc/ssl/certs/ca-bundle.crt`, and leaves `SSL_CERT_DIR` unset. Setting `SSL_CERT_DIR` adds that
+directory's roots to the image's own, so leave it unset unless the directory meets the terms below.
+The bundle leaves out four roots, because the private keys of eight eMudhra intermediate CAs are
+compromised:
 
 | Root | Why the image leaves it out |
 |---|---|
@@ -627,16 +630,17 @@ certificate chains to a root that Mozilla does not trust for TLS servers. Give s
 of your own through `SSL_CERT_FILE`, as for an internal CA.
 
 To reach a private registry on an internal CA, mount a bundle that holds your CA beside the public
-roots, and point `SSL_CERT_FILE` at it. Écluse then trusts every certificate in that file, and
-nothing else, so build it on these terms:
+roots, and point `SSL_CERT_FILE` at it. Écluse then trusts every plain certificate in that file,
+and in the directories `SSL_CERT_DIR` lists if you set that too, and nothing else, so build it on
+these terms:
 
 - Start from the image's own bundle, or from another bundle that holds only roots trusted for TLS
   servers.
 - Leave out the four roots above. Écluse trusts a certificate from a compromised CA for as long as
   your bundle holds a root it chains to, as [its limits](@/docs/security.md#limits) state.
-- Use plain `-----BEGIN CERTIFICATE-----` blocks. Écluse ignores the trust rules in a
-  `-----BEGIN TRUSTED CERTIFICATE-----` block, so it trusts that root for servers even where the
-  rules reject it.
+- Use plain `-----BEGIN CERTIFICATE-----` blocks. Écluse skips a
+  `-----BEGIN TRUSTED CERTIFICATE-----` block, so a root held only in that form is not trusted,
+  and a host that chains to it fails with an unknown CA error.
 
 ## Locking down CI egress
 

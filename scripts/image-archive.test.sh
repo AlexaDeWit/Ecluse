@@ -157,7 +157,7 @@ check "fails on a bundle that holds a distrusted root" 1 \
   "^FAILED +/$bundle: holds the distrusted root emSign ECC Root CA - G3$" \
   trust-store "$work/rooted.tar"
 
-# OpenSSL would refuse this root for a server, and the TLS stack still trusts it.
+# The TLS stack skips a trust-rule block, but the check reads every block for a distrusted root.
 shipped_image "$work/rejected"
 openssl x509 -in "$work/distrusted.pem" -addreject serverAuth -trustout \
   >> "$work/rejected/store/$bundle"
@@ -231,6 +231,13 @@ printf '{"config":{}}' > "$work/unset/config.json"
 pack "$work/unset.tar" "$work/unset"
 check "fails when the configuration sets no SSL_CERT_FILE" 1 \
   "^FAILED +the image configuration sets no SSL_CERT_FILE$" trust-store "$work/unset.tar"
+
+shipped_image "$work/dir"
+printf '{"config":{"Env":["SSL_CERT_FILE=/%s","SSL_CERT_DIR=/etc/ssl/certs"]}}' "$bundle" \
+  > "$work/dir/config.json"
+pack "$work/dir.tar" "$work/dir"
+check "fails when the configuration sets SSL_CERT_DIR" 1 \
+  "^FAILED +the image configuration sets SSL_CERT_DIR" trust-store "$work/dir.tar"
 
 shipped_image "$work/elsewhere"
 cert_file "$work/elsewhere" "etc/ssl/certs/ca-bundle.crt"

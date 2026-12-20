@@ -2434,7 +2434,8 @@ the programs that library packages carry in their own store paths. The build the
 `scripts/image-archive.sh trust-store`, which reads every regular file directly in an
 `etc/ssl/certs` directory of the image, and none in its subdirectories, as a CA bundle. It fails when
 such a file holds no certificate, a block with OpenSSL trust rules, or one of the distrusted roots
-the script lists, and when `SSL_CERT_FILE` names no bundle in the image.
+the script lists, when `SSL_CERT_FILE` names no bundle in the image, and when the image
+configuration sets `SSL_CERT_DIR`.
 `release-dry-run-assemble` assembles the multi-arch index without pushing it, and
 `release-dry-run-boot` starts each image with `--version` on its own architecture. No dry-run job
 logs in to a registry, signs, attests, or pushes. The nightly run and a manual dispatch also scan

@@ -2,8 +2,9 @@
 # Checks on a release image's docker-archive, for release-build.yml and ci.yml.
 #   executables <archive>     Fail unless bin/ecluse, in one store path, is the only
 #                             Écluse program. Other packages' store paths are not read.
-#   trust-store <archive>     Fail unless SSL_CERT_FILE names a CA bundle in the image, and
-#                             every bundle holds plain certificates and no distrusted root.
+#   trust-store <archive>     Fail unless SSL_CERT_FILE names a CA bundle in the image, the
+#                             configuration sets no SSL_CERT_DIR, and every bundle holds
+#                             plain certificates and no distrusted root.
 #   compare <first> <second>  Fail unless the two archives are the same bytes, and name
 #                             the archive members and the files that differ.
 #   configuration <archive>   Print the digest of the image configuration.
@@ -96,8 +97,10 @@ executables() {
   return "$verdict"
 }
 
-# Check one CA bundle $2, shown as /$1. The TLS stack takes every PEM block as a trust anchor
-# and ignores OpenSSL trust rules, so a TRUSTED CERTIFICATE block counts as trusted.
+# Check one CA bundle $2, shown as /$1. The TLS stack anchors plain CERTIFICATE blocks and skips
+# a TRUSTED CERTIFICATE block, whose trust rules it cannot read, so such a block means a root the
+# bundle's author expected to trust is silently dropped. The distrusted-root check reads every
+# block anyway.
 bundle() {
   local line kind="" pem="" count=0 ruled=0 verdict=0 fingerprint root
   local -A reported=()
@@ -113,7 +116,7 @@ bundle() {
       "-----END "*)
         pem+=$'\n'"$line"
         count=$((count + 1))
-        [ "$kind" = CERTIFICATE ] || ruled=$((ruled + 1))
+        [ "$kind" = CERTIFICATE ] || [ "$kind" = "X509 CERTIFICATE" ] || ruled=$((ruled + 1))
         if ! fingerprint="$(openssl x509 -noout -fingerprint -sha256 <<< "$pem" 2> /dev/null)"; then
           echo "FAILED  /$1: block $count, a $kind, is no readable certificate"
           verdict=1
@@ -134,7 +137,7 @@ bundle() {
     esac
   done < "$2"
   if [ "$ruled" != 0 ]; then
-    echo "FAILED  /$1: $ruled blocks carry OpenSSL trust rules, which the TLS stack ignores"
+    echo "FAILED  /$1: $ruled blocks carry OpenSSL trust rules, which the TLS stack skips"
     verdict=1
   fi
   if [ "$count" = 0 ]; then
@@ -148,17 +151,21 @@ bundle() {
 }
 
 # Every regular file directly in an etc/ssl/certs directory, never in a subdirectory, counts
-# as a bundle. The TLS stack reads the one SSL_CERT_FILE names, or the files in /etc/ssl/certs
-# when SSL_CERT_FILE is unset, and other TLS clients read hashed files such as 14bc7599.0. So
-# a file there that holds no certificate fails too.
+# as a bundle. The TLS stack reads the one SSL_CERT_FILE names together with the files in each
+# directory SSL_CERT_DIR lists, or its default paths, /etc/ssl/certs among them, when neither is
+# set, and other TLS clients read hashed files such as 14bc7599.0. So a file there that holds no
+# certificate fails too, and so does a configuration that sets SSL_CERT_DIR, which would add a
+# directory's roots to the bundle.
 trust_store() {
-  local image="$work/image" config cert_file layer name path verdict=0 named=0
+  local image="$work/image" config cert_file cert_dir layer name path verdict=0 named=0
   unpack "$1" "$image"
   config="$(jq -er 'if length == 1 then .[0].Config else error("expected one image") end' \
     "$image/manifest.json")" || exit 2
   cert_file="$(jq -er '[.config.Env // [] | .[] | select(startswith("SSL_CERT_FILE="))
     | ltrimstr("SSL_CERT_FILE=")] | last // ""' "$image/$config")" || exit 2
   cert_file="${cert_file#/}"
+  cert_dir="$(jq -er '[.config.Env // [] | .[] | select(startswith("SSL_CERT_DIR="))
+    | ltrimstr("SSL_CERT_DIR=")] | last // ""' "$image/$config")" || exit 2
   layers "$image" > "$work/layers"
   while IFS= read -r layer; do
     tar -tPf "$image/$layer/layer.tar" > "$work/names" || exit 2
@@ -180,6 +187,11 @@ trust_store() {
     verdict=1
   else
     echo "ok      SSL_CERT_FILE names /$cert_file"
+  fi
+  if [ -n "$cert_dir" ]; then
+    echo "FAILED  the image configuration sets SSL_CERT_DIR," \
+      "whose roots the TLS stack adds to the bundle"
+    verdict=1
   fi
   return "$verdict"
 }
