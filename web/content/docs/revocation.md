@@ -20,7 +20,7 @@ reference = "/docs/operations/#revoking-a-mirrored-version-internal-yank"
 
 An admission-only deny leaves stored copies readable through trusted private access. A deny applying to both phases can authorise removal when it becomes decisive.
 
-New rules apply to both phases unless narrowed. The shipped npm install-script and external-dependency denies, and the shipped Cargo external-dependency deny, are admission-only.
+New rules apply to both phases unless narrowed, except `DenyIfYanked` and `DenyIfDeprecated`, which state their phases and delete only on a mount opted into [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal). The shipped npm install-script and external-dependency denies, and the shipped Cargo external-dependency deny, are admission-only.
 
 ## No allow does not mean delete {#retention}
 

@@ -45,6 +45,7 @@ import Ecluse.Core.Rules.Types (
     ScoreGap (..),
     defaultDifferentialLimits,
     defaultPrecedence,
+    defaultReach,
     ruleDenies,
     ruleName,
  )
@@ -147,7 +148,7 @@ addNewRule name entry = case entryType entry of
         | otherwise -> do
             refuseStrayParameters name ty entry
             rule <- buildRule name ty entry
-            reach <- resolveReach name entry AdmissionAndRevocation rule
+            reach <- resolveReach name entry (defaultReach rule) rule
             pure (PrecededRule (fromMaybe (defaultPrecedence rule) (entryPrecedence entry)) reach rule)
 
 checkRestatedType :: Text -> RuleEntry -> Rule -> Either [PolicyError] ()

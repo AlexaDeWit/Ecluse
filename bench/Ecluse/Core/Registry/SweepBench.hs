@@ -44,8 +44,9 @@ import Ecluse.Core.Registry.Sweep (paceAtCeiling, sweepCycle)
 import Ecluse.Core.Registry.Sweep.Outcome (CycleOutcome (outcomeTally), SweepTally (..), outcomeComplete)
 import Ecluse.Core.Registry.Sweep.Pacing (defaultCycleWindow)
 import Ecluse.Core.Registry.Sweep.Types (SweepMount (..), SweepPacing (..), SweepPorts (..), SweepShape (SweepCandidates, SweepEverything), deletingCache, pairedStore)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), upstreamFacts)
 import Ecluse.Core.Rules (AdvisoryDatabase (AdvisoryDatabase, NoAdvisoryDatabase), AdvisoryGeneration (agLookup), PreparedRule (prepEval, prepName), RuleDeps (rdAdvisoryDatabase, rdCurrentAdvisoryEtag), RuleEval (PerPackage, PerVersion), prepare)
-import Ecluse.Core.Rules.Types (Rule (DenyByIdentity, DenyIfCve), RuleEvidence (evName, evVersion), ruleName)
+import Ecluse.Core.Rules.Types (Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked), RuleEvidence (evName, evVersion), ruleName)
 import Ecluse.Core.Security (Limits (maxVersionCount), defaultLimits)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Record (DredgerMetricsPort (DredgerMetricsPort))
@@ -148,6 +149,8 @@ data Row = Row
     , rowCatalogueNames :: Int
     , rowCycles :: Int
     , rowPace :: Pace
+    , rowUpstream :: Bool
+    -- ^ Whether the mount opts into revocation on the public registry's current flags, reading each stored name's public document once.
     }
 
 -- An unpaced row serves no wait and no fixture delay, so a full walk's native calls count in seconds.
@@ -160,6 +163,7 @@ scaleRows scales =
     map smallControl scales
         <> [walk scale size SweepCandidates | size <- [1000, 10000], scale <- scales]
         <> [(walk scale size SweepEverything){rowPace = Unpaced} | size <- [1000, 10000], scale <- scales]
+        <> [(walk scale size SweepEverything){rowPace = Unpaced, rowUpstream = True} | size <- [1000, 10000], scale <- scales, ebEcosystem (scBench scale) /= RubyGems]
         <> [walk scale 1000 SweepEverything | scale <- scales]
         <> [walk scale 10000 SweepEverything | scale <- scales, ebEcosystem (scBench scale) == Npm]
 
@@ -176,6 +180,7 @@ walk scale size shape =
         , rowCatalogueNames = if full then 20000 else 100
         , rowCycles = if full then 1 else 2
         , rowPace = Paced
+        , rowUpstream = False
         }
   where
     full = shape == SweepEverything
@@ -203,6 +208,7 @@ rowLabel row =
             <> show (rowCatalogueNames row)
             <> "-name catalogue"
             <> (if rowPace row == Unpaced then ", unpaced" else "")
+            <> (if rowUpstream row then ", with public evidence" else "")
 
 shapeName :: SweepShape -> Text
 shapeName = \case
@@ -233,6 +239,7 @@ data Expected = Expected
     , exExamined :: Int
     , exIdentities :: Identities
     , exCursorWrites :: [Text]
+    , exPublicReads :: Int
     }
 
 expectedOf :: Int -> Row -> Expected
@@ -245,6 +252,7 @@ expectedOf pageSize row =
         , exExamined = sum (map heldVersions copies)
         , exIdentities = foldl' (\held (name, version) -> noted name version held) (Identities 0 0) [(heldName h, fixedVersion i) | h <- copies, i <- [0 .. heldVersions h - 1]]
         , exCursorWrites = if full then rowBuckets row else []
+        , exPublicReads = if rowUpstream row then length evaluated else 0
         }
   where
     full = rowShape row == SweepEverything
@@ -394,6 +402,7 @@ data Measured = Measured
     , msCursorLeft :: Maybe Text
     , msAudit :: ([Text], [Text])
     , msTiming :: CycleTiming
+    , msPublicReads :: Int
     }
 
 runCycle :: Row -> IO Measured
@@ -402,12 +411,13 @@ runCycle row = do
     quota <- newIORef (Waits 0 0 0)
     chunks <- newIORef (Waits 0 0 0)
     closed <- newIORef Nothing
+    publicReads <- newIORef 0
     serving <- rdCurrentAdvisoryEtag (rowCatalogue row)
     let deps = probedDeps probe serving (rowCatalogue row)
     store <- maybe (assertFailure "the ecosystem has no CodeArtifact format") pure (scaleStore (ebEcosystem (scBench (rowScale row))))
     mirror <- newFixedPlane (repositoryOf (rowPace row) store "mirror" (rowHeld row))
     cache <- newFixedPlane (repositoryOf (rowPace row) store "cache" (filter heldCached (rowHeld row)))
-    rules <- tracedRules probe <$> prepare deps (map atDefaultPrecedence configuredRules)
+    rules <- tracedRules probe <$> prepare deps (map atDefaultPrecedence (configuredRules <> availabilityRules row))
     recorded <- recordingPortsUnder deletingReport serving
     (budget, gateFor) <- newBudgetMeter (recordWait (rowPace row) quota)
     let ports =
@@ -416,7 +426,7 @@ runCycle row = do
                 , sweepDelay = recordWait (rowPace row) chunks
                 , sweepMetrics = DredgerMetricsPort (\_ _ -> pass)
                 }
-        mount = (scaleMount row gateFor mirror cache){smRuleDeps = deps, smRules = rules}
+        mount = (scaleMount row gateFor mirror cache){smRuleDeps = deps, smRules = rules, smUpstream = publicEvidence row publicReads mirror <$ guard (rowUpstream row)}
     paceAtCeiling (pacingOf row) ports [mount]
     (outcome, timing) <- timeCycle (sweepCycle (pacingOf row) ports [mount])
     cost <- readIORef closed >>= maybe (assertFailure "the cycle did not close its budget") pure
@@ -433,6 +443,7 @@ runCycle row = do
         <*> fpCursor mirror
         <*> ((,) <$> recErrors recorded <*> recWarnings recorded)
         <*> pure timing
+        <*> readIORef publicReads
 
 -- The mount a deleting run builds: each store metered against its pool and labelled by its role.
 scaleMount :: Row -> (QuotaScope -> RequestGate) -> FixedPlane -> FixedPlane -> SweepMount
@@ -445,6 +456,7 @@ scaleMount row gateFor mirror cache =
         , smRuleDeps = rowCatalogue row
         , smProjectName = adapterProjectName (scAdapter (rowScale row))
         , smFirstParty = const False
+        , smUpstream = Nothing
         }
   where
     bench = scBench (rowScale row)
@@ -457,6 +469,18 @@ scaleMount row gateFor mirror cache =
 -- The shipped chunk size and pause, and the allowance three cycle pauses give a cycle.
 pacingOf :: Row -> SweepPacing
 pacingOf row = testPacing{swpChunkSize = 50, swpChunkPause = 2, swpCyclePause = 3600, swpCycleWindow = defaultCycleWindow 3600, swpShape = rowShape row}
+
+-- Both availability denies at both phases, so the sweep reads the public registry; a deny only one ecosystem supports still costs the read.
+availabilityRules :: Row -> [Rule]
+availabilityRules row = if rowUpstream row then [DenyIfYanked, DenyIfDeprecated] else []
+
+{- The public registry serves each name the same synthetic document the mirror holds, with no flag set,
+so the row's decisions match the walk without it and the difference is the read and its decode. -}
+publicEvidence :: Row -> IORef Int -> FixedPlane -> UpstreamEvidence
+publicEvidence row counter plane = UpstreamEvidence $ \name -> do
+    modifyIORef' counter (+ 1)
+    let key = renderPackageName name
+    upstreamFacts <$> ebRead (scBench (rowScale row)) name (documentOf (scBench (rowScale row)) key (Map.findWithDefault 0 key (frPackages (fpRepository plane))))
 
 -- Both repositories sit in one account and Region, so they share one quota pool.
 scaleStore :: Ecosystem -> Maybe CodeArtifactStore
@@ -535,6 +559,7 @@ checkCycle row wanted measured = do
     msCursorWrites measured @?= exCursorWrites wanted
     msCursorLeft measured @?= Nothing
     msAudit measured @?= ([], [])
+    msPublicReads measured @?= exPublicReads wanted
     let (acquired, serving) = msGenerations measured
     assertBool "a read borrowed a generation other than the served one" (acquired > 0 && acquired == serving)
     assertBool "more covered-name queries than buckets" (msCoveredQueries measured <= length (rowBuckets row))
@@ -556,6 +581,7 @@ reportOf row cycleNumber measured =
         , "buckets" .= length (rowBuckets row)
         , "catalogue_names" .= rowCatalogueNames row
         , "paced" .= (rowPace row == Paced)
+        , "public_evidence" .= rowUpstream row
         , "cycle" .= cycleNumber
         , "wall_seconds" .= ctWall timing
         , "cpu_seconds" .= ctCpu timing
@@ -598,6 +624,7 @@ reportOf row cycleNumber measured =
             , "metered_requests" .= Map.mapKeys (show :: RequestKind -> Text) (msMetered measured)
             , "quota_waits" .= object ["count" .= fst (waitsAsked (msQuota measured)), "requested_seconds" .= (fromRational (snd (waitsAsked (msQuota measured))) :: Double)]
             , "chunk_pauses" .= fst (waitsAsked (msChunks measured))
+            , "public_reads" .= msPublicReads measured
             ]
     digest = sha256Hex (LBS.toStrict (encode decisions))
 

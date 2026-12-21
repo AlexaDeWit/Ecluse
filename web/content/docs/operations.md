@@ -317,8 +317,14 @@ EPSS score date, so it logs no EPSS age. When either age passes its threshold, t
 threshold in seconds.
 
 The thresholds are `advisories.quietTime.<ecosystem>` and `advisories.epssQuietTime`, both in
-seconds, and both seven days by default. That default comes from measured change frequency: over
-60 days the longest gap between npm or PyPI advisories was four to five days.
+seconds. Each comes from the longest gap between record updates measured in that export:
+
+| Export | Shipped threshold | Longest gap measured |
+|---|---|---|
+| npm, PyPI | 7 days | 4 to 5 days over 60 days |
+| Cargo | 10 days | 8.7 days over the year to 21 December 2026 |
+| RubyGems | 21 days | 16.2 days over the 180 days to 21 December 2026. The year's 49-day gap came before a bulk rewrite of the export in mid-2026 |
+| EPSS feed | 7 days | |
 
 A quiet source and a stalled export look the same from the bytes, so you decide which one you
 have. Two remedies:
@@ -461,9 +467,9 @@ The repository provides a [Datadog Terraform example](https://github.com/AlexaDe
 with a deployment-scoped dashboard and signal inventory.
 Copy and adapt it for your deployment. It does not configure collection or retention.
 
-`ecluse.upstream.requests` counts public HTTP attempts from the proxy and mirror workers.
+`ecluse.upstream.requests` counts public HTTP attempts from the proxy, the mirror workers, and an opted-in Dredger.
 Its attributes are `server.address` (the formed request host), `kind`, and `status`.
-Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, and `worker_artifact`.
+Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, `worker_artifact`, and `dredger_evidence`, the Dredger's reads of current public flags on a mount opted into deletion on a public withdrawal.
 Status carries the exact HTTP code, `transport_failure`, or `cancelled`.
 A received status counts before the body, so a later body failure does not count again.
 Cache hits, followers, local cooldown refusals, private reads, and target writes count nothing.

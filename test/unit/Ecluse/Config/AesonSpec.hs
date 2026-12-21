@@ -383,14 +383,14 @@ spec = describe "decodeDocument" $ do
         advUrl <$> advisoriesOf [] (Just "{\"advisories\":{\"url\":null}}") `shouldReturn` Nothing
 
     describe "advisories.quietTime" $ do
-        it "ships seven days for npm and PyPI, and for the EPSS feed" $ do
+        it "ships seven days for npm, PyPI and the EPSS feed, ten for Cargo and 21 for RubyGems" $ do
             advisories <- advisoriesOf [] Nothing
-            advQuietTime advisories `shouldBe` Map.fromList [(Npm, 604800), (PyPI, 604800)]
+            advQuietTime advisories `shouldBe` Map.fromList [(Npm, 604800), (PyPI, 604800), (Cargo, 864000), (RubyGems, 1814400)]
             advEpssQuietTime advisories `shouldBe` 604800
 
         it "takes an operator's threshold for one ecosystem and leaves the others shipped" $
             advQuietTime <$> advisoriesOf [("ECLUSE_ADVISORIES__QUIET_TIME__NPM", "86400")] Nothing
-                `shouldReturn` Map.fromList [(Npm, 86400), (PyPI, 604800)]
+                `shouldReturn` Map.fromList [(Npm, 86400), (PyPI, 604800), (Cargo, 864000), (RubyGems, 1814400)]
 
         it "refuses a zero threshold, which would alarm on every compile" $
             loadConfig [] (Just "{\"advisories\":{\"quietTime\":{\"npm\":0}}}")

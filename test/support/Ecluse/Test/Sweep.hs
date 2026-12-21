@@ -182,6 +182,7 @@ mountOver store rules configured =
         , smRuleDeps = inertRuleDeps
         , smProjectName = adapterProjectName npmAdapter
         , smFirstParty = const False
+        , smUpstream = Nothing
         }
 
 {- | The report a real run carries: a removal counts as a deletion, and reaching the cap stops the

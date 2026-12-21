@@ -53,6 +53,7 @@ import Ecluse.Composition.Types (
     BootRole (BootMirrorPipeline, BootStorePreview, BootStorePruner, BootWithoutPipeline),
     MirrorRole (MirrorOnly, ServeAndMirror, ServeOnly),
  )
+import Ecluse.Composition.Upstream (UpstreamReads, newUpstreamReads, upstreamEvidenceFor)
 import Ecluse.Composition.Validate (
     ValidatedPlan (vpMirrorStores, vpMounts, vpPrivateCaches, vpSettings),
     VettedMount (vmAdapter, vmConfig, vmEcosystem, vmMount),
@@ -72,6 +73,7 @@ import Ecluse.Core.Registry.Maintenance (StoreFacts (factBackend), StoreObservat
 import Ecluse.Core.Registry.Maintenance.Budget (BudgetPort, QuotaScope, RequestGate, newBudgetMeter)
 import Ecluse.Core.Registry.Sweep.Pacing (nominalPackagePace)
 import Ecluse.Core.Registry.Sweep.Types (SweepCache (..), SweepMount (..), SweepStore, deletingCache, pairedStore, previewCache)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence)
 import Ecluse.Core.Rules (PreparedRule, RuleDeps, prepare)
 import Ecluse.Core.Rules.Types (PrecededRule (prRule), Rule, revocationRules)
 import Ecluse.Core.Security (Limits (maxVersionCount))
@@ -255,7 +257,8 @@ planPrunerWiring logEnv tracing deadlines buildCredentials buildStore bootPlan =
                 (deferredBreakerReporter deferredMetrics EffectfulRule)
                 (katipOutageReporter logEnv)
         heldCaches = fromRight mempty caches
-    policies <- Map.fromList <$> traverse (sweepPolicyFor ruleDepsFor) (vpMounts validated)
+    upstream <- newUpstreamReads logEnv tracing deadlines renderedAgent deferredMetrics (bpLimits bootPlan)
+    policies <- Map.fromList <$> traverse (sweepPolicyFor ruleDepsFor upstream) (vpMounts validated)
     (advisories, probed) <- probeHeldCaches heldCaches
     pure . (advisories,) . validationToEither $
         prunerWiringFrom deferredMetrics budgetPort policies
@@ -317,10 +320,20 @@ labelObservation role backend observation =
 
 {- What decides for one mount's store: the mount's rules that apply at revocation, prepared as the
 serve path prepares its, and the shared first-party predicate. A mount declaring no namespaces owns none. -}
-sweepPolicyFor :: (Ecosystem -> RuleDeps) -> VettedMount -> IO (Ecosystem, SweepPolicy)
-sweepPolicyFor ruleDepsFor vetted = do
+sweepPolicyFor :: (Ecosystem -> RuleDeps) -> UpstreamReads -> VettedMount -> IO (Ecosystem, SweepPolicy)
+sweepPolicyFor ruleDepsFor upstream vetted = do
     prepared <- prepare deps configured
-    pure (eco, SweepPolicy{spRules = prepared, spConfigured = map prRule configured, spDeps = deps, spProject = project, spFirstParty = firstParty})
+    pure
+        ( eco
+        , SweepPolicy
+            { spRules = prepared
+            , spConfigured = map prRule configured
+            , spDeps = deps
+            , spProject = project
+            , spFirstParty = firstParty
+            , spUpstream = upstreamEvidenceFor upstream vetted
+            }
+        )
   where
     eco = vmEcosystem vetted
     deps = ruleDepsFor eco
@@ -336,6 +349,7 @@ data SweepPolicy = SweepPolicy
     , spDeps :: RuleDeps
     , spProject :: ProjectName
     , spFirstParty :: PackageName -> Bool
+    , spUpstream :: Maybe UpstreamEvidence
     }
 
 {- The artefact the arm yields. The join is on the ecosystem, and only a mount declaring a mirror
@@ -358,6 +372,7 @@ prunerWiringFrom deferredMetrics budgetPort policies cveSync stores =
                 , smRuleDeps = spDeps policy
                 , smProjectName = spProject policy
                 , smFirstParty = spFirstParty policy
+                , smUpstream = spUpstream policy
                 }
             | (eco, store) <- Map.toAscList stores
             , Just policy <- [Map.lookup eco policies]

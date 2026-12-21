@@ -23,7 +23,7 @@ import UnliftIO.Concurrent (threadDelay)
 import Ecluse (run)
 import Ecluse.Boot (BootAborted (..), BootEnv (beLogEnv), alongsideSweeper, applySecretFileIndirection, applyServerSettings, logBootInfo, orExit, probeServerConfig, readConfigDocument, withBootEnv, withDeadlineSweeper)
 import Ecluse.Composition.BootError (
-    BootError (AwsEndpointMalformed, FirstPartyWithoutPrivateUpstream, MirrorRoleWithoutMirroring, PrivateUpstreamOnPublicUpstream, RuleBlockedOnMount, RuleRevocationUnsupported, SplitRoleNeedsDurableQueue),
+    BootError (AwsEndpointMalformed, FirstPartyWithoutPrivateUpstream, MirrorRoleWithoutMirroring, PrivateUpstreamOnPublicUpstream, RuleBlockedOnMount, RuleReachUnstated, SplitRoleNeedsDurableQueue),
     renderBootError,
  )
 import Ecluse.Composition.Support (captureBoot, cargoDeprecationRefusal, cargoGateEnv, cargoInstallRefusal, cargoScopeRefusal, collapsedMirrorRefusal, collapsingMirrorTarget, expectAppConfig, malformedAwsEndpoint, noMaintenanceBackend, overrideEnv, privateInventoryRefusal, privateUpstreamUrl, publicGateEnv, reportLines, rubyDependencyRefusal, rubyYankRefusal, withRubyInstallBlock, withoutMirrorTargetToken, withoutMirrorTargetUrl, withoutQueueUrl)
@@ -75,9 +75,8 @@ spec :: Spec
 spec = sequential $ do
     describe "blocked rules at both entry points" $ do
         for_ [(Npm, "ECLUSE_MOUNTS__NPM__RULES", publicGateEnv, "DenyIfDeprecated", DenyIfDeprecatedType), (PyPI, "ECLUSE_MOUNTS__PYPI__RULES", overrideEnv "ECLUSE_MOUNTS__PYPI__ENABLED" "true" publicGateEnv, "DenyIfYanked", DenyIfYankedType), (Cargo, "ECLUSE_MOUNTS__CARGO__RULES", cargoGateEnv, "DenyIfYanked", DenyIfYankedType)] $ \(eco, key, env, ty, ruleTy) ->
-            for_ ["", ",\"appliesTo\":[\"admission\",\"revocation\"]"] $ \reach ->
-                it ("refuses " <> ty <> " at revocation on " <> show eco <> " with reach " <> reach) $
-                    refusesWithBlockLine (overrideEnv key (customRule ty reach) env) (RuleRevocationUnsupported eco ruleTy)
+            it ("refuses " <> ty <> " with no stated reach on " <> show eco) $
+                refusesWithBlockLine (overrideEnv key (customRule ty "") env) (RuleReachUnstated eco ruleTy)
         let bothMounts = overrideEnv "ECLUSE_MOUNTS__PYPI__ENABLED" "true" publicGateEnv
         for_ [(PyPI, "DenyInstallTimeExecution", "", DenyInstallTimeExecutionType, "Most PyPI releases offer a source distribution, which runs its own build on install, so this rule would deny nearly every release."), (PyPI, "AllowScope", ",\"scope\":\"acme\"", AllowScopeType, "A PyPI project name has no scope, so this rule can never match one."), (Npm, "DenyIfYanked", ",\"appliesTo\":[\"admission\"]", DenyIfYankedType, "npm reports no yank flag. Removed releases disappear from its metadata."), (PyPI, "DenyIfDeprecated", ",\"appliesTo\":[\"admission\"]", DenyIfDeprecatedType, "The PyPI adapter supplies no deprecation flag."), (PyPI, "DenyExternalDependencies", "", DenyExternalDependenciesType, "The PyPI adapter does not read where a release's dependencies install from.")] $ \(eco, name, parameters, ty, reason) ->
             it ("refuses " <> name <> " with the same block line") $

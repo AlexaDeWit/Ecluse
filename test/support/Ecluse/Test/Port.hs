@@ -32,47 +32,12 @@ module Ecluse.Test.Port (
 
 import Ecluse.Core.Ecosystem (Ecosystem)
 import Ecluse.Core.Telemetry.Metrics (AdvisoryCompileResult, AdvisoryDropCause, AdvisorySyncResult, Decision, MirrorResult, ReasonClass)
-import Ecluse.Core.Telemetry.Record (AdvisoryCompileMetricsPort (..), AdvisorySyncMetricsPort (..), MetricsPort (..), WorkerMetricsPort (..))
+import Ecluse.Core.Telemetry.Record (AdvisoryCompileMetricsPort (..), AdvisorySyncMetricsPort (..), MetricsPort (..), WorkerMetricsPort (..), inertMetricsPort)
 import Ecluse.Core.Telemetry.Span (AdvisorySyncTracingPort (..), TracingPort (..), WorkerTracingPort (..))
 
 -- | A 'MetricsPort' that discards every measurement, for a spec that drives the serve path but asserts nothing about metrics.
 noopMetricsPort :: MetricsPort
-noopMetricsPort =
-    MetricsPort
-        { mpServeDecision = const pass
-        , mpServeAdmissionInFlight = const pass
-        , mpServeAdmissionQueued = pass
-        , mpPublishBodyInFlightBytes = const pass
-        , mpPublishBodyShed = pass
-        , mpMemoryAdmissionQueued = pass
-        , mpMemoryAdmissionShed = pass
-        , mpMemoryAdmissionPause = pass
-        , mpMemoryAdmissionOverdraw = pass
-        , mpOverflowAdmitted = pass
-        , mpOverflowShed = pass
-        , mpOverflowFull = pass
-        , mpMergeDivergence = pass
-        , mpRuleDenial = \_ _ -> pass
-        , mpRuleEvalDuration = \_ _ -> pass
-        , mpRuleEffectfulFailure = const pass
-        , mpUpstreamFetch = \_ _ _ -> pass
-        , mpUpstreamRequest = \_ _ _ -> pass
-        , mpUpstreamFetchError = \_ _ -> pass
-        , mpCacheRequest = const pass
-        , mpVersionCacheRequest = const pass
-        , mpAssembledCacheRequest = const pass
-        , mpDirectoryCacheRequest = const pass
-        , mpCacheRefused = const pass
-        , mpCacheEntries = const pass
-        , mpCacheResidentBytes = const pass
-        , mpVersionCacheResidentBytes = const pass
-        , mpAssembledCacheResidentBytes = const pass
-        , mpDirectoryCacheResidentBytes = const pass
-        , mpMirrorEnqueued = pass
-        , mpPublicRelayAnomaly = const pass
-        , mpRequestPerimeterFault = const pass
-        , mpMirrorEnqueueFailure = pass
-        }
+noopMetricsPort = inertMetricsPort
 
 -- | A 'MetricsPort' that captures the serve decisions it records, with a reader for them in record order. Every other field is inert.
 recordingMetricsPort :: IO (MetricsPort, IO [Decision])

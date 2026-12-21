@@ -215,8 +215,39 @@ alone when the store serves no metadata, because the rule that needs the metadat
 rules it evaluates. The boot log lists each mount's rules in order with the phases each applies at, so read
 it to see which rules the Dredger evaluates.
 
-`DenyIfYanked` and `DenyIfDeprecated` require admission-only reach.
-See their [configuration limits](@/docs/configuration.md#rule-policy) before relying on them for stored copies.
+`DenyIfYanked` and `DenyIfDeprecated` have no default reach. Admission-only, they never delete a
+stored copy, which is what most deployments want: a version your builds installed stays installable
+after its publisher withdraws it.
+
+### Deletion on a public withdrawal
+
+A mount that states `appliesTo: [admission, revocation]` on `DenyIfYanked` or `DenyIfDeprecated`
+opts into deleting stored copies the public registry has since withdrawn. A store's own metadata
+keeps the flags it had when Écluse copied the version, so on such a mount the Dredger reads each
+stored package's current document from the public upstream, once per cycle, and judges those two
+rules on the flags it serves. Every other rule still reads the store's metadata.
+
+- Only a flag the public registry serves deletes. A failed read, a cooldown, a `404`, or a version
+  the document no longer lists is not a withdrawal: the two availability denies stand aside for
+  that version, and the mount's other rules, advisory denies included, still decide it.
+- A failed read or cooldown logs a warning and counts in the cycle's summary line, so a long public
+  outage shows up as a gap rather than as quiet. A `404` logs at info.
+- A flag the public registry has cleared keeps the copy, even when the store's metadata still
+  carries it.
+- First-party names are never read and never deleted. Declare every private name in `firstParty`:
+  a private package that shares its name with a public one would otherwise be judged on the public
+  package's flags, and anyone who registers that name publicly could yank it.
+- The mount walks every stored package each cycle, not only the advisory candidates, because a
+  withdrawal can land on any of them. Each cycle makes one public read per stored package on top
+  of the store's own reads, so the Dredger needs egress to the mount's public metadata host.
+- A `429` backs the reads off that host as the gate's public reads do. The names read during the
+  backoff count as gaps, and the next cycle tries them again. Only `dredger.fullWalk` keeps a
+  cursor, so without it a restart walks the mount again from its first bucket.
+- Deletion caps, consent, and the reassessment before each batch apply as for any other rule. The
+  reassessment reuses the public answer the cycle already read for that package.
+
+npm deprecation, PyPI whole-release yanks, and Cargo index yanks are supported. RubyGems omits
+yanked releases from a gem's `/info`, so its mount still refuses both rules.
 
 The first-party belt shields every version under a namespace your `firstParty` key names, and the
 Dredger never even reads their metadata.
@@ -354,7 +385,7 @@ Under `--once` the exit status follows completeness alone:
 | What the preview did | Exit |
 |---|---|
 | Read the whole store, and every fact the rules that decided it needed | `0`, whatever the prerequisites said |
-| Stopped on a store fault, or decided without an advisory generation or a package's own metadata | non-zero, with partial counts and every candidate it did gather |
+| Stopped on a store fault, or decided without an advisory generation, a package's own metadata, or, on an opted-in mount, the public registry's current flags | non-zero, with partial counts and every candidate it did gather |
 
 Exit `0` means complete, not authorised. A preview that exits `0` with the consent marker absent
 reports its selections and the missing permission. The deleting command acts on both configured
@@ -453,6 +484,8 @@ reaches the other.
 
 **PyPI, Cargo, and RubyGems maintenance requires CodeArtifact.** Those adapters supply no protocol inventory or deletion operation for `registry` or `verdaccio`.
 Dredger refuses those configurations. Their supported read and write roles remain available.
+A `registry` store carries no maintenance in any ecosystem, npm included, and Verdaccio serves npm
+alone. CodeArtifact is the store Écluse supports for production Dredger maintenance.
 
 **One Dredger per store.** There is no lease. Two Dredgers against one store double the cap's blast
 radius and interleave their marker writes. On a `verdaccio` store, unpublish deletes the whole

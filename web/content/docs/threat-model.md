@@ -108,10 +108,11 @@ Related threats: [tampered databases](#threat-18), [cold-start availability](#th
 
 Dredger applies revocation rules to actual inventories in B and C. Each target needs its own consent and authority.
 First-party names stay protected, and A is not a deletion target. Repeated scans reconcile copies left after failures or older writes.
+A mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation also has Dredger read each stored package's current public flags.
 
-{{ diagram(name="revocation-cleanup", alt="Dredger reads advisories and each target's inventory and consent. It deletes named-denied versions from B, then eligible retained copies from C, under the deletion cap. Publication store A remains outside deletion.") }}
+{{ diagram(name="revocation-cleanup", alt="Dredger reads advisories and each target's inventory and consent, and on an opted-in mount the public registry's current flags. It deletes named-denied versions from B, then eligible retained copies from C, under the deletion cap. Publication store A remains outside deletion.") }}
 
-Related threats: [mass deletion](#threat-21), [Dredger authority](#threat-26), [private cleanup scope](#threat-107), [partial cleanup](#threat-108), and [policy rollout disagreement](#threat-109).
+Related threats: [mass deletion](#threat-21), [Dredger authority](#threat-26), [private cleanup scope](#threat-107), [partial cleanup](#threat-108), [policy rollout disagreement](#threat-109), and [deletion on a public withdrawal](#threat-124).
 [The Dredger guide](@/docs/dredger.md) describes permissions, preview, and deletion controls.
 
 ## Threat register

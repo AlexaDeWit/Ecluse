@@ -14,7 +14,7 @@ import Test.Hspec
 import Ecluse.Composition.Support (expectAppConfig, expectConfig)
 import Ecluse.Config (AdvisoriesSettings, AdvisoryStoreUrl, AppConfig (cfgAdvisories), Config (configApp, configMounts))
 import Ecluse.Config.AdvisoryStore (mkAdvisoryStoreUrl)
-import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
 import Ecluse.Core.Osv.Compile (csEpssFeedUrl, csEpssRecorded, csOsvExportUrl, csOsvRecorded)
 import Ecluse.Core.Osv.Ecosystem (osvEcosystemFor)
 import Ecluse.Core.Osv.Provenance (QuietTime (..), defaultQuietTime, renderRecordedSource)
@@ -108,6 +108,11 @@ spec = do
         it "takes the shipped seven days for a mounted ecosystem and for EPSS" $ do
             advisories <- advisoriesWith []
             quietTimeFor advisories (Just Npm) `shouldBe` QuietTime{qtOsv = 604800, qtEpss = 604800}
+
+        it "takes the shipped ten days for Cargo and 21 for RubyGems, measured from their quieter exports" $ do
+            advisories <- advisoriesWith []
+            qtOsv (quietTimeFor advisories (Just Cargo)) `shouldBe` 864000
+            qtOsv (quietTimeFor advisories (Just RubyGems)) `shouldBe` 1814400
 
         it "takes an operator's threshold for the ecosystem it names" $ do
             advisories <- advisoriesWith [("ECLUSE_ADVISORIES__QUIET_TIME__NPM", "86400")]

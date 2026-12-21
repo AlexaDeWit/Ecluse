@@ -345,10 +345,10 @@ rulePolicySpec = describe "rulePolicySpec" $ do
 
     describe "availability rule phases" $
         for_ [("DenyIfYanked" :: Text, DenyIfYanked), ("DenyIfDeprecated", DenyIfDeprecated)] $ \(ty, rule) ->
-            it ("preserves, widens and disables " <> toString ty) $ do
+            it ("leaves the phases unstated, then preserves, widens and disables " <> toString ty) $ do
                 let added = "{\"rules\":{\"availability\":{\"type\":\"" <> encodeUtf8 ty <> "\"}}}"
                     limited = RulePolicy (Map.singleton "availability" (admissionOnly (atPrecedence 300 rule)))
-                resolveJsonOver emptyPolicy added `shouldBe` Right [atPrecedence 300 rule]
+                resolveJsonOver emptyPolicy added `shouldBe` Right [(atPrecedence 300 rule){ruleReach = ReachUnstated}]
                 resolveJsonOver limited "{\"rules\":{\"availability\":{\"precedence\":350}}}" `shouldBe` Right [admissionOnly (atPrecedence 350 rule)]
                 resolveJsonOver limited "{\"rules\":{\"availability\":{\"appliesTo\":[\"admission\",\"revocation\"]}}}" `shouldBe` Right [atPrecedence 300 rule]
                 resolveJsonOver limited "{\"rules\":{\"availability\":{\"enabled\":false}}}" `shouldBe` Right []

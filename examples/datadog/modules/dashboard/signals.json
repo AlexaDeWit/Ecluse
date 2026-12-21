@@ -120,7 +120,8 @@
         "artifact",
         "companion",
         "worker_metadata",
-        "worker_artifact"
+        "worker_artifact",
+        "dredger_evidence"
       ],
       "status": [
         "exact HTTP status code",
