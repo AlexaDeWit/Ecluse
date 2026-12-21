@@ -317,7 +317,7 @@ EPSS score date, so it logs no EPSS age. When either age passes its threshold, t
 threshold in seconds.
 
 The thresholds are `advisories.quietTime.<ecosystem>` and `advisories.epssQuietTime`, both in
-seconds. Each sits above the longest gap between record updates measured in that export:
+seconds. Each comes from the longest gap between record updates measured in that export:
 
 | Export | Shipped threshold | Longest gap measured |
 |---|---|---|

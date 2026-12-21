@@ -581,7 +581,7 @@ a separate metrics listener only when that exporter is selected.
 | `ecluse proxy --no-worker` | Public/private discovery, metadata and artifact hosts, optional publication target | Queue send and redrive probe, advisory S3 read, PyPI/Cargo/RubyGems state read/list when configured |
 | `ecluse mirror` | Public discovery, metadata/artifact hosts and mirror repository | Queue receive/ack/visibility and redrive probe, advisory S3 read, PyPI/Cargo/RubyGems state read/list/conditional write when configured |
 | `ecluse pilot` | OSV export host and EPSS feed host | Advisory S3 upload, no mirror queue |
-| `ecluse dredger` | Mirror target and private cache metadata, and each one's maintenance API | Advisory S3 read, no mirror queue |
+| `ecluse dredger` | Mirror target and private cache metadata, and each one's maintenance API. On a mount whose `DenyIfYanked` or `DenyIfDeprecated` applies at revocation, also that mount's public metadata host | Advisory S3 read, no mirror queue |
 
 Each role's permissions are in [Role identities and least privilege](#role-identities-and-least-privilege).
 Omit destinations for features a role does not have configured. An in-memory queue needs no queue

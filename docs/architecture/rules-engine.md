@@ -569,7 +569,10 @@ therefore refuses the version as well. A property test over generated policies a
 this ([`Ecluse.Core.Rules.TypesSpec`](../../core/test/unit/Ecluse/Core/Rules/TypesSpec.hs)).
 
 The claim is about one set of evidence. The Dredger reads a store's own metadata and the gate
-reads the upstream's, so the two can still differ where those documents differ. A rule limited to
+reads the upstream's, so the two can still differ where those documents differ. On a mount opted
+into revocation for `DenyIfYanked` or `DenyIfDeprecated`, the Dredger takes availability from the
+public document too, and stands those two rules aside for a version whose public flag it could not
+read. A rule limited to
 admission also does not stop the Dredger's walk, so a lower deny that applies at revocation
 decides a version the limited rule would have left undecided.
 

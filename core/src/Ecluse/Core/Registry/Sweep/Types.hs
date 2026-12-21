@@ -180,7 +180,8 @@ two never run beside each other.
 -}
 data SweepShape
     = {- | Every store name the advisory database covers or an identity deny pins. It is
-      bounded by the listing for store size and by advisory hits for reads.
+      bounded by the listing for store size and by advisory hits for reads. A mount that reads
+      the public registry's current flags walks every name under this shape too.
       -}
       SweepCandidates
     | {- | Every name in the store, bucket by bucket, resuming from the store's own cursor. It

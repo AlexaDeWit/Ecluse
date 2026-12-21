@@ -238,10 +238,11 @@ rules on the flags it serves. Every other rule still reads the store's metadata.
   a private package that shares its name with a public one would otherwise be judged on the public
   package's flags, and anyone who registers that name publicly could yank it.
 - The mount walks every stored package each cycle, not only the advisory candidates, because a
-  withdrawal can land on any of them. Only `dredger.fullWalk` keeps a cursor, so without it a
-  restart walks the mount again from its first bucket. That costs one public read per stored package per cycle on
-  top of the store's own reads. A `429` backs the reads off that host as the gate's public reads
-  do, so a throttled cycle leaves the names it could not read for the next one.
+  withdrawal can land on any of them. Each cycle makes one public read per stored package on top
+  of the store's own reads, so the Dredger needs egress to the mount's public metadata host.
+- A `429` backs the reads off that host as the gate's public reads do. The names read during the
+  backoff count as gaps, and the next cycle tries them again. Only `dredger.fullWalk` keeps a
+  cursor, so without it a restart walks the mount again from its first bucket.
 - Deletion caps, consent, and the reassessment before each batch apply as for any other rule.
 
 npm deprecation, PyPI whole-release yanks, and Cargo index yanks are supported. RubyGems omits
@@ -383,7 +384,7 @@ Under `--once` the exit status follows completeness alone:
 | What the preview did | Exit |
 |---|---|
 | Read the whole store, and every fact the rules that decided it needed | `0`, whatever the prerequisites said |
-| Stopped on a store fault, or decided without an advisory generation or a package's own metadata | non-zero, with partial counts and every candidate it did gather |
+| Stopped on a store fault, or decided without an advisory generation, a package's own metadata, or, on an opted-in mount, the public registry's current flags | non-zero, with partial counts and every candidate it did gather |
 
 Exit `0` means complete, not authorised. A preview that exits `0` with the consent marker absent
 reports its selections and the missing permission. The deleting command acts on both configured

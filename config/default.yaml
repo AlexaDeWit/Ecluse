@@ -206,7 +206,7 @@ advisories:
   recordSourcePath: false
   # Pilot only: how long one ecosystem's advisory export may go unchanged, in seconds, before
   # Pilot logs the quiet-time alarm at ERROR after each compile. The key is the ecosystem, as
-  # a mounts key spells it, and an unknown one fails the load. Each shipped value sits above the
+  # a mounts key spells it, and an unknown one fails the load. Each shipped value comes from the
   # longest gap between record updates measured in that ecosystem's OSV export. npm and PyPI ship
   # seven days, over a longest gap of four to five days in 60 days. Cargo ships ten days, over a
   # longest gap of 8.7 days in the year to 21 December 2026. RubyGems ships 21 days, about 1.3

@@ -158,9 +158,9 @@ selectPackage counting ports counters mount upstream ctx name stored
     served = [storedVersion s | s <- stored, storedPresence s == VersionServed]
     decideAll evidence = do
         decide <- newEvaluator ctx (smRules mount)
-        withoutAvailability <- newEvaluator ctx (filter ((`notElem` availabilityRuleNames) . prepName) (smRules mount))
-        let chosen ev = case (upstream, evAvailability ev) of
-                (Just _, Unread) -> withoutAvailability ev
+        withoutAvailability <- traverse (const (newEvaluator ctx (filter ((`notElem` availabilityRuleNames) . prepName) (smRules mount)))) upstream
+        let chosen ev = case (withoutAvailability, evAvailability ev) of
+                (Just standAside, Unread) -> standAside ev
                 _ -> decide ev
         catMaybes <$> traverse (decideVersion counting ports counters chosen (withUpstream upstream evidence)) served
 

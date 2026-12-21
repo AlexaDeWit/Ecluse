@@ -975,6 +975,32 @@ diagrams:
         size:
           width: 500
           height: 220
+      - element: 0ec10e5e-0000-4000-8000-000000000002
+        shape:
+          kind: box
+          position:
+            x: 10
+            y: 800
+          size:
+            width: 225
+            height: 180
+      - element: 0ec10e5e-0000-4000-8000-000000000011
+        position:
+          x: 30
+          y: 845
+        size:
+          width: 160
+          height: 90
+      - element: dredger-public-flags
+        waypoints:
+          - x: 300
+            y: 890
+          - x: 300
+            y: 300
+        source:
+          side: right
+        target:
+          side: bottom
 elements:
   - kind: trust-boundary
     id: 0ec10e5e-0000-4000-8000-000000000001
@@ -1004,6 +1030,7 @@ elements:
       - artifact-request
       - public-artifact
       - publication-request
+      - dredger-public-flags
   - kind: trust-boundary
     id: 0ec10e5e-0000-4000-8000-000000000002
     name: Public internet
@@ -1017,6 +1044,7 @@ elements:
       - 029fb3b3-40df-4197-bac2-142912c50fe5
       - public-listing
       - public-artifact
+      - dredger-public-flags
   - kind: trust-boundary
     id: bdf95436-cb02-4248-99a2-4e50b0d286fa
     name: External advisory sources
@@ -1478,6 +1506,27 @@ elements:
     target:
       kind: attached
       element: 0ec10e5e-0000-4000-8000-000000000020
+    bidirectional: false
+  - kind: flow
+    id: dredger-public-flags
+    name: |-
+      Current public flags
+      (opted-in mounts)
+    description: On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the Dredger reads each stored package's public metadata document anonymously over HTTPS, once per cycle, with the same TLS, egress, size and deadline bounds as the gate's public reads. It takes only the yank and deprecation flags from it. A failed, throttled, missing or malformed answer gives no flag.
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: true
+    trustBoundaryIds:
+      - 0ec10e5e-0000-4000-8000-000000000001
+      - 0ec10e5e-0000-4000-8000-000000000002
+    source:
+      kind: attached
+      element: 0ec10e5e-0000-4000-8000-000000000011
+    target:
+      kind: attached
+      element: f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
     bidirectional: false
   - kind: flow
     id: 029fb3b3-40df-4197-bac2-142912c50fe5
@@ -2888,4 +2937,5 @@ threats:
     description: "On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the public registry's current flags decide deletion from the mirror and the private read endpoint. A publisher who yanks or deprecates a release, by mistake, under protest, or after an account takeover, removes the stored copies Écluse admitted earlier, and builds that pinned the version lose it. npm deprecation can cover whole packages and release lines, so one deprecation can remove many versions. A public outage or a spoofed public answer must not become a withdrawal. A private package outside `firstParty` that shares a public name is judged on the public package's flags, so whoever registers that name publicly can yank it and delete the private copies."
     elements:
       - f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
+      - dredger-public-flags
 lastIssuedThreatNumber: 124
