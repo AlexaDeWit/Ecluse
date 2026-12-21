@@ -7,8 +7,9 @@ module Ecluse.RtsSpec (spec) where
 import Data.Text qualified as T
 import Test.Hspec
 
-import Ecluse.Rts (EffectiveRuntimePlan (erpCapabilities, erpMaxHeapBytes), Provenance (FromCgroup, FromCgroupMemory, FromConfig, FromCoresCeiling, FromHeapCeiling, FromRts), RtsPosture (..), RuntimeOverrides (RuntimeOverrides, roCores, roCoresCeiling, roMaxHeapBytes), RuntimePlan (planAllocAreaBytes, planCapabilities, planMaxHeapBytes), appliedRuntimePlan, axEnforced, deriveAllocAreaBytes, deriveMaxHeapBytes, effectiveCapabilities, effectiveHeapCeiling, reconcileRuntimePlan, relaunchedNote, renderEffectivePosture, renderPostureWarnings, requiredRtsFlags, resolveRuntimePlan)
+import Ecluse.Rts (EffectiveRuntimePlan (erpCapabilities, erpMaxHeapBytes), Provenance (FromCgroup, FromCgroupMemory, FromConfig, FromCoresCeiling, FromHeapCeiling, FromRts), RtsPosture (..), RuntimeOverrides (RuntimeOverrides, roCores, roCoresCeiling, roMaxHeapBytes), RuntimePlan (planAllocAreaBytes, planCapabilities, planMaxHeapBytes), appliedRuntimePlan, applyRuntimePosture, axEnforced, deriveAllocAreaBytes, deriveMaxHeapBytes, effectiveCapabilities, effectiveHeapCeiling, reconcileRuntimePlan, relaunchedNote, renderEffectivePosture, renderPostureWarnings, requiredRtsFlags, resolveRuntimePlan)
 import Ecluse.Rts.Cgroup (CgroupLimits (CgroupLimits, cgCpuCores, cgMemoryMaxBytes))
+import Ecluse.Test.Env (withEnvOverrides)
 
 spec :: Spec
 spec = describe "Ecluse.Rts (runtime posture resolution)" $ do
@@ -350,3 +351,13 @@ relaunchSpec = describe "relaunchedNote" $ do
             `shouldBe` Just "runtime: re-launched in place with GHCRTS -T -A33554432 -M905969664 to apply the resolved plan (same process)"
     it "still reports a re-launch whose GHCRTS is missing" $
         fmap ("(unset)" `T.isInfixOf`) (relaunchedNote True Nothing) `shouldBe` Just True
+    -- With the marker set the boot never execs, so this runs the real boot step safely.
+    it "is the boot's first line in a re-launched process" $ do
+        logged <- newIORef []
+        let record line = modifyIORef' logged (line :)
+        _ <-
+            withEnvOverrides [("__ECLUSE_RUNTIME_RTS_APPLIED", "1"), ("GHCRTS", "-T")] $
+                applyRuntimePosture record record noOverrides
+        lines' <- reverse <$> readIORef logged
+        listToMaybe lines'
+            `shouldBe` Just "runtime: re-launched in place with GHCRTS -T to apply the resolved plan (same process)"
