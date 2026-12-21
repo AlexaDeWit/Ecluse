@@ -200,7 +200,8 @@ withBootEnv role action = do
         (void . closeScribes)
         $ \logEnv -> do
             -- Applying the posture may exec the binary in place to enforce a heap ceiling (same
-            -- PID, see "Ecluse.Rts"), so nothing else may have spun up yet.
+            -- PID, see "Ecluse.Rts"). Only the log scribes have started by now, and nothing may be
+            -- logged before that exec.
             runtimePlan <-
                 applyRuntimePosture (logBootInfo logEnv) (logBootWarning logEnv) (runtimeOverridesOf (cfgRuntime (configApp config)))
             fdLimit <- openFileSoftLimit
