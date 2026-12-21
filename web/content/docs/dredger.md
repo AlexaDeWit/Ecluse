@@ -453,6 +453,8 @@ reaches the other.
 
 **PyPI, Cargo, and RubyGems maintenance requires CodeArtifact.** Those adapters supply no protocol inventory or deletion operation for `registry` or `verdaccio`.
 Dredger refuses those configurations. Their supported read and write roles remain available.
+A `registry` store carries no maintenance in any ecosystem, npm included, and Verdaccio serves npm
+alone. CodeArtifact is the store Écluse supports for production Dredger maintenance.
 
 **One Dredger per store.** There is no lease. Two Dredgers against one store double the cap's blast
 radius and interleave their marker writes. On a `verdaccio` store, unpublish deletes the whole
