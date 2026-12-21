@@ -396,7 +396,7 @@ proxyEnvironment :: ProxySettings -> PodShape -> Int -> FilePath -> (Int, Int, I
 proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort) publicPort privatePort base =
     filter (inherited . fst) base <> map (bimap toString toString) (fixed <> pinned)
   where
-    inherited key = key /= "GHCRTS" && not (any (`isPrefixOf` key) ["ECLUSE_", "OTEL_", "AWS_", "__ECLUSE"])
+    inherited key = key /= "GHCRTS" && not (any (`isPrefixOf` key) ["ECLUSE_", "OTEL_", "AWS_", "__ECLUSE", "BENCH_PROXY_STACKS_"])
     mount = T.toUpper (ecosystemName (psEcosystem settings))
     upstream :: Text -> Int -> (Text, Text)
     upstream leg p = ("ECLUSE_MOUNTS__" <> mount <> "__" <> leg <> "__REGISTRY__URL", upstreamUrl leg p)

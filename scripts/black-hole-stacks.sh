@@ -40,7 +40,7 @@ for stacks in "${samples[@]}"; do
   name="$(basename "$stacks" .stacks)"
   log="$dir/$name.eventlog"
   printf '\n#### %s\n\n' "$name"
-  if [ ! -f "$log" ] || ! show "$log" > "$events"; then
+  if [ ! -f "$log" ] || ! show "$log" > "$events" || [ ! -s "$events" ]; then
     echo "black-hole-stacks.sh: no readable eventlog beside $stacks" >&2
     echo "No readable eventlog."
     failed=1
@@ -77,7 +77,16 @@ for stacks in "${samples[@]}"; do
     }
     # The stacks: frame names, the window, and the samples.
     $1 == "K" { id = $2; $1 = ""; $2 = ""; sub(/^  /, ""); frame[id] = $0; next }
-    $1 == "O" { opened = $2 + 0; offset = opened - window; next }
+    # Sampling opens at every forced major collection, so only the samples after the last opening
+    # before the close are the measured window: an opening discards what came before it.
+    closed { next }
+    $1 == "O" {
+      opened = $2 + 0; offset = opened - window
+      delete kind; delete stack; delete raw; members = ""; sampleAt = ""
+      delete waiting; delete rawWaiting; delete evaluating; delete rawEvaluating; delete pair; delete state; blocked = 0
+      next
+    }
+    $1 == "C" { flush(); closed = 1; next }
     $1 == "S" { flush(); sampleAt = $2 + 0; next }
     $1 == "H" { th = $2; $1 = ""; $2 = ""; sub(/^  /, ""); raw[th] = $0; next }
     $1 ~ /^[BRMTFXQ]$/ {

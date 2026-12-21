@@ -10,9 +10,14 @@ can be blocked on something else. @scripts/black-hole-stacks.sh@ joins a blocked
 the thread its eventlog names as the value's owner, so a sample names both the code that waits and
 the code that evaluates the value.
 
-Frames carry a source location only in modules built with @-finfo-table-map@, so a run builds with
-it, as @docs/testing.md@ describes. Cloning a thread's stack stops that thread's capability for a
-moment, so a sampled run is not a throughput measurement.
+Frames carry a source location only in modules built with @-finfo-table-map@, for example from a
+@cabal.project.local@ that sets it for @package *@. Without it a sample keeps only the RTS frames. Cloning
+a thread's stack stops that thread's capability for a moment, so a sampled run is not a throughput
+measurement.
+
+The harness forces a major collection at boot, before the measured window and after it, and a minor one
+at the window's end. Each major collection opens sampling again, so the last opening before the first
+close starts the window; the close ends sampling for good and closes the file.
 -}
 module Ecluse.BenchLoad.StackSampler (StackSampler, stackSamplerFromEnv, openSampling, closeSampling) where
 
@@ -25,14 +30,17 @@ import GHC.Exts.Heap.Closures (Box (Box), GenStackField (StackBox), GenStackFram
 import GHC.Exts.Stack.Decode (decodeStack)
 import GHC.InfoProv (InfoProv (ipName, ipSrcFile, ipSrcSpan), whereFrom)
 import GHC.Stack.CloneStack (StackEntry (functionName, moduleName, srcLoc), StackSnapshot, cloneThreadStack, decode)
-import System.IO (openFile)
-import UnliftIO (tryAny)
+import System.IO (hClose, openFile)
+import UnliftIO (tryAny, withMVar)
 import UnliftIO.STM (checkSTM)
 import UnliftIO.Concurrent (forkIO, threadDelay)
 
--- | A sampler that writes to one file, active only between 'openSampling' and 'closeSampling'.
+-- | A sampler that writes to one file, active only between 'openSampling' and the first 'closeSampling'.
 data StackSampler = StackSampler
     { ssActive :: TVar Bool
+    , ssClosed :: IORef Bool
+    , ssLock :: MVar ()
+    -- ^ Held while a sample or a window line is written, so no sample lands after the close.
     , ssHandle :: Handle
     , ssFrames :: IORef (Map Text Int)
     }
@@ -52,30 +60,33 @@ stackSamplerFromEnv =
             interval <- fromMaybe 20 . (readMaybe =<<) <$> lookupEnv "BENCH_PROXY_STACKS_INTERVAL_MS"
             handle <- openFile path WriteMode
             hSetBuffering handle (BlockBuffering Nothing)
-            sampler <- StackSampler <$> newTVarIO False <*> pure handle <*> newIORef Map.empty
+            sampler <- StackSampler <$> newTVarIO False <*> newIORef False <*> newMVar () <*> pure handle <*> newIORef Map.empty
             TIO.hPutStrLn handle ("I " <> show (interval :: Int))
             void (forkIO (loop sampler (interval * 1000)))
             pure (Just sampler)
 
--- | Begin sampling, and mark the window's start in the output.
+-- | Begin sampling, and mark the window's start in the output. Nothing happens once sampling has closed.
 openSampling :: StackSampler -> IO ()
-openSampling sampler = do
-    now <- getMonotonicTimeNSec
-    TIO.hPutStrLn (ssHandle sampler) ("O " <> show now)
-    atomically (writeTVar (ssActive sampler) True)
+openSampling sampler = withMVar (ssLock sampler) $ \() ->
+    unlessM (readIORef (ssClosed sampler)) $ do
+        now <- getMonotonicTimeNSec
+        TIO.hPutStrLn (ssHandle sampler) ("O " <> show now)
+        atomically (writeTVar (ssActive sampler) True)
 
--- | Stop sampling, mark the window's end and flush the output.
+-- | Stop sampling for good, mark the window's end and close the output.
 closeSampling :: StackSampler -> IO ()
-closeSampling sampler = do
-    atomically (writeTVar (ssActive sampler) False)
-    now <- getMonotonicTimeNSec
-    TIO.hPutStrLn (ssHandle sampler) ("C " <> show now)
-    hFlush (ssHandle sampler)
+closeSampling sampler = withMVar (ssLock sampler) $ \() ->
+    unlessM (readIORef (ssClosed sampler)) $ do
+        writeIORef (ssClosed sampler) True
+        atomically (writeTVar (ssActive sampler) False)
+        now <- getMonotonicTimeNSec
+        TIO.hPutStrLn (ssHandle sampler) ("C " <> show now)
+        hClose (ssHandle sampler)
 
 loop :: StackSampler -> Int -> IO ()
 loop sampler micros = forever $ do
     atomically (readTVar (ssActive sampler) >>= checkSTM)
-    void (tryAny (sample sampler))
+    withMVar (ssLock sampler) $ \() -> whenM (readTVarIO (ssActive sampler)) (void (tryAny (sample sampler)))
     threadDelay micros
 
 {- | One sample: a line for its time, then a line for each live thread with the ids of its top frames,
@@ -87,12 +98,14 @@ sample sampler = do
     now <- getMonotonicTimeNSec
     threads <- listThreads
     TIO.hPutStrLn (ssHandle sampler) ("S " <> show now)
+    -- A thread can finish while it is sampled; it then drops from this sample alone.
     for_ threads $ \thread ->
-        threadStatus thread >>= \case
-            ThreadBlocked reason -> record (blockedKind reason) thread
-            ThreadRunning -> record "R" thread
-            ThreadFinished -> pass
-            ThreadDied -> pass
+        void . tryAny $
+            threadStatus thread >>= \case
+                ThreadBlocked reason -> record (blockedKind reason) thread
+                ThreadRunning -> record "R" thread
+                ThreadFinished -> pass
+                ThreadDied -> pass
   where
     -- decode lists the oldest frame first, so the frames on top of the stack are its last.
     record kind thread = do
