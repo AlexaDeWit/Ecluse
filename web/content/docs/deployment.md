@@ -340,6 +340,19 @@ With a closed edge, every caller
 presents the one edge token and reaches the private upstream as one identity. The
 [threat model](@/docs/threat-model.md) records both store-level deviations.
 
+## What the edge provides {#edge-and-listener}
+
+The proxy listener speaks plain HTTP, so terminate TLS at your edge, as the gateway, ingress, or
+mesh proxy in front of it. Have the edge also cap the open connections to each pod and time out
+or buffer slow clients, because Écluse
+bounds each connection but not their number. It closes a connection that stays idle for 30
+seconds, refuses more than 50 KiB of request headers, and ends every request after 60 seconds.
+
+Écluse takes the client address from the connection, never from `X-Forwarded-For` or another
+header. `/livez` and `/readyz` answer without the edge token, so an orchestrator needs no
+credential, and `/readyz` names each configured ecosystem. Keep both paths off a public ingress
+when that matters ([Health probes](@/docs/operations.md#health-probes)).
+
 ## Edge authentication and client credentials
 
 Edge authentication to the proxy has two modes:
