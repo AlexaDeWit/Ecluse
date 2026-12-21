@@ -53,6 +53,13 @@ on:
         options:
           - none
           - capability-1634
+          - switch-1836
+          - switch-1836-n3
+          - switch-1836-n1
+          - switch-1836-ceiling
+          - switch-1836-quota
+          - switch-1836-slow
+          - switch-1836-patterns
         default: none
       sweep-select:
         description: "Comma-separated phases or jobs of the sweep, such as A or B1,B2 (blank: every phase not run only on request)"

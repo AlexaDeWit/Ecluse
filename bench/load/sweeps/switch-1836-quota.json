@@ -1,0 +1,89 @@
+{
+  "_note": "The shipped runtime, which keeps GHC's 20 ms default, against 5 ms under the scheduled 2cpu-1gib CPU-time quota, with the concurrency-one pass as light load. Each job runs the anchor, the arm, and the anchor again on one runner. docs/testing.md, Capability sweeps, owns the fields and the procedure.",
+  "name": "switch-1836-quota",
+  "upstreamLatencyMs": 20,
+  "passes": "every",
+  "scenarios": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified",
+    "npm/herd",
+    "pypi/herd"
+  ],
+  "scored": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      }
+    },
+    "c5": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-V0.005 -C0.005"
+    }
+  },
+  "phases": [
+    {
+      "phase": "Q",
+      "jobs": [
+        {
+          "job": "Q1",
+          "arms": [
+            "anchor",
+            "c5",
+            "anchor"
+          ]
+        },
+        {
+          "job": "Q2",
+          "arms": [
+            "anchor",
+            "c5",
+            "anchor"
+          ]
+        },
+        {
+          "job": "Q3",
+          "arms": [
+            "anchor",
+            "c5",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}
