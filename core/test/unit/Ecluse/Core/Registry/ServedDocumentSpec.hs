@@ -329,7 +329,7 @@ genSourceKeys =
         , map (ArrayEntry . (* 50)) <$> Gen.subsequence [0 .. 20]
         , map RecordEntry <$> Gen.subsequence [0 .. 80]
         , (\count -> map RecordEntry [0 .. count - 1]) <$> Gen.int (Range.linear 0 80)
-        , map (\position -> if even position then ArrayEntry position else RecordEntry position) <$> Gen.subsequence [0 .. 80]
+        , zipWith (\index position -> if even (index :: Int) then ArrayEntry position else RecordEntry position) [0 ..] <$> Gen.subsequence [0 .. 80]
         ]
 
 ascendingPositions :: [EntryKey] -> Bool

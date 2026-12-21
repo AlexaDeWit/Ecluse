@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rank the black-hole waits of measured proxies by the code behind them, one section per proxy, as Markdown.
 #   black-hole-stacks.sh DIR   every DIR/*.stacks beside its DIR/*.eventlog, written by a load run with
-#                              BENCH_LOAD_PROXY_EVENTLOG_DIR and BENCH_LOAD_PROXY_STACKS
+#                              BENCH_LOAD_PROXY_EVENTLOG_DIR and BENCH_LOAD_PROXY_STACKS=1
 # A stacks file holds samples of the stacks of threads stopped on a black hole and of threads that can
 # run. The eventlog names the thread that owned each black hole, so each blocked sample is joined to the
 # owner's stack in the same sample, following a chain of owners to its head. A sample stands for one
