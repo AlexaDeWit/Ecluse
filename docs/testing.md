@@ -2095,22 +2095,31 @@ upstream json-stream's token behaviour. These checks cover its public interface 
 
 ## Damaged input
 
-Every parser that reads untrusted bytes has a `damaged input` property in `ecluse-core-unit`. Its
-draws come from real documents in the tree: crates.io and rubygems.org listings from
-`bench/corpus/`, the genuine gems and quick specifications in `test/fixtures/rubygems/`, and wheels,
-sdists, crates and publish bodies built as the parser's own specs build them.
-`Ecluse.Test.Mutation` keeps a fifth of the draws as they are and damages most of the rest: it cuts
-them short, overwrites, inserts, deletes and repeats spans, splices two seeds and repeats an opener
-deep enough to reach a nesting bound. A tenth of the draws are random bytes. The parser must answer
-with a result or a typed refusal, the answer must render without an exception, and it must finish
-within ten seconds. Each property covers both outcomes, so it cannot pass on refusals alone.
+The parsers that read untrusted bytes each have a `damaged input` property in `ecluse-core-unit`.
+They cover the RubyGems Marshal decoder, compact specifications, gem archives, versions directory
+and info reads, PyPI Core Metadata, multipart uploads and wheel and sdist extraction, Cargo
+`config.json`, crate archives, publish bodies and index reads, and the npm publish document. Their
+draws come from real documents: crates.io and rubygems.org listings from `bench/corpus/`, the
+genuine gems and quick specifications in `test/fixtures/rubygems/`, and the documents each parser's
+own spec builds. `Ecluse.Test.Mutation` keeps a fifth of the draws as they are and damages most of
+the rest: it cuts them short, overwrites, inserts, deletes and repeats spans, splices two seeds and
+repeats an opener deep enough to reach a nesting bound. A tenth of the draws are random bytes. The
+parser must answer with a result or a typed refusal, the answer must render without an exception,
+and it must finish within ten seconds. Each property covers both outcomes, so it cannot pass on
+refusals alone. A reader that drops a malformed row and keeps the rest counts a dropped row as a
+refusal.
 
-A compressed or framed format gets a second arm that damages the inner bytes under intact
-compression, checksums or framing, so the damage reaches the tar, YAML, Marshal and JSON readers
-behind the digest and decompressor checks. The npm and PyPI listing walks have no such property,
-because the differential properties in [The maintained JSON lexer](#the-maintained-json-lexer)
-already feed them damaged bodies. The draw count is hspec's, so a longer run raises it:
-`cabal test ecluse-core-unit --test-options='--match "damaged input" --qc-max-success=20000'`.
+Damage to a compressed, checksummed or framed document mostly stops at the wrapper. So the gzip
+sdist and crate, the gem metadata, the zlib quick specification, the Cargo upload frame and the
+Cargo manifest each get a second arm that damages the inner bytes under an intact wrapper, which
+reaches the tar, YAML, Marshal, JSON and TOML readers. The npm and PyPI listing walks have no such
+property, because the differential properties in
+[The maintained JSON lexer](#the-maintained-json-lexer) already feed them damaged bodies, and OSV
+records have none yet.
+
+The draw count is hspec's, so a longer run raises it:
+`cabal test ecluse-core-unit --test-options='--match "/damaged input/" --qc-max-success=20000'`.
+Shrinking stops after 30 steps, because each step of an input that hangs costs the ten seconds.
 
 ## One pattern for every ecosystem
 

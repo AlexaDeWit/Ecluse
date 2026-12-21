@@ -15,7 +15,7 @@ import Data.Time (UTCTime (UTCTime), fromGregorian)
 import Hedgehog (MonadTest, cover, evalEither, evalIO, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks, modifyMaxSuccess)
 
 import Ecluse.Core.Package (Artifact (..), Availability (Available, Yanked), CodeExecSignal (CodeExecUnknown), CoreMetadata, HashAlg (SHA256), PackageDetails (..), PackageInfo (..), hashAlg, hashValue, renderPackageName)
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
@@ -29,7 +29,7 @@ import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooL
 import Ecluse.Core.Server.MemoryModel (bufferedChunkCharge, decodedDocumentCharge)
 import Ecluse.Core.Version (renderVersion)
 import Ecluse.Server.Admission.Support (ChargeRefused (..), refuseCharge)
-import Ecluse.Test.Mutation (survivesDamageWith)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamageWith)
 import Ecluse.Test.Package (validSha256)
 import Ecluse.Test.Registry.Cargo.Generated (CargoInputs (..), GeneratedIndex (..), NativeRow (..), genCargoIndex)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestDiscovery, cargoTestName, cargoTestRecord, cargoTestVersion, readCargoChunks, readCargoIndex, readCargoIndexChunks)
@@ -89,7 +89,7 @@ spec = describe "readCargoIndex" $ do
         assertCancelledRead (readCargoIndex discovery defaultLimits cargoTestName FullRead (MetadataBodyLimit 65536) (testTable []))
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
     it "answers every damaged crates.io index with its rows or a refusal" $
         hedgehog $ do
             seeds <- evalIO (traverse corpusIndex ("tokio" :| ["windows", "aws-sdk-ec2"]))

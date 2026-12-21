@@ -15,7 +15,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Network.HTTP.Types.Status (status200, status404, status409, status500)
 import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm))
@@ -42,7 +42,7 @@ import Ecluse.Core.Registry.Publish (
 import Ecluse.Core.Registry.Request (nativePresentation)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Version (mkVersion)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Package (hexSha1Of, hexSha256Of, pypiVersion, sriSha256Of, sriSha512Of, unsafeHash, unscopedNpm, unscopedPyPI, v1_0_0)
 import Ecluse.Test.Registry.Npm (dummyArtifact, isOdd, isOddVersionDoc, mirrorVersionDoc)
 import Ecluse.Test.Registry.Npm.Publish (npmDependentRelease, npmDeprecateDocument, npmExternalDependencyRefusal, npmMisfiledVersion, npmProvenanceRelease, npmReleaseDocument, npmRepeatedAttachments, npmStarDocument, npmTaggedRelease)
@@ -76,7 +76,7 @@ spec = do
 
 damagedSpec :: Spec
 damagedSpec =
-    describe "damaged input" $
+    describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
         it "answers every damaged publish document with its claims or a refusal" $
             hedgehog $
                 survivesDamage

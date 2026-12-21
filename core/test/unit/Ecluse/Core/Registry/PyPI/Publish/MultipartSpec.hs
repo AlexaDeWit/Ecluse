@@ -9,12 +9,12 @@ import Data.ByteString qualified as BS
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Registry (ParseError (..), PublishBodyFault (PublishMalformed, PublishUnsupported))
 import Ecluse.Core.Registry.PyPI.Publish.Multipart (pypiFileUploadOnly, pypiSdistNameForm, pypiVersionForm, uploadClaims)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Publish (isMalformedBody)
 
 spec :: Spec
@@ -141,7 +141,7 @@ actionSpec = describe "uploadClaims :action" $ do
 
 damagedSpec :: Spec
 damagedSpec =
-    describe "damaged input" $
+    describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
         it "answers every damaged upload body with its claims or a refusal" $
             hedgehog $
                 survivesDamage uploads (T.intercalate ",") (uploadClaims defaultLimits contentType)

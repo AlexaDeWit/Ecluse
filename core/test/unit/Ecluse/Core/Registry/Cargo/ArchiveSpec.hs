@@ -15,7 +15,7 @@ import Data.ByteString.Lazy qualified as BSL
 import Data.Set qualified as Set
 import Hedgehog (evalIO)
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Package.Hash (sha256Hex)
 import Ecluse.Core.Registry (ParseError (..))
@@ -24,7 +24,7 @@ import Ecluse.Core.Registry.Cargo.Archive.Internal (CargoArchiveMetadata (caMani
 import Ecluse.Core.Registry.Cargo.Manifest (publishMetadataValue)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Server.Admission.Support (ChargeRefused (..), refuseCharge)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Archive (paxRecord, tarBytes)
 import Ecluse.Test.Registry.Cargo.Fixtures (cargoCrateArchive)
 import Ecluse.Test.Support (expectRight)
@@ -189,11 +189,11 @@ spec = do
             cargoPublicationAgreement defaultLimits (const (pure ())) archive source metadata `shouldReturn` Left (ParseError "Cargo publication and source index identities disagree")
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $ do
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
     -- Each draw carries its own SHA-256, so damage passes the digest check into the decoder.
     it "answers every damaged crate with its metadata or a refusal" $ hedgehog $ do
         seeds <- evalIO (traverse fixture crateTrees)
-        survivesDamage seeds rendered (\bytes -> inspect defaultLimits bytes)
+        survivesDamage seeds rendered (inspect defaultLimits)
     it "answers every crate with a damaged tar under intact gzip with its metadata or a refusal" $ hedgehog $ do
         seeds <- evalIO (traverse (fmap BSL.toStrict . tarBytes . rooted) crateTrees)
         survivesDamage seeds rendered (inspect defaultLimits . compress . BSL.fromStrict)

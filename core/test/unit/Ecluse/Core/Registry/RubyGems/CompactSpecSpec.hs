@@ -14,7 +14,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Hedgehog (evalIO)
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Package (renderPackageName)
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
@@ -25,7 +25,7 @@ import Ecluse.Core.Registry.RubyGems.Document
 import Ecluse.Core.Registry.RubyGems.Project (unGemPlatform)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (renderVersion)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
@@ -143,7 +143,7 @@ legacyRuntime = \case
     _ -> []
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $ do
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
     it "answers every damaged compressed specification with a specification or a refusal" $ hedgehog $ do
         seeds <- evalIO (traverse readFileBS quickSeeds)
         survivesDamage seeds show decode

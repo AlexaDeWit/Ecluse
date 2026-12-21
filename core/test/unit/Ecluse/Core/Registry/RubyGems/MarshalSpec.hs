@@ -10,12 +10,12 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Hedgehog (evalIO)
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.Marshal
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
@@ -63,7 +63,7 @@ nativeSpec = describe "Ruby Marshal data" $ do
         decodeMarshal defaultLimits{maxMetadataBytes = 16} "\x04\x08\x22\x01\xc8" `shouldBe` Left (ParseError "Marshal strings exceed their byte bound")
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
     it "answers every damaged native Marshal document with a value or a refusal" $
         hedgehog $ do
             seeds <- evalIO marshalSeeds

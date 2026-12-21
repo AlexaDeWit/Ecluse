@@ -21,7 +21,7 @@ import Data.Text.Encoding qualified as TE
 import GHC.Exts.Heap qualified as Heap
 import Hedgehog (evalIO)
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Package (renderPackageName)
 import Ecluse.Core.Package.Hash (sha256Hex)
@@ -31,7 +31,7 @@ import Ecluse.Core.Registry.RubyGems.CompactSpec (GemSpecification (specificatio
 import Ecluse.Core.Registry.RubyGems.Project (mkCoordinate, projectName, unGemPlatform)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (renderVersion)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Archive (patchFirstHeader, pax, paxAt, paxRecord, regular, tarBytes, tarEntries)
 import Ecluse.Test.Registry.RubyGems.Reference (runRubyReference)
 import Ecluse.Test.Support (expectRight)
@@ -266,7 +266,7 @@ data DeferredArchive = DeferredArchive
 instance Exception DeferredArchive
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $ do
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
     it "answers every damaged gem with an archive or a refusal" $ hedgehog $ do
         seeds <- evalIO (traverse readFileBS damageSeeds)
         survivesDamage seeds rendered published

@@ -16,7 +16,7 @@ import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Types (ResponseHeaders)
 import Network.HTTP.Types.Status (Status, status200, status401, status403, status404, status500)
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Credential (bareCredential, mkSecret)
 import Ecluse.Core.Package (PackageDetails (pkgName, pkgVersion), PackageInfo (..))
@@ -36,7 +36,7 @@ import Ecluse.Core.Security.Limits (BodyLimit (MetadataBodyLimit), LimitError (B
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (ChargeFactors))
 import Ecluse.Core.Version (renderVersion)
 import Ecluse.Test.Deadline (withExchangeClient)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Registry.Cargo.Fixtures (CargoRelease (releaseArchive, releaseChecksum), cargoCrateArchive, cargoIndexRecord, cargoUpload, cargoUploadFrame, cargoUploadMetadata, cargoUploadWithMetadata)
@@ -330,7 +330,7 @@ targetReply api captured =
      in (status200, [("Content-Type", "application/json")], if capMethod captured == "PUT" then "{}" else encode discovery)
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $ do
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
     it "answers every damaged native upload with its claims or a refusal" $ hedgehog $ do
         seeds <- evalIO uploads
         survivesDamage seeds (T.intercalate ",") claims

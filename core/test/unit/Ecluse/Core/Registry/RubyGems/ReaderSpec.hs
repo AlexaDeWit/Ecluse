@@ -14,7 +14,7 @@ import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Hedgehog (MonadTest, cover, evalEither, evalIO, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks, modifyMaxSuccess)
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Package (Artifact (..), Availability (Available), CodeExecSignal (CodeExecUnknown), HashAlg (SHA256), PackageDetails (..), PackageInfo (..), hashAlg, hashValue, renderPackageName)
@@ -27,7 +27,7 @@ import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (..), Lim
 import Ecluse.Core.Server.Path (unFilename)
 import Ecluse.Core.Text.Iso8601 (readIso8601Utc)
 import Ecluse.Core.Version (mkVersion, renderVersion)
-import Ecluse.Test.Mutation (survivesDamageWith)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamageWith)
 import Ecluse.Test.Registry.JsonBytes qualified as JsonBytes
 import Ecluse.Test.Registry.JsonStream (byteChunks, heldChunks, testTable)
 import Ecluse.Test.Registry.RubyGems.Generated (GeneratedInfo (..), genRubyInfo)
@@ -107,7 +107,7 @@ spec = describe "RubyGems complete named reads" $ do
         (result,) <$> readIORef peak
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
     it "answers every damaged rubygems.org info document with its rows or a refusal" $
         hedgehog $ do
             seeds <- evalIO (traverse corpusInfo ("rails" :| ["nokogiri", "aws-sdk-ec2"]))

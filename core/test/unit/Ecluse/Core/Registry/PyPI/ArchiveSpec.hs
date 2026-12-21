@@ -16,7 +16,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Hedgehog (evalIO)
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 import UnliftIO.Async (AsyncCancelled (..), cancel, race_, wait, waitCatch, withAsync)
 import UnliftIO.Exception (throwIO)
 import "lzma" Codec.Compression.Lzma qualified as Lzma
@@ -27,7 +27,7 @@ import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.PyPI.Archive (archiveMetadata)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (mkVersion)
-import Ecluse.Test.Mutation (survivesDamage)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Archive (paxRecord, tarBytes)
 import Ecluse.Test.Registry.PyPI.Archive (metadata, zip64Bytes, zipBytes, zipBzipBytes, zipLzmaBytes, zipTruncatedBytes)
 import Ecluse.Test.Support (expectRight)
@@ -225,7 +225,7 @@ extractionSpec = describe "archiveMetadata" $ do
     extract limits = archiveMetadata limits (const (pure ())) (mkPackageName PyPI Nothing "example") (mkVersion PyPI "1")
 
 damagedSpec :: Spec
-damagedSpec = describe "damaged input" $ do
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
     it "answers every damaged wheel with its metadata or a refusal" $ hedgehog $ do
         ordinary <- evalIO (zipBytes [("example-1.dist-info/METADATA", metadata), ("example/data", "unchanged")])
         survivesDamage (ordinary :| [zipBzipBytes, zipLzmaBytes]) decodeUtf8 (extract "example-1-py3-none-any.whl")

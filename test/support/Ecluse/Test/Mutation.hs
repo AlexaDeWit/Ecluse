@@ -7,14 +7,15 @@ seed as it is, a seed under one to four mutations, or random bytes. The parser m
 or a typed refusal, render it without an exception, and finish within 'parseDeadline'. The property
 covers both outcomes, so it cannot pass on refusals alone.
 
-The draw count is hspec's: raise it for a longer run with @--qc-max-success@, as in
-@cabal test ecluse-core-unit --test-options='--match "damaged input" --qc-max-success=20000'@.
+docs/testing.md, "Damaged input", says how to run the tier longer.
+
+'parseDeadline' bounds a parser that allocates. A loop that never allocates, or a long foreign
+call, cannot be interrupted, and shows only as a stalled suite.
 -}
 module Ecluse.Test.Mutation (
-    genDamaged,
     survivesDamage,
     survivesDamageWith,
-    parseDeadline,
+    damageShrinks,
 ) where
 
 import Data.ByteString qualified as BS
@@ -72,7 +73,7 @@ mutation seeds bytes =
         pure (BS.take cut bytes <> BS.drop from other)
     deepened = do
         at <- position
-        opener <- Gen.element (BS.take 1 (BS.drop at bytes) : ["[", "{", "\x04\x08[\x06"])
+        opener <- Gen.element (BS.take 1 (BS.drop at bytes) : ["[", "{", "[\x06"])
         depth <- Gen.int (Range.exponential 1 4096)
         pure (insert at (stimes depth (if BS.null opener then "[" else opener)))
 
@@ -102,3 +103,9 @@ survivesDamageWith refusedOrDropped seeds render parse = do
 -- | Microseconds a parser may take over one input, far above any honest parse of these seeds.
 parseDeadline :: Int
 parseDeadline = 10_000_000
+
+{- | The shrink limit for a damaged-input property. Each shrink of an input that hangs costs a whole
+'parseDeadline', so an unbounded shrink would outlast the CI job before it reported the hang.
+-}
+damageShrinks :: Int
+damageShrinks = 30
