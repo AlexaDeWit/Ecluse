@@ -1094,7 +1094,10 @@ limit less an eighth of it (at least 32 MiB) for memory outside the heap. Éclus
 allocation area for the growth between collections. The nursery sits inside that ceiling. An
 allocation area you set through `GHCRTS` stands, unless it equals the shipped `-A64m`. The binary
 also ships `-T` for the memory sampler, and `--disable-delayed-os-memory-return` so memory the heap
-gives back leaves the cgroup's count at once.
+gives back leaves the cgroup's count at once. It ships `-C0.005` as well, so each capability
+switches threads every 5 ms rather than GHC's 20 ms, and the RTS shortens its timer tick to match.
+When many requests wait for one shared upstream read, the thread still building it runs again
+sooner. A `-C` you set through `GHCRTS` stands, and `-C0.02` restores GHC's default.
 
 These examples meet the [1 GiB minimum](@/docs/operations.md#memory-plan-and-runtime-sizing).
 They show the arithmetic, not a workload guarantee:
