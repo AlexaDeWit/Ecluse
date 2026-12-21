@@ -21,7 +21,10 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Conc.Sync (BlockReason (..), ThreadStatus (..), fromThreadId, listThreads, threadStatus)
-import GHC.Stack.CloneStack (StackEntry (functionName, moduleName, srcLoc), cloneThreadStack, decode)
+import GHC.Exts.Heap.Closures (Box (Box), GenStackField (StackBox), GenStackFrame (..), GenStgStackClosure (ssc_stack), StackFrame)
+import GHC.Exts.Stack.Decode (decodeStack)
+import GHC.InfoProv (InfoProv (ipName, ipSrcFile, ipSrcSpan), whereFrom)
+import GHC.Stack.CloneStack (StackEntry (functionName, moduleName, srcLoc), StackSnapshot, cloneThreadStack, decode)
 import System.IO (openFile)
 import UnliftIO (tryAny)
 import UnliftIO.STM (checkSTM)
@@ -93,12 +96,15 @@ sample sampler = do
   where
     -- decode lists the oldest frame first, so the frames on top of the stack are its last.
     record kind thread = do
-        frames <- take framesKept . reverse . filter located <$> (decode =<< cloneThreadStack thread)
-        ids <- traverse (frameId sampler) frames
+        snapshot <- cloneThreadStack thread
+        frames <- take framesKept . reverse . filter located <$> decode snapshot
+        ids <- traverse (frameId sampler . entryKey) frames
         TIO.hPutStrLn (ssHandle sampler) (T.unwords (kind : show (fromThreadId thread) : map show ids))
+        raw <- rawFrames sampler snapshot
+        TIO.hPutStrLn (ssHandle sampler) (T.unwords ("H" : show (fromThreadId thread) : raw))
     located entry = not (null (srcLoc entry)) && srcLoc entry /= ":"
 
--- | The letter a sample gives a blocked thread: @B@ for a black hole, then MVar, STM, foreign call and other.
+-- | The letter a sample gives a blocked thread: @B@ for a black hole, @M@ an MVar, @T@ STM, @F@ a foreign call, @X@ an exception and @Q@ anything else.
 blockedKind :: BlockReason -> Text
 blockedKind = \case
     BlockedOnBlackHole -> "B"
@@ -106,11 +112,39 @@ blockedKind = \case
     BlockedOnSTM -> "T"
     BlockedOnForeignCall -> "F"
     BlockedOnException -> "X"
-    BlockedOnOther -> "O"
+    BlockedOnOther -> "Q"
 
-frameId :: StackSampler -> StackEntry -> IO Int
-frameId sampler entry = do
-    let key = toText (moduleName entry) <> "." <> toText (functionName entry) <> " " <> toText (srcLoc entry)
+entryKey :: StackEntry -> Text
+entryKey entry = toText (moduleName entry) <> "." <> toText (functionName entry) <> " " <> toText (srcLoc entry)
+
+{- | The top frames of the stack in the RTS's own terms, top first: @U@ for an update frame, the frame
+holding a thunk under evaluation, @A@ for an atomically frame, @C@ for a catch frame, and for a return
+frame the id of the first closure it holds that has a source location, or @r@ when none has one.
+-}
+rawFrames :: StackSampler -> StackSnapshot -> IO [Text]
+rawFrames sampler snapshot = do
+    frames <- take 32 . ssc_stack <$> decodeStack snapshot
+    traverse describe frames
+  where
+    describe :: StackFrame -> IO Text
+    describe = \case
+        UpdateFrame{} -> pure "U"
+        AtomicallyFrame{} -> pure "A"
+        CatchFrame{} -> pure "C"
+        CatchStmFrame{} -> pure "C"
+        CatchRetryFrame{} -> pure "C"
+        RetSmall{stack_payload = fields} -> held fields
+        RetBig{stack_payload = fields} -> held fields
+        RetFun{retFunPayload = fields} -> held fields
+        _ -> pure "o"
+    held fields = do
+        located' <- catMaybes <$> traverse (\(Box b) -> whereFrom b) [b | StackBox b <- fields]
+        case located' of
+            provenance : _ -> show <$> frameId sampler (toText (ipName provenance) <> " " <> toText (ipSrcFile provenance) <> ":" <> toText (ipSrcSpan provenance))
+            [] -> pure "r"
+
+frameId :: StackSampler -> Text -> IO Int
+frameId sampler key = do
     known <- Map.lookup key <$> readIORef (ssFrames sampler)
     case known of
         Just ident -> pure ident

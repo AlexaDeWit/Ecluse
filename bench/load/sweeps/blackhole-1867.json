@@ -23,14 +23,24 @@
       "shape": "2cpu-1gib",
       "podMemoryMib": 1024,
       "referenceShape": "2cpu-1gib",
-      "expect": { "capabilities": 2, "allocAreaMib": 64, "maxHeapMib": 832, "admission": 40 },
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
       "eventlog": true
     },
     "stacks2": {
       "shape": "2cpu-1gib",
       "podMemoryMib": 1024,
       "referenceShape": "2cpu-1gib",
-      "expect": { "capabilities": 2, "allocAreaMib": 64, "maxHeapMib": 832, "admission": 40 },
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
       "eventlog": true,
       "stacks": true
     },
@@ -38,7 +48,12 @@
       "shape": "4cpu-1gib",
       "podMemoryMib": 1024,
       "referenceShape": "4cpu-1gib",
-      "expect": { "capabilities": 4, "allocAreaMib": 32, "maxHeapMib": 864, "admission": 80 },
+      "expect": {
+        "capabilities": 4,
+        "allocAreaMib": 32,
+        "maxHeapMib": 864,
+        "admission": 80
+      },
       "eventlog": true,
       "stacks": true
     }
@@ -47,8 +62,22 @@
     {
       "phase": "S",
       "jobs": [
-        { "job": "S1", "arms": ["events2", "stacks2"] },
-        { "job": "S2", "arms": ["events2", "stacks4"] }
+        {
+          "job": "S1",
+          "arms": [
+            "events2",
+            "stacks2",
+            "events2"
+          ]
+        },
+        {
+          "job": "S2",
+          "arms": [
+            "events2",
+            "stacks4",
+            "events2"
+          ]
+        }
       ]
     }
   ]
