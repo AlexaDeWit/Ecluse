@@ -1651,6 +1651,11 @@ alone, and phase `A` also measures the `2cpu-1gib` shape with no placement.
 latency. Phase `G` tries collector settings, and phase `E` takes eventlogs of the shipped runtime
 and of 5 ms. `switch-1836-n3` and `switch-1836-n1` compare the shipped runtime with 5 ms at three
 capabilities on CPUs 1-3 and at one on CPU 3.
+`switch-1836-ceiling` compares them for artifact relay at 400 connections, with the npm hot path
+and npm cold reads beside it, under the scheduled `4cpu-1gib` quota. `switch-1836-quota` compares
+them under the scheduled `2cpu-1gib` quota, `switch-1836-slow` with 100 ms of upstream latency, and
+`switch-1836-patterns` over the request-pattern replays, which do not saturate the proxy. Each
+pins 5 ms on the proxy alone, so the harness and stubs run the same in both arms.
 
 ### Success floors
 
