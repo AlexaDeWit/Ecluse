@@ -165,6 +165,8 @@ runScrapeListener logEnv listener scrape bound =
     settings :: Warp.Settings
     settings =
         Warp.setPort (slPort listener)
+            -- An empty server name, as on the proxy listener, so a scrape does not name the warp version.
+            . Warp.setServerName ""
             . Warp.setHost (fromString (toString (slHost listener)))
             . Warp.setBeforeMainLoop (say InfoS (boundMessage listener) >> putMVar bound ())
             $ Warp.defaultSettings

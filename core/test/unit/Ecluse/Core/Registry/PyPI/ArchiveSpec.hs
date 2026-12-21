@@ -14,7 +14,9 @@ import Codec.Compression.GZip qualified as GZip
 import Control.Concurrent.MVar qualified as MVar
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
+import Hedgehog (evalIO)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 import UnliftIO.Async (AsyncCancelled (..), cancel, race_, wait, waitCatch, withAsync)
 import UnliftIO.Exception (throwIO)
 import "lzma" Codec.Compression.Lzma qualified as Lzma
@@ -25,12 +27,18 @@ import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.PyPI.Archive (archiveMetadata)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (mkVersion)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Archive (paxRecord, tarBytes)
 import Ecluse.Test.Registry.PyPI.Archive (metadata, zip64Bytes, zipBytes, zipBzipBytes, zipLzmaBytes, zipTruncatedBytes)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
-spec = describe "archiveMetadata" $ do
+spec = do
+    extractionSpec
+    damagedSpec
+
+extractionSpec :: Spec
+extractionSpec = describe "archiveMetadata" $ do
     for_ [(".tar.gz", GZip.compress), (".tgz", GZip.compress), (".tar.bz2", BZip.compress), (".tar.xz", Lzma.compress)] $ \(suffix, compress) -> do
         it ("extracts exact PKG-INFO from " <> toString suffix) $ do
             tar <- tarBytes [("example-1/PKG-INFO", metadata), ("example-1/package.py", "print('never execute')")]
@@ -215,6 +223,30 @@ spec = describe "archiveMetadata" $ do
         extract defaultLimits "other-1.tar.gz" "archive" >>= (`shouldSatisfy` isLeft)
   where
     extract limits = archiveMetadata limits (const (pure ())) (mkPackageName PyPI Nothing "example") (mkVersion PyPI "1")
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
+    it "answers every damaged wheel with its metadata or a refusal" $ hedgehog $ do
+        ordinary <- evalIO (zipBytes [("example-1.dist-info/METADATA", metadata), ("example/data", "unchanged")])
+        survivesDamage (ordinary :| [zipBzipBytes, zipLzmaBytes]) decodeUtf8 (extract "example-1-py3-none-any.whl")
+    -- Damage to the compressed stream reaches each decompressor, liblzma's binding among them.
+    for_ [(".tar.gz", GZip.compress), (".tar.bz2", BZip.compress), (".tar.xz", Lzma.compress)] $ \(suffix, compress) ->
+        it ("answers every damaged " <> toString suffix <> " sdist with its metadata or a refusal") $ hedgehog $ do
+            tars <- evalIO sdistTars
+            survivesDamage (fmap (BSL.toStrict . compress . BSL.fromStrict) tars) decodeUtf8 (extract ("example-1" <> suffix))
+    -- Damage under intact compression reaches the tar reader.
+    it "answers every sdist with a damaged tar under intact gzip with its metadata or a refusal" $ hedgehog $ do
+        tars <- evalIO sdistTars
+        survivesDamage tars decodeUtf8 (extract "example-1.tar.gz" . BSL.toStrict . GZip.compress . BSL.fromStrict)
+  where
+    extract = archiveMetadata defaultLimits (const (pure ())) (mkPackageName PyPI Nothing "example") (mkVersion PyPI "1")
+
+-- Uncompressed sdist trees: the metadata alone, and the metadata among sources and a nested package.
+sdistTars :: IO (NonEmpty ByteString)
+sdistTars = do
+    bare <- tarBytes [("example-1/PKG-INFO", metadata)]
+    sources <- tarBytes [("example-1/PKG-INFO", metadata), ("example-1/setup.cfg", "[metadata]\nname = example\n"), ("example-1/src/example/__init__.py", "VERSION = '1'\n")]
+    pure (BSL.toStrict bare :| [BSL.toStrict sources])
 
 -- Python tarfile/lzma fixture. Its partner changes only the dictionary property and the block-header CRC.
 ordinaryDictionaryArchive :: ByteString

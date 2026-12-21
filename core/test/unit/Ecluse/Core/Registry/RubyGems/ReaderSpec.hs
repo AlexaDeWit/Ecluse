@@ -14,7 +14,7 @@ import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Hedgehog (MonadTest, cover, evalEither, evalIO, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Test.Hspec
-import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks, modifyMaxSuccess)
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Package (Artifact (..), Availability (Available), CodeExecSignal (CodeExecUnknown), HashAlg (SHA256), PackageDetails (..), PackageInfo (..), hashAlg, hashValue, renderPackageName)
@@ -27,6 +27,7 @@ import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (..), Lim
 import Ecluse.Core.Server.Path (unFilename)
 import Ecluse.Core.Text.Iso8601 (readIso8601Utc)
 import Ecluse.Core.Version (mkVersion, renderVersion)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamageWith)
 import Ecluse.Test.Registry.JsonBytes qualified as JsonBytes
 import Ecluse.Test.Registry.JsonStream (byteChunks, heldChunks, testTable)
 import Ecluse.Test.Registry.RubyGems.Generated (GeneratedInfo (..), genRubyInfo)
@@ -38,6 +39,7 @@ import Ecluse.Test.Support (expectRight)
 spec :: Spec
 spec = describe "RubyGems complete named reads" $ do
     differentialSpec
+    damagedSpec
     it "keeps all platform rows and the newest original publication time at every byte split" $ do
         let bytes = "opaque header\n---\n" <> row "1.0" "2026-01-01T00:00:00Z" <> "\n\n" <> row "1.0-java" "2026-01-03T00:00:00Z"
         reference <- parse defaultLimits FullRead [bytes]
@@ -103,6 +105,22 @@ spec = describe "RubyGems complete named reads" $ do
         streamed <- expectRight =<< readGemInfoCharged (modifyIORef' peak . max) defaultLimits name "https://rubygems.org" mode (MetadataBodyLimit (maxMetadataBytes defaultLimits)) (testTable []) next
         result <- expectRight (streamValue streamed)
         (result,) <$> readIORef peak
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
+    it "answers every damaged rubygems.org info document with its rows or a refusal" $
+        hedgehog $ do
+            seeds <- evalIO (traverse corpusInfo ("rails" :| ["nokogiri", "aws-sdk-ec2"]))
+            name <- evalEither (projectName "native-gem")
+            let readInfo bytes = do
+                    next <- heldChunks [bytes]
+                    outcome <- readGemInfoCharged (const pass) defaultLimits name "https://rubygems.org" FullRead (MetadataBodyLimit (maxMetadataBytes defaultLimits)) (testTable []) next
+                    pure (either (Left . show @Text) (first (show @Text) . streamValue) outcome)
+            survivesDamageWith (either (const True) (not . null . infoInvalidEntries . gemReadInfo)) seeds show readInfo
+  where
+    -- The header and first rows of a recorded rubygems.org info document.
+    corpusInfo :: FilePath -> IO ByteString
+    corpusInfo gem = encodeUtf8 . T.unlines . take 120 . lines . decodeUtf8 <$> readFileBS ("bench/corpus/rubygems/" <> gem <> ".info")
 
 differentialSpec :: Spec
 differentialSpec = modifyMaxSuccess (const 2000) $

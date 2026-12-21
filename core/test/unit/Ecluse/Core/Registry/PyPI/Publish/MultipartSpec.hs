@@ -5,12 +5,16 @@
 -- | Multipart identity attacks, hidden delimiters, release file names and upload actions across the entire preserved relay body.
 module Ecluse.Core.Registry.PyPI.Publish.MultipartSpec (spec) where
 
+import Data.ByteString qualified as BS
+import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Registry (ParseError (..), PublishBodyFault (PublishMalformed, PublishUnsupported))
 import Ecluse.Core.Registry.PyPI.Publish.Multipart (pypiFileUploadOnly, pypiSdistNameForm, pypiVersionForm, uploadClaims)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Publish (isMalformedBody)
 
 spec :: Spec
@@ -19,6 +23,7 @@ spec = do
     delimiterSpec
     releaseSpec
     actionSpec
+    damagedSpec
 
 namesSpec :: Spec
 namesSpec = describe "uploadClaims names" $ do
@@ -133,6 +138,21 @@ actionSpec = describe "uploadClaims :action" $ do
             `shouldReturn` Left (PublishUnsupported pypiFileUploadOnly)
   where
     withAction actions = uploadClaims defaultLimits contentType (mconcat actions <> part "name" "allowed" <> part "version" "1.0" <> filePart <> end)
+
+damagedSpec :: Spec
+damagedSpec =
+    describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
+        it "answers every damaged upload body with its claims or a refusal" $
+            hedgehog $
+                survivesDamage uploads (T.intercalate ",") (uploadClaims defaultLimits contentType)
+  where
+    -- A wheel, an sdist and a release carrying the metadata fields twine sends beside the file.
+    uploads =
+        release [contentPart "acme_widget-1.0.0-py3-none-any.whl"]
+            :| [ release [contentPart "acme_widget-1.0.0.tar.gz"]
+               , release [part "metadata_version" "2.1", part "summary" "A widget", part "requires_dist" "requests>=2", part "sha256_digest" "00", fileWith "acme_widget-1.0.0-py3-none-any.whl" (BS.replicate 512 80)]
+               ]
+    release parts = fileUpload <> part "name" "acme-widget" <> part "version" "1.0.0" <> mconcat parts <> end
 
 contentType :: Maybe ByteString
 contentType = Just "multipart/form-data; boundary=\"boundary\""

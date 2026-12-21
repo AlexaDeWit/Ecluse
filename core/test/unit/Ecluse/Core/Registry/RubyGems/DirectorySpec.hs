@@ -8,6 +8,7 @@ import Data.Aeson (Value (Null))
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as B8
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Package (InvalidEntry (invalidKey, invalidKind, invalidValue), InvalidEntryKind (InvalidVersionListing))
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
@@ -17,11 +18,32 @@ import Ecluse.Core.Registry.RubyGems.Directory
 import Ecluse.Core.Registry.RubyGems.Directory.Internal (directoryNameCeiling, directoryStepsWithin)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (..), Limits (..), defaultLimits)
 import Ecluse.Core.Server.MemoryModel (decodedDocumentCharge)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamageWith)
 import Ecluse.Test.Registry.JsonStream (heldChunks)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
-spec = describe "RubyGems packed discovery" $ do
+spec = do
+    discoverySpec
+    damagedSpec
+
+-- The reader drops a malformed row and keeps the rest, so a dropped row counts with a refusal.
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
+    it "answers every damaged versions directory with its gems or a refusal" $
+        hedgehog $
+            survivesDamageWith (either (const True) (not . null . readDropped)) seeds show $ \body -> do
+                next <- heldChunks [body]
+                outcome <- readStepsWithEnd id finishRecordSteps (MetadataBodyLimit (maxMetadataBytes defaultLimits)) (directorySteps (const pass)) next
+                pure (either (Left . show @Text) (first (show @Text) . streamValue) outcome)
+  where
+    -- A rubygems.org versions file: its header, then additions, platforms, prereleases and yanks.
+    seeds =
+        "created_at: 2026-01-01T00:00:00Z\n---\nrails 7.1.0,7.1.1,7.2.0.beta1 0123456789abcdef0123456789abcdef\nnokogiri 1.16.0,1.16.0-x86_64-linux,1.16.0-java fedcba9876543210fedcba9876543210\nrake 13.0.6 00112233445566778899aabbccddeeff\nrails -7.1.0 ffeeddccbbaa99887766554433221100\n"
+            :| ["---\na 1.0 \nb 1.0,2.0 \nb -1.0,3.0 \n"]
+
+discoverySpec :: Spec
+discoverySpec = describe "RubyGems packed discovery" $ do
     it "reconciles repeated additions and yanks at every byte split" $ do
         let body = "created_at: 2026-01-01T00:00:00Z\n---\nb 1.0,2.0 0123456789abcdef0123456789abcdef\na 1.0 \nb -1.0,3.0 \na -1.0 \n"
             expected = GemDirectory "b 2.0,3.0 \n"

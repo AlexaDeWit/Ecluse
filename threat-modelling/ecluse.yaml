@@ -20,6 +20,25 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000102
       - 3735906e-a06a-4e0f-ba45-894ba5400ce8
     appliesToModel: false
+  - id: as-edge-tls-termination
+    prose: The operator terminates TLS in front of Écluse, at a gateway, an ingress or a mesh proxy, and the hop from there to the pod stays inside the operator's network. The proxy listener speaks plain HTTP and serves no TLS of its own, so the edge token and the callers' registry credentials cross that last hop in clear text. Owner ruling, 21 December 2026, always assume external TLS termination.
+    status: valid
+    threats:
+      - 0ec10e5e-0000-4000-8000-000000000101
+      - 0ec10e5e-0000-4000-8000-000000000103
+    appliesToModel: false
+  - id: as-edge-connections
+    prose: The operator's edge caps the open connections to each pod and times out or buffers slow clients. Écluse bounds each connection on its own. It closes a connection idle for 30 seconds. Over HTTP/1.1 a read counts as progress only when it carries at least 2 KiB, but over HTTP/2 every complete frame counts, so a client that sends a small frame such as a PING within each 30 seconds and opens no request holds its connection until the edge ends it. It refuses more than 50 KiB of request headers over HTTP/1.1 and more than 64 KiB of decoded headers over HTTP/2, and it ends every request at the 60-second request timeout. It does not cap the number of open connections, so many slow or idle clients that reach a pod directly hold its file descriptors and memory until those limits end them. Écluse takes the client address from the socket and trusts no forwarding header for it.
+    status: valid
+    threats:
+      - 0ec10e5e-0000-4000-8000-000000000102
+    appliesToModel: false
+  - id: as-health-probes
+    prose: "`/livez` and `/readyz` answer on the proxy port above every mount and without the edge token, so an orchestrator can probe without a credential. `/readyz` names each configured ecosystem and whether it waits for the advisory database, and `/livez` reports the worker's last poll time. The probes carry no package data, credential or configuration value. The operator keeps the probe paths off a public ingress when that disclosure matters, and the owner accepts it otherwise."
+    status: valid
+    threats:
+      - 0ec10e5e-0000-4000-8000-000000000103
+    appliesToModel: false
   - id: as-storage-scanning
     prose: Scanning the stores that hold packages is the operator's responsibility and is outside this model. Écluse decides what enters the mirror and what the proxy serves. It does not scan stored artifacts.
     status: valid

@@ -33,6 +33,9 @@ On a process that runs no mirror worker, liveness is the listener alone. The rea
 lifts once any mount whose rules deny on the advisory database completes its first sync, and a mount
 whose rules never deny on it is ready without one.
 
+Both probes answer without the edge token. Their bodies carry no package data, credential, or
+configuration value, but `/readyz` names each configured ecosystem.
+
 The `/livez` body is a JSON object with two keys, in no guaranteed order: `status`, the same
 verdict the status code carries, and `lastPoll`, the mirror worker's last successful poll as an
 ISO 8601 instant. A process that runs no mirror worker reports `lastPoll` as `null`. Alert on the
