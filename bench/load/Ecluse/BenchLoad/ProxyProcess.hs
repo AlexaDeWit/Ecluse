@@ -53,9 +53,8 @@ import Data.Aeson (eitherDecode, encode, object)
 import Data.Aeson.Types (Pair)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
+import Data.Char (isAlphaNum)
 import Data.List (lookup)
-import Data.Map.Strict qualified as Map
-import System.IO.Unsafe (unsafePerformIO)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
@@ -74,7 +73,7 @@ import Network.HTTP.Client (
     responseTimeoutMicro,
  )
 import Network.HTTP.Types (statusCode)
-import System.Directory (createDirectory, doesDirectoryExist, doesFileExist, listDirectory, removeDirectory)
+import System.Directory (createDirectory, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, listDirectory, removeDirectory)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import System.Posix.Process (getProcessID)
@@ -321,7 +320,8 @@ launch settings shape root dir publicPort privatePort = do
     -- #1931 experiment: after the first boot of a shape, hand later boots the GHCRTS that boot re-launched
     -- with, so the proxy finds its plan already applied and does not exec in place.
     let presetKey = renderPodShape shape <> " " <> show (psTuning settings)
-    preset <- Map.lookup presetKey <$> readIORef presetRts
+    -- Each scenario runs in its own child process, so the learned flags live in a file, not memory.
+    preset <- readPreset presetKey
     let environment0 = proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort) publicPort privatePort base
         environment = maybe environment0 (\flags -> ("GHCRTS", toString flags) : filter ((/= "GHCRTS") . fst) environment0) preset
         commandIn = \case
@@ -334,6 +334,8 @@ launch settings shape root dir publicPort privatePort = do
             case outcome of
                 Right drained -> pure (Right (drained, cgroup))
                 Left failure -> do
+                    -- #1931 experiment: whether the attempt that failed had re-launched itself.
+                    TIO.hPutStrLn stderr ("bench-load: 1931 failed attempt " <> show attempt <> " shape=" <> presetKey <> " preset=" <> fromMaybe "none" preset <> " reexec=" <> (if any ("re-launching with GHCRTS" `T.isInfixOf`) [bfLog failure, bfStderr failure] then "yes" else "no"))
                     -- Read the failed attempt's cgroup before it goes.
                     diagnostic <- guardDiagnostic (bootDiagnostic cgroup)
                     traverse_ retireCgroup cgroup
@@ -360,7 +362,7 @@ launch settings shape root dir publicPort privatePort = do
         -- Every boot line precedes the listening line. Give the drain a moment to catch up.
         logged <- pollUntil 50 100_000 proxyListening (BS8.lines . capturedHead <$> readIORef (drStdout drained))
         let relaunched = viaNonEmpty head (mapMaybe relaunchFlags (bootMessages logged))
-        when (isNothing preset) (traverse_ (\flags -> atomicModifyIORef' presetRts (\m -> (Map.insert presetKey flags m, ()))) relaunched)
+        when (isNothing preset) (traverse_ (writePreset presetKey) relaunched)
         TIO.hPutStrLn stderr ("bench-load: 1931 boot shape=" <> presetKey <> " preset=" <> fromMaybe "none" preset <> " reexec=" <> maybe "no" (const "yes") relaunched <> " retries=" <> show (length retries))
         requireIdentityListings (bootMessages logged)
         when (isJust (psAdvisories settings)) (awaitAdvisoryDatabase booted (psEcosystem settings))
@@ -368,10 +370,19 @@ launch settings shape root dir publicPort privatePort = do
         idleCgroup <- proxyCgroupNow booted
         pure booted{ppBootLines = bootMessages logged, ppRuleLines = ruleMessages logged, ppIdleRts = idle, ppIdleCgroupBytes = crMemoryCurrent =<< idleCgroup}
 
--- | #1931 experiment: the GHCRTS each pod shape's first boot re-launched with, by shape and tuning.
-presetRts :: IORef (Map.Map Text Text)
-presetRts = unsafePerformIO (newIORef Map.empty)
-{-# NOINLINE presetRts #-}
+-- | #1931 experiment: the GHCRTS a pod shape's first boot re-launched with, kept on disk by shape and tuning.
+presetPath :: Text -> FilePath
+presetPath key = "/tmp/ecluse-bench-load-1931" </> map (\c -> if isAlphaNum c then c else '_') (toString key)
+
+readPreset :: Text -> IO (Maybe Text)
+readPreset key = do
+    found <- doesFileExist (presetPath key)
+    if found then Just . T.strip . decodeUtf8 <$> readFileBS (presetPath key) else pure Nothing
+
+writePreset :: Text -> Text -> IO ()
+writePreset key flags = do
+    createDirectoryIfMissing True "/tmp/ecluse-bench-load-1931"
+    writeFileBS (presetPath key) (encodeUtf8 flags)
 
 -- | The flags of a boot line that announces the exec-in-place.
 relaunchFlags :: Text -> Maybe Text
