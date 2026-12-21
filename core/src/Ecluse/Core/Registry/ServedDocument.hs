@@ -44,7 +44,6 @@ import Data.Text qualified as T
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Vector.Mutable qualified as MV
-import System.Environment (lookupEnv)
 import System.IO.Unsafe (unsafePerformIO)
 
 import Ecluse.Core.Package.Entry (AdmittedEntry (..), EntryKey (..), validEntryKey)
