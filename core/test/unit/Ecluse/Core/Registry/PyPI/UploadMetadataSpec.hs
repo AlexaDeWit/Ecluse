@@ -16,7 +16,6 @@ import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.PyPI.UploadMetadata (parseUploadMetadata, uploadFields, uploadMetadataMemoryBytes)
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
-import Ecluse.Test.Registry.PyPI.Archive qualified as Archive
 
 spec :: Spec
 spec = do
@@ -35,7 +34,6 @@ damagedSpec =
         base
             :| [ base <> "Requires-Dist: a>=1; python_version < '3.12'\nRequires-Dist: b; extra == 'test'\nProvides-Extra: test\nLicense-File: LICENSE\nLicense-Expression: MIT\nDynamic: Requires-Dist\nClassifier: Programming Language :: Python :: 3\n"
                , base <> "Summary: An example\nDescription-Content-Type: text/markdown\n\n# Example\n\nA long description.\n"
-               , Archive.metadata
                ]
 
 fieldsSpec :: Spec

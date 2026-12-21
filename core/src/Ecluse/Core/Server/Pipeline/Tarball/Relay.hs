@@ -114,7 +114,7 @@ relayJudged :: Status -> ResponseHeaders -> IO (Status, ResponseHeaders, RelayVe
 relayJudged status headers = pure (status, forwardedHeaders headers, relayVerdict status headers)
 
 -- Hop-by-hop headers stay with the upstream connection, and the upstream's @Server@ stays behind as
--- the listener sends none of its own, so HTTP/1.1 and HTTP/2 clients see the same headers.
+-- the listener names no server of its own, so neither protocol passes on the upstream's server name.
 forwardedHeaders :: ResponseHeaders -> ResponseHeaders
 forwardedHeaders = filter (not . withheld . fst)
   where

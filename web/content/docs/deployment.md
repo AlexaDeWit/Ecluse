@@ -346,8 +346,9 @@ The proxy listener speaks plain HTTP, so terminate TLS at the gateway, ingress, 
 front of it. Have that edge also cap the open connections to each pod and time out or buffer slow
 clients. Écluse bounds each connection on its own, but not how many are open:
 
-- **Idle connections:** it closes a connection that sends nothing for 30 seconds, and it counts a
-  read as progress only when the read carries at least 2 KiB.
+- **Idle connections:** it closes a connection that sends nothing for 30 seconds. Over HTTP/1.1 a
+  read counts only when it carries at least 2 KiB, but over HTTP/2 any complete frame counts, so
+  only your edge ends an HTTP/2 connection that sends a small frame within each 30 seconds.
 - **Request headers:** it refuses more than 50 KiB over HTTP/1.1, and more than 64 KiB once
   decoded over HTTP/2.
 - **Requests:** it ends every request after 60 seconds.

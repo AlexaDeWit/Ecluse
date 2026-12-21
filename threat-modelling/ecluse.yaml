@@ -28,7 +28,7 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000103
     appliesToModel: false
   - id: as-edge-connections
-    prose: The operator's edge caps the open connections to each pod and times out or buffers slow clients. Écluse bounds each connection on its own. It closes a connection idle for 30 seconds and counts a read as progress only when it carries at least 2 KiB. It refuses more than 50 KiB of request headers over HTTP/1.1 and more than 64 KiB of decoded headers over HTTP/2, and it ends every request at the 60-second request timeout. It does not cap the number of open connections, so many slow or idle clients that reach a pod directly hold its file descriptors and memory until those limits end them. Écluse takes the client address from the socket and trusts no forwarding header for it.
+    prose: The operator's edge caps the open connections to each pod and times out or buffers slow clients. Écluse bounds each connection on its own. It closes a connection idle for 30 seconds. Over HTTP/1.1 a read counts as progress only when it carries at least 2 KiB, but over HTTP/2 every complete frame counts, so a client that sends a small frame such as a PING within each 30 seconds and opens no request holds its connection until the edge ends it. It refuses more than 50 KiB of request headers over HTTP/1.1 and more than 64 KiB of decoded headers over HTTP/2, and it ends every request at the 60-second request timeout. It does not cap the number of open connections, so many slow or idle clients that reach a pod directly hold its file descriptors and memory until those limits end them. Écluse takes the client address from the socket and trusts no forwarding header for it.
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-000000000102

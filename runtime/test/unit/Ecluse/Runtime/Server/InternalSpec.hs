@@ -2,7 +2,9 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Connection reuse for admission refusals, the response headers and the client address, through the production listener.
+{- | Connection reuse for admission refusals, the response headers and the client address, through
+the production listener.
+-}
 module Ecluse.Runtime.Server.InternalSpec (spec) where
 
 import Data.ByteString qualified as BS
