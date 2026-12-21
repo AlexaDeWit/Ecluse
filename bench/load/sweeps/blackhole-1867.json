@@ -1,0 +1,55 @@
+{
+  "_note": "Names the code behind the black-hole waits on the cold paths (#1867): every arm writes an eventlog of each proxy, and the stacks arms also sample the stacks of threads stopped on a black hole and of the threads that can run. The stack samples perturb the proxy, so these arms are not throughput measurements. docs/testing.md, Capability sweeps, owns the fields and the procedure.",
+  "name": "blackhole-1867",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/herd",
+    "pypi/herd"
+  ],
+  "scored": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold"
+  ],
+  "anchor": "events2",
+  "arms": {
+    "events2": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": { "capabilities": 2, "allocAreaMib": 64, "maxHeapMib": 832, "admission": 40 },
+      "eventlog": true
+    },
+    "stacks2": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": { "capabilities": 2, "allocAreaMib": 64, "maxHeapMib": 832, "admission": 40 },
+      "eventlog": true,
+      "stacks": true
+    },
+    "stacks4": {
+      "shape": "4cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "4cpu-1gib",
+      "expect": { "capabilities": 4, "allocAreaMib": 32, "maxHeapMib": 864, "admission": 80 },
+      "eventlog": true,
+      "stacks": true
+    }
+  },
+  "phases": [
+    {
+      "phase": "S",
+      "jobs": [
+        { "job": "S1", "arms": ["events2", "stacks2"] },
+        { "job": "S2", "arms": ["events2", "stacks4"] }
+      ]
+    }
+  ]
+}
