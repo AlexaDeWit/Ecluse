@@ -5,16 +5,26 @@
 -- | Native Marshal captures and malformed controls cover bounded data interpretation.
 module Ecluse.Core.Registry.RubyGems.MarshalSpec (spec) where
 
+import Codec.Compression.Zlib qualified as Zlib
 import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as BSL
+import Hedgehog (evalIO)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog)
 
 import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.Marshal
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
+import Ecluse.Test.Mutation (survivesDamage)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
-spec = describe "Ruby Marshal data" $ do
+spec = do
+    nativeSpec
+    damagedSpec
+
+nativeSpec :: Spec
+nativeSpec = describe "Ruby Marshal data" $ do
     it "decodes the native Ruby-generated dependency response" $ do
         bytes <- readFileBS "test/fixtures/rubygems/dependencies.marshal"
         value <- expectRight (decodeMarshal defaultLimits bytes)
@@ -51,3 +61,25 @@ spec = describe "Ruby Marshal data" $ do
         decodeMarshal defaultLimits "\x04\x08[\x7f" `shouldSatisfy` isLeft
         decodeMarshal defaultLimits{maxMetadataBytes = 16} "\x04\x08[\x08\x30\x30\x30" `shouldBe` Left (ParseError "Marshal collection count exceeds its bound")
         decodeMarshal defaultLimits{maxMetadataBytes = 16} "\x04\x08\x22\x01\xc8" `shouldBe` Left (ParseError "Marshal strings exceed their byte bound")
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" $
+    it "answers every damaged native Marshal document with a value or a refusal" $
+        hedgehog $ do
+            seeds <- evalIO marshalSeeds
+            survivesDamage seeds show (pure . decodeMarshal defaultLimits)
+
+-- The native dependency response and the inflated quick specifications of four genuine gems.
+marshalSeeds :: IO (NonEmpty ByteString)
+marshalSeeds = do
+    dependencies <- readFileBS "test/fixtures/rubygems/dependencies.marshal"
+    specifications <- traverse (fmap inflate . readFileBS . quickSpecification) quickSeedGems
+    pure (dependencies :| specifications)
+  where
+    inflate = BSL.toStrict . Zlib.decompress . BSL.fromStrict
+
+quickSpecification :: FilePath -> FilePath
+quickSpecification gem = "test/fixtures/rubygems/quick/Marshal.4.8/ecluse-fixture-" <> gem <> ".gemspec.rz"
+
+quickSeedGems :: [FilePath]
+quickSeedGems = ["root-1.0.0", "native-1.0.0", "leaf-2.1.0.pre.1", "platform-1.0.0-x86_64-linux-musl"]

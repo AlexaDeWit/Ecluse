@@ -13,21 +13,25 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Data.Set qualified as Set
+import Hedgehog (evalIO)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog)
 
 import Ecluse.Core.Package.Hash (sha256Hex)
 import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.Cargo.Archive
-import Ecluse.Core.Registry.Cargo.Archive.Internal (caInventory)
+import Ecluse.Core.Registry.Cargo.Archive.Internal (CargoArchiveMetadata (caManifest, caRoot), caInventory)
 import Ecluse.Core.Registry.Cargo.Manifest (publishMetadataValue)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Server.Admission.Support (ChargeRefused (..), refuseCharge)
+import Ecluse.Test.Mutation (survivesDamage)
 import Ecluse.Test.Registry.Archive (paxRecord, tarBytes)
 import Ecluse.Test.Registry.Cargo.Fixtures (cargoCrateArchive)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
 spec = do
+    damagedSpec
     describe "inspectCargoArchive" $ do
         it "checks compressed SHA-256 before allocating decoder workspace" $ do
             bytes <- fixture [("Cargo.toml", manifest)]
@@ -183,6 +187,33 @@ spec = do
             metadata <- cargoPublicationMetadata defaultLimits (const (pure ())) archive >>= expectRight
             let source = object ["name" .= ("another" :: Text), "vers" .= ("1.2.3" :: Text), "deps" .= ([] :: [Value])]
             cargoPublicationAgreement defaultLimits (const (pure ())) archive source metadata `shouldReturn` Left (ParseError "Cargo publication and source index identities disagree")
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" $ do
+    -- Each draw carries its own SHA-256, so damage passes the digest check into the decoder.
+    it "answers every damaged crate with its metadata or a refusal" $ hedgehog $ do
+        seeds <- evalIO (traverse fixture crateTrees)
+        survivesDamage seeds rendered (\bytes -> inspect defaultLimits bytes)
+    it "answers every crate with a damaged tar under intact gzip with its metadata or a refusal" $ hedgehog $ do
+        seeds <- evalIO (traverse (fmap BSL.toStrict . tarBytes . rooted) crateTrees)
+        survivesDamage seeds rendered (inspect defaultLimits . compress . BSL.fromStrict)
+    it "answers every crate with a damaged manifest with its metadata or a refusal" $
+        hedgehog $
+            survivesDamage (manifest :| [fullManifest]) rendered (\toml -> fixture [("Cargo.toml", toml), ("src/lib.rs", "")] >>= inspect defaultLimits)
+  where
+    rendered metadata = show (caManifest metadata) <> show (Set.toAscList (caInventory metadata)) <> caRoot metadata
+    rooted = map (first ("example-1.2.3/" <>))
+
+-- A bare crate, and one with the original manifest, sources and a build script beside the effective manifest.
+crateTrees :: NonEmpty [(FilePath, ByteString)]
+crateTrees =
+    [("Cargo.toml", manifest)]
+        :| [[("Cargo.toml", fullManifest), ("Cargo.toml.orig", "unparsed original"), ("src/lib.rs", "pub fn f() {}\n"), ("build.rs", "fn main() {}\n")]]
+
+-- A manifest with the tables a published crate carries: dependencies, features and targets.
+fullManifest :: ByteString
+fullManifest =
+    "[package]\nname = \"example\"\nversion = \"1.2.3\"\nedition = \"2021\"\nlicense = \"MIT\"\nbuild = \"build.rs\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"], optional = true }\n\n[build-dependencies]\ncc = \"1.0\"\n\n[features]\ndefault = [\"serde\"]\n"
 
 manifest :: ByteString
 manifest = "[package]\nname='example'\nversion='1.2.3'\n"

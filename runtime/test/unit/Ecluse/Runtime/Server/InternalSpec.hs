@@ -94,7 +94,7 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
                             sendAll client "GET / HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.7\r\nX-Real-IP: 203.0.113.7\r\nConnection: close\r\n\r\n"
                             receiveAll client
                 let body = BS.drop 4 (snd (BS.breakSubstring "\r\n\r\n" wire))
-                body `shouldSatisfy` BS.isPrefixOf "127.0.0.1:"
+                body `shouldSatisfy` BS.isInfixOf "\r\n127.0.0.1:"
                 body `shouldSatisfy` (not . BS.isInfixOf "203.0.113.7")
 
     it "enforces decoded header bounds and reuses the HTTP/2 connection after a refusal" $ do

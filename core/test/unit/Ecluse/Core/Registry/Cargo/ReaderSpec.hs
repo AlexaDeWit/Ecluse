@@ -12,7 +12,7 @@ import Data.JsonStream.Parser qualified as J
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian)
-import Hedgehog (MonadTest, cover, evalEither, evalMaybe, forAll, (===))
+import Hedgehog (MonadTest, cover, evalEither, evalIO, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
@@ -29,6 +29,7 @@ import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooL
 import Ecluse.Core.Server.MemoryModel (bufferedChunkCharge, decodedDocumentCharge)
 import Ecluse.Core.Version (renderVersion)
 import Ecluse.Server.Admission.Support (ChargeRefused (..), refuseCharge)
+import Ecluse.Test.Mutation (survivesDamageWith)
 import Ecluse.Test.Package (validSha256)
 import Ecluse.Test.Registry.Cargo.Generated (CargoInputs (..), GeneratedIndex (..), NativeRow (..), genCargoIndex)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestDiscovery, cargoTestName, cargoTestRecord, cargoTestVersion, readCargoChunks, readCargoIndex, readCargoIndexChunks)
@@ -42,6 +43,7 @@ import Ecluse.Test.Support (expectRight)
 spec :: Spec
 spec = describe "readCargoIndex" $ do
     differentialSpec
+    damagedSpec
     chargingSpec
     defaultedRowsSpec
     it "accepts CRLF, blank lines and a final row without LF at every chunk boundary" $ do
@@ -85,6 +87,18 @@ spec = describe "readCargoIndex" $ do
     it "does not intercept asynchronous cancellation while waiting for the source" $ do
         discovery <- expectRight cargoTestDiscovery
         assertCancelledRead (readCargoIndex discovery defaultLimits cargoTestName FullRead (MetadataBodyLimit 65536) (testTable []))
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" $
+    it "answers every damaged crates.io index with its rows or a refusal" $
+        hedgehog $ do
+            seeds <- evalIO (traverse corpusIndex ("tokio" :| ["windows", "aws-sdk-ec2"]))
+            survivesDamageWith (either (const True) (not . null . infoInvalidEntries . cargoIndexInfo)) seeds show (fmap (either (Left . show @Text) (first (show @Text) . streamValue)) . readCargoChunks defaultLimits FullRead . one)
+  where
+    -- The first rows of a recorded crates.io index, renamed to the name the read expects.
+    corpusIndex crate = do
+        index <- decodeUtf8 <$> readFileBS ("bench/corpus/cargo/" <> toString crate <> ".index.ndjson")
+        pure (encodeUtf8 (T.unlines (map (T.replace ("\"name\":\"" <> crate <> "\"") "\"name\":\"fixture\"") (take 120 (lines index)))))
 
 row :: Text -> ByteString
 row = toStrict . encode . cargoTestRecord

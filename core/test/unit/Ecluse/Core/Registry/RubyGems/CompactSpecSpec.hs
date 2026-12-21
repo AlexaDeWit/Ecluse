@@ -12,7 +12,9 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
+import Hedgehog (evalIO)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog)
 
 import Ecluse.Core.Package (renderPackageName)
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
@@ -23,10 +25,16 @@ import Ecluse.Core.Registry.RubyGems.Document
 import Ecluse.Core.Registry.RubyGems.Project (unGemPlatform)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (renderVersion)
+import Ecluse.Test.Mutation (survivesDamage)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
-spec = describe "native compact specifications" $ do
+spec = do
+    nativeSpec
+    damagedSpec
+
+nativeSpec :: Spec
+nativeSpec = describe "native compact specifications" $ do
     it "matches Ruby's independent manifest for every genuine specification" $ do
         manifest <- readFileBS "test/fixtures/rubygems/manifest.json" >>= expectRight . eitherDecodeStrict'
         releases <- case manifest of
@@ -133,3 +141,23 @@ legacyRuntime :: Value -> [(Text, Text)]
 legacyRuntime = \case
     Array rows -> [(name, requirement) | Array row <- toList rows, [String name, String "runtime", String requirement] <- [toList row]]
     _ -> []
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" $ do
+    it "answers every damaged compressed specification with a specification or a refusal" $ hedgehog $ do
+        seeds <- evalIO (traverse readFileBS quickSeeds)
+        survivesDamage seeds show decode
+    -- Damage under intact compression reaches the Marshal reader and the specification checks.
+    it "answers every damaged specification under intact compression with a specification or a refusal" $ hedgehog $ do
+        seeds <- evalIO (traverse (fmap inflate . readFileBS) quickSeeds)
+        survivesDamage seeds show (decode . BSL.toStrict . Zlib.compress . BSL.fromStrict)
+  where
+    decode = decodeCompactSpec defaultLimits (const pass)
+    inflate = BSL.toStrict . Zlib.decompress . BSL.fromStrict
+
+-- The quick specifications of four genuine gems, plain, native and platform releases among them.
+quickSeeds :: NonEmpty FilePath
+quickSeeds =
+    fmap
+        (\gem -> "test/fixtures/rubygems/quick/Marshal.4.8/ecluse-fixture-" <> gem <> ".gemspec.rz")
+        ("root-1.0.0" :| ["native-1.0.0", "leaf-2.1.0.pre.1", "platform-1.0.0-x86_64-linux-musl"])

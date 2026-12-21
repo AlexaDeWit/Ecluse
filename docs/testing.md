@@ -2093,6 +2093,25 @@ upstream json-stream's token behaviour. These checks cover its public interface 
   `cabal test ecluse-core-unit --test-options='--match Json --match Reader'`. Both readers use the
   Haskell lexer, so these properties check the walk rather than independently checking tokenisation.
 
+## Damaged input
+
+Every parser that reads untrusted bytes has a `damaged input` property in `ecluse-core-unit`. Its
+draws come from real documents in the tree: crates.io and rubygems.org listings from
+`bench/corpus/`, the genuine gems and quick specifications in `test/fixtures/rubygems/`, and wheels,
+sdists, crates and publish bodies built as the parser's own specs build them.
+`Ecluse.Test.Mutation` keeps a fifth of the draws as they are and damages most of the rest: it cuts
+them short, overwrites, inserts, deletes and repeats spans, splices two seeds and repeats an opener
+deep enough to reach a nesting bound. A tenth of the draws are random bytes. The parser must answer
+with a result or a typed refusal, the answer must render without an exception, and it must finish
+within ten seconds. Each property covers both outcomes, so it cannot pass on refusals alone.
+
+A compressed or framed format gets a second arm that damages the inner bytes under intact
+compression, checksums or framing, so the damage reaches the tar, YAML, Marshal and JSON readers
+behind the digest and decompressor checks. The npm and PyPI listing walks have no such property,
+because the differential properties in [The maintained JSON lexer](#the-maintained-json-lexer)
+already feed them damaged bodies. The draw count is hspec's, so a longer run raises it:
+`cabal test ecluse-core-unit --test-options='--match "damaged input" --qc-max-success=20000'`.
+
 ## One pattern for every ecosystem
 
 Every ecosystem follows the testing pattern that npm and PyPI follow.
