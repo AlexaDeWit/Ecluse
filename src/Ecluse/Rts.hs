@@ -455,9 +455,8 @@ environment config layer rejects every unknown key under that prefix. -}
 reexecMarker :: String
 reexecMarker = "__ECLUSE_RUNTIME_RTS_APPLIED"
 
-{- | The boot line a re-launched process writes about its own re-launch. It is written after the
-exec, never before: a log write during the exec can make the RTS start a thread, and a failed
-thread start exits the process.
+{- | The re-launched process's own boot line about its re-launch. Never logged before the exec: a log
+write during it can make the RTS start a thread, and a failed thread start exits the process.
 -}
 relaunchedNote :: Bool -> Maybe String -> Maybe Text
 relaunchedNote relaunched ghcrts
