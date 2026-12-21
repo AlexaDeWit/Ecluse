@@ -396,7 +396,7 @@ proxyEnvironment :: ProxySettings -> PodShape -> Int -> FilePath -> (Int, Int, I
 proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort) publicPort privatePort base =
     filter (inherited . fst) base <> map (bimap toString toString) (fixed <> pinned)
   where
-    inherited key = key /= "GHCRTS" && not (any (`isPrefixOf` key) ["ECLUSE_", "OTEL_", "AWS_", "__ECLUSE", "BENCH_PROXY_STACKS_"])
+    inherited key = key /= "GHCRTS" && not (any (`isPrefixOf` key) ["ECLUSE_", "OTEL_", "AWS_", "__ECLUSE"]) && key /= "BENCH_PROXY_STACKS_FILE"
     mount = T.toUpper (ecosystemName (psEcosystem settings))
     upstream :: Text -> Int -> (Text, Text)
     upstream leg p = ("ECLUSE_MOUNTS__" <> mount <> "__" <> leg <> "__REGISTRY__URL", upstreamUrl leg p)
@@ -432,7 +432,7 @@ proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort)
         Nothing -> []
     -- Black-hole stack samples beside each eventlog, when the run asks for them with BENCH_LOAD_PROXY_STACKS.
     stacks = case ptEventlogDir tuning of
-        Just eventlogDir | isJust (lookup "BENCH_LOAD_PROXY_STACKS" base) -> [("BENCH_PROXY_STACKS_FILE", toText (eventlogDir </> (eventlogName -<.> "stacks")))]
+        Just eventlogDir | lookup "BENCH_LOAD_PROXY_STACKS" base == Just "1" -> [("BENCH_PROXY_STACKS_FILE", toText (eventlogDir </> (eventlogName -<.> "stacks")))]
         _ -> []
     eventlogName = toString (T.intercalate "-" (map (T.map (\c -> if c == '/' then '_' else c) . toText) (mapMaybe (`lookup` base) ["BENCH_LOAD_CURRENT_SCENARIO", "BENCH_LOAD_CURRENT_PASS"]) <> [show controlPort])) <> ".eventlog"
     advisories feed =

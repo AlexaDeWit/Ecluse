@@ -83,7 +83,7 @@ for stacks in "${samples[@]}"; do
     $1 == "O" {
       opened = $2 + 0; offset = opened - window
       delete kind; delete stack; delete raw; members = ""; sampleAt = ""
-      delete waiting; delete rawWaiting; delete evaluating; delete rawEvaluating; delete pair; delete state; blocked = 0
+      delete waiting; delete rawWaiting; delete evaluating; delete rawEvaluating; delete state; blocked = 0
       next
     }
     $1 == "C" { flush(); closed = 1; next }
@@ -113,7 +113,6 @@ for stacks in "${samples[@]}"; do
         eval = top(stack[o], 5)
         evaluating["(" kind[o] ") " eval]++
         if (o in raw) rawEvaluating["(" kind[o] ") " rawTop(raw[o], 10)]++
-        pair[wait SUBSEP eval]++
       }
       delete kind; delete stack; delete raw; members = ""; sampleAt = ""
     }

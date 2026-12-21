@@ -107,7 +107,7 @@ control sampler request respond = case pathInfo request of
             -- An eventlog's measured window opens after the major reading's collection and closes
             -- before the minor reading's, so it holds the load alone and neither forced collection.
             marker = markEventlog ("bench-load rts " <> collectionName collection)
-        when (collection == MinorCollection) (traverse_ closeSampling sampler >> marker)
+        when (collection == MinorCollection) (traverse_ (void . tryIO . closeSampling) sampler >> marker)
         snapshot <- snapshotAfter collection
         when (collection == MajorCollection) (marker >> traverse_ openSampling sampler)
         respond (responseLBS status200 [(hContentType, "application/json")] (encode snapshot))

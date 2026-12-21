@@ -67,9 +67,10 @@ stackSamplerFromEnv =
 
 -- | Begin sampling, and mark the window's start in the output. Nothing happens once sampling has closed.
 openSampling :: StackSampler -> IO ()
-openSampling sampler = withMVar (ssLock sampler) $ \() ->
-    unlessM (readIORef (ssClosed sampler)) $ do
-        now <- getMonotonicTimeNSec
+openSampling sampler = do
+    -- Read the clock before waiting out a sample in progress, so the mark stays beside the eventlog's.
+    now <- getMonotonicTimeNSec
+    withMVar (ssLock sampler) $ \() -> unlessM (readIORef (ssClosed sampler)) $ do
         TIO.hPutStrLn (ssHandle sampler) ("O " <> show now)
         atomically (writeTVar (ssActive sampler) True)
 
