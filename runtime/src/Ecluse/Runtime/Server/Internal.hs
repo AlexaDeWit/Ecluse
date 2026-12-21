@@ -294,7 +294,8 @@ runWarp logEnv listener cfg getApp = do
     ShutdownDrainTimeout timeoutSecs = scDrainTimeout cfg
     settings =
         Warp.setPort (scPort cfg)
-            -- An empty name sends no Server header, so a response does not name the warp version.
+            -- An empty name omits the Server header over HTTP/1.1 and leaves it empty over HTTP/2,
+            -- so no response names the warp version.
             . Warp.setServerName ""
             . Warp.setInstallShutdownHandler installShutdownHandler
             . Warp.setGracefulShutdownTimeout (Just timeoutSecs)

@@ -113,10 +113,12 @@ relayUnjudged status headers = pure (status, forwardedHeaders headers, ())
 relayJudged :: Status -> ResponseHeaders -> IO (Status, ResponseHeaders, RelayVerdict)
 relayJudged status headers = pure (status, forwardedHeaders headers, relayVerdict status headers)
 
+-- Hop-by-hop headers stay with the upstream connection, and the upstream's @Server@ stays behind as
+-- the listener sends none of its own, so HTTP/1.1 and HTTP/2 clients see the same headers.
 forwardedHeaders :: ResponseHeaders -> ResponseHeaders
-forwardedHeaders = filter (not . isHopByHop . fst)
+forwardedHeaders = filter (not . withheld . fst)
   where
-    isHopByHop name = name == "Transfer-Encoding" || name == "Connection"
+    withheld name = name == "Transfer-Encoding" || name == "Connection" || name == "Server"
 
 -- | What the public leg relayed, judged at relay time from the status and headers alone.
 data RelayVerdict

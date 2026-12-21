@@ -342,16 +342,19 @@ presents the one edge token and reaches the private upstream as one identity. Th
 
 ## What the edge provides {#edge-and-listener}
 
-The proxy listener speaks plain HTTP, so terminate TLS at your edge, as the gateway, ingress, or
-mesh proxy in front of it. Have the edge also cap the open connections to each pod and time out
-or buffer slow clients, because Écluse
-bounds each connection but not their number. It closes a connection that stays idle for 30
-seconds, refuses more than 50 KiB of request headers, and ends every request after 60 seconds.
+The proxy listener speaks plain HTTP, so terminate TLS at the gateway, ingress, or mesh proxy in
+front of it. Have that edge also cap the open connections to each pod and time out or buffer slow
+clients. Écluse bounds each connection on its own, but not how many are open:
+
+- **Idle connections:** it closes a connection that sends nothing for 30 seconds, and it counts a
+  read as progress only when the read carries at least 2 KiB.
+- **Request headers:** it refuses more than 50 KiB over HTTP/1.1, and more than 64 KiB once
+  decoded over HTTP/2.
+- **Requests:** it ends every request after 60 seconds.
 
 Écluse takes the client address from the connection, never from `X-Forwarded-For` or another
-header. `/livez` and `/readyz` answer without the edge token, so an orchestrator needs no
-credential, and `/readyz` names each configured ecosystem. Keep both paths off a public ingress
-when that matters ([Health probes](@/docs/operations.md#health-probes)).
+header. The health probes answer without the edge token, so keep them off a public ingress when
+their contents matter ([Health probes](@/docs/operations.md#health-probes)).
 
 ## Edge authentication and client credentials
 

@@ -79,22 +79,23 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
         wire <- pipelined "HTTP/1.1" methodGet (\_ respond -> respond (responseLBS status200 [] "ok"))
         countResponses wire `shouldBe` 2
 
-    it "sends no Server header, so a response does not name the warp version" $ do
-        wire <- pipelined "HTTP/1.1" methodGet (\_ respond -> respond (responseLBS status200 [] "ok"))
-        countResponses wire `shouldBe` 2
-        B8.map toLower wire `shouldSatisfy` (not . BS.isInfixOf "\r\nserver:")
+    describe "response headers and client address" $ do
+        it "sends no Server header over HTTP/1.1, so a response does not name the warp version" $ do
+            wire <- pipelined "HTTP/1.1" methodGet (\_ respond -> respond (responseLBS status200 [] "ok"))
+            countResponses wire `shouldBe` 2
+            B8.map toLower wire `shouldSatisfy` (not . BS.isInfixOf "\r\nserver:")
 
-    it "keeps the socket peer as the client address when X-Forwarded-For names another" $
-        withSweeper $ \deadlines -> do
-            let echoPeer request respond = respond (responseLBS status200 [] (show (remoteHost request)))
-            wire <-
-                withRealWarp (serverMiddleware deadlines echoPeer) $ \port ->
-                    withLoopbackSocket port $ \client -> do
-                        sendAll client "GET / HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.7\r\nX-Real-IP: 203.0.113.7\r\nConnection: close\r\n\r\n"
-                        receiveAll client
-            let body = BS.drop 4 (snd (BS.breakSubstring "\r\n\r\n" wire))
-            body `shouldSatisfy` BS.isPrefixOf "127.0.0.1:"
-            body `shouldSatisfy` (not . BS.isInfixOf "203.0.113.7")
+        it "keeps the socket peer as the client address when X-Forwarded-For names another" $
+            withSweeper $ \deadlines -> do
+                let echoPeer request respond = respond (responseLBS status200 [] (show (remoteHost request)))
+                wire <-
+                    withRealWarp (serverMiddleware deadlines echoPeer) $ \port ->
+                        withLoopbackSocket port $ \client -> do
+                            sendAll client "GET / HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.7\r\nX-Real-IP: 203.0.113.7\r\nConnection: close\r\n\r\n"
+                            receiveAll client
+                let body = BS.drop 4 (snd (BS.breakSubstring "\r\n\r\n" wire))
+                body `shouldSatisfy` BS.isPrefixOf "127.0.0.1:"
+                body `shouldSatisfy` (not . BS.isInfixOf "203.0.113.7")
 
     it "enforces decoded header bounds and reuses the HTTP/2 connection after a refusal" $ do
         entered <- newIORef (0 :: Int)

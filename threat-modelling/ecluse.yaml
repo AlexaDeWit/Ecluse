@@ -24,10 +24,11 @@ assumptions:
     prose: The operator terminates TLS in front of Écluse, at a gateway, an ingress or a mesh proxy, and the hop from there to the pod stays inside the operator's network. The proxy listener speaks plain HTTP and serves no TLS of its own, so the edge token and the callers' registry credentials cross that last hop in clear text. Owner ruling, 21 December 2026, always assume external TLS termination.
     status: valid
     threats:
+      - 0ec10e5e-0000-4000-8000-000000000101
       - 0ec10e5e-0000-4000-8000-000000000103
     appliesToModel: false
   - id: as-edge-connections
-    prose: The operator's edge caps the open connections to each pod and times out or buffers slow clients. Écluse bounds each connection on its own. It closes a connection idle for 30 seconds, counts header progress only in 2 KiB steps, refuses more than 50 KiB of request headers, and ends every request at the 60-second request timeout. It does not cap the number of open connections, so many slow or idle clients that reach a pod directly hold its file descriptors and memory until those limits end them. Écluse takes the client address from the socket and trusts no forwarding header for it.
+    prose: The operator's edge caps the open connections to each pod and times out or buffers slow clients. Écluse bounds each connection on its own. It closes a connection idle for 30 seconds and counts a read as progress only when it carries at least 2 KiB. It refuses more than 50 KiB of request headers over HTTP/1.1 and more than 64 KiB of decoded headers over HTTP/2, and it ends every request at the 60-second request timeout. It does not cap the number of open connections, so many slow or idle clients that reach a pod directly hold its file descriptors and memory until those limits end them. Écluse takes the client address from the socket and trusts no forwarding header for it.
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-000000000102
