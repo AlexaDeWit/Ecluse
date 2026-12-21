@@ -50,7 +50,6 @@ import Network.HTTP.Types.Header (RequestHeaders)
 import Network.Socket (close, setCloseOnExecIfNeeded, socketPort, withFdSocket, withSocketsDo)
 import Network.Wai (Application, Middleware, Request, Response, ResponseReceived, pathInfo, rawPathInfo, requestHeaders, requestMethod)
 import Network.Wai.Handler.Warp qualified as Warp
-import Network.Wai.Middleware.RealIp (realIp)
 import System.Posix.Signals qualified as Posix
 import UnliftIO (MonadUnliftIO)
 import UnliftIO.Async (race_)
@@ -277,10 +276,12 @@ dropTrailingSlashes :: [Text] -> [Text]
 dropTrailingSlashes = dropWhileEnd (== "")
 
 {- | The cross-cutting stack around the proxy 'Application'. The body cap is not a middleware:
-it would throw across the request perimeter, and @Autohead@ and @Gzip@ fight streaming.
+it would throw across the request perimeter, and @Autohead@ and @Gzip@ fight streaming. No
+middleware rewrites the client address from @X-Forwarded-For@, so @remoteHost@ stays the socket
+peer that no request header can set.
 -}
 serverMiddleware :: Deadlines -> Middleware
-serverMiddleware deadlines = realIp . requestTimeout deadlines requestTimeoutSeconds
+serverMiddleware deadlines = requestTimeout deadlines requestTimeoutSeconds
 
 {- | Serve the application built from the config until @SIGTERM@ or @SIGINT@, then let @warp@
 finish in-flight requests within 'scDrainTimeout'. On a TTY, Ctrl-D halts at once.
@@ -293,6 +294,9 @@ runWarp logEnv listener cfg getApp = do
     ShutdownDrainTimeout timeoutSecs = scDrainTimeout cfg
     settings =
         Warp.setPort (scPort cfg)
+            -- An empty name omits the Server header over HTTP/1.1 and leaves it empty over HTTP/2,
+            -- so no response names the warp version.
+            . Warp.setServerName ""
             . Warp.setInstallShutdownHandler installShutdownHandler
             . Warp.setGracefulShutdownTimeout (Just timeoutSecs)
             . Warp.setOnException (scOnException cfg)

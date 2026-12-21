@@ -11,10 +11,12 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
+import Hedgehog (evalIO)
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Types (ResponseHeaders)
 import Network.HTTP.Types.Status (Status, status200, status401, status403, status404, status500)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Credential (bareCredential, mkSecret)
 import Ecluse.Core.Package (PackageDetails (pkgName, pkgVersion), PackageInfo (..))
@@ -34,9 +36,10 @@ import Ecluse.Core.Security.Limits (BodyLimit (MetadataBodyLimit), LimitError (B
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (ChargeFactors))
 import Ecluse.Core.Version (renderVersion)
 import Ecluse.Test.Deadline (withExchangeClient)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Port (passthroughTracingPort)
-import Ecluse.Test.Registry.Cargo.Fixtures (CargoRelease (releaseArchive, releaseChecksum), cargoCrateArchive, cargoIndexRecord, cargoUpload, cargoUploadMetadata, cargoUploadWithMetadata)
+import Ecluse.Test.Registry.Cargo.Fixtures (CargoRelease (releaseArchive, releaseChecksum), cargoCrateArchive, cargoIndexRecord, cargoUpload, cargoUploadFrame, cargoUploadMetadata, cargoUploadWithMetadata)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestName)
 import Ecluse.Test.Registry.Cargo.Publish (cargoForeignDevArchive, cargoForeignDevMetadata, cargoForeignRegistryArchive, cargoForeignRegistryMetadata, cargoForeignRegistryRefusal, cargoPublicationFixture, cargoResolverAgreements, cargoResolverArchive, cargoResolverContradictions, cargoResolverDependencyField, cargoResolverMetadata, cargoSourceVersion, cargoUnstableManifestArchive, cargoUnstableManifestRefusal)
 import Ecluse.Test.Registry.Cargo.Reference (UploadFrame (..), referenceUpload)
@@ -47,6 +50,7 @@ import Ecluse.Test.Wai (selfBaseUrlOf)
 
 spec :: Spec
 spec = do
+    damagedSpec
     describe "Cargo native publication" $ do
         it "writes complete archive metadata and exact verified bytes to the approved native API" $
             withRoutedStub (targetReply "/registry") $ \stub -> do
@@ -324,3 +328,24 @@ targetReply api captured =
     let root = selfBaseUrlOf (capHeaders captured)
         discovery = object ["dl" .= (root <> "/crates/{crate}/{version}/download"), "api" .= (root <> api), "auth-required" .= True]
      in (status200, [("Content-Type", "application/json")], if capMethod captured == "PUT" then "{}" else encode discovery)
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
+    it "answers every damaged native upload with its claims or a refusal" $ hedgehog $ do
+        seeds <- evalIO uploads
+        survivesDamage seeds (T.intercalate ",") claims
+    -- Intact framing carries damaged metadata past the length checks into the JSON reader.
+    it "answers every upload with damaged metadata under intact framing with its claims or a refusal" $ hedgehog $ do
+        release <- evalIO cargoPublicationFixture
+        survivesDamage
+            (one (LBS.toStrict (encode (cargoUploadMetadata release))))
+            (T.intercalate ",")
+            (\metadata -> claims (cargoUploadFrame metadata <> cargoUploadFrame (releaseArchive release)))
+  where
+    claims bytes = uploadClaims defaultLimits (const (pure ())) "https://proxy.test/cargo" (PublishRequestBody bytes Nothing NoPublishExtras)
+    uploads = do
+        release <- cargoPublicationFixture
+        archive <- cargoResolverArchive
+        plain <- expectRight (cargoUpload release)
+        resolver <- expectRight (cargoUploadWithMetadata cargoResolverMetadata archive)
+        pure (plain :| [resolver])

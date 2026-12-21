@@ -10,7 +10,7 @@ import Ecluse.Core.Server.Stream (RelayResponder (..))
 import Network.HTTP.Types (hContentLength, hContentType, status200, status304, status401, status403, status404, status503)
 import Test.Hspec
 
-import Ecluse.Core.Server.Pipeline.Tarball.Relay (RelayVerdict (RelayedArtifact, RelayedNonSuccess, RelayedOddShape), acceptPrivateArtifact, observeRelayAnomaly, privateArtifactResponder, relayVerdict)
+import Ecluse.Core.Server.Pipeline.Tarball.Relay (RelayVerdict (RelayedArtifact, RelayedNonSuccess, RelayedOddShape), acceptPrivateArtifact, observeRelayAnomaly, privateArtifactResponder, relayUnjudged, relayVerdict)
 import Ecluse.Test.Log (moduleOfLineWhere, runJsonLog)
 import Ecluse.Test.Package (npmVersion, thingName)
 import Ecluse.Test.Port (noopMetricsPort)
@@ -20,6 +20,7 @@ spec = do
     privateResponderSpec
     publicVerdictSpec
     anomalyLogSpec
+    forwardedHeadersSpec
 
 privateResponderSpec :: Spec
 privateResponderSpec = describe "private artifact relay" $ do
@@ -75,3 +76,16 @@ anomalyLogSpec = describe "observeRelayAnomaly" $
         moduleOfLineWhere ["msg"] "the public upstream answered a non-success: HTTP 503" logged `shouldBe` Just "Ecluse.Server.Pipeline"
         moduleOfLineWhere ["msg"] "the public upstream answered a success that does not look like the admitted artifact: text/html" logged
             `shouldBe` Just "Ecluse.Server.Pipeline"
+
+forwardedHeadersSpec :: Spec
+forwardedHeadersSpec = describe "relayed upstream headers" $
+    it "leave hop-by-hop headers and the upstream's Server name behind and keep the rest in order" $ do
+        let upstream =
+                [ ("Server", "AmazonS3")
+                , (hContentType, "application/octet-stream")
+                , ("Connection", "close")
+                , ("ETag", "version-one")
+                , ("Transfer-Encoding", "chunked")
+                ]
+        relayUnjudged status200 upstream
+            `shouldReturn` (status200, [(hContentType, "application/octet-stream"), ("ETag", "version-one")], ())

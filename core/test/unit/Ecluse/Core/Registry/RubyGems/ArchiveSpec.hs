@@ -19,7 +19,9 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import GHC.Exts.Heap qualified as Heap
+import Hedgehog (evalIO)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Package (renderPackageName)
 import Ecluse.Core.Package.Hash (sha256Hex)
@@ -29,12 +31,18 @@ import Ecluse.Core.Registry.RubyGems.CompactSpec (GemSpecification (specificatio
 import Ecluse.Core.Registry.RubyGems.Project (mkCoordinate, projectName, unGemPlatform)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (renderVersion)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Archive (patchFirstHeader, pax, paxAt, paxRecord, regular, tarBytes, tarEntries)
 import Ecluse.Test.Registry.RubyGems.Reference (runRubyReference)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
-spec = describe "native gem validation" $ do
+spec = do
+    nativeSpec
+    damagedSpec
+
+nativeSpec :: Spec
+nativeSpec = describe "native gem validation" $ do
     it "matches independent Ruby identity and digest observations for every genuine gem" $ do
         manifest <- readFileBS "test/fixtures/rubygems/manifest.json" >>= expectRight . eitherDecodeStrict'
         releases <- case manifest of
@@ -256,3 +264,32 @@ data DeferredArchive = DeferredArchive
     deriving stock (Show)
 
 instance Exception DeferredArchive
+
+damagedSpec :: Spec
+damagedSpec = describe "damaged input" . modifyMaxShrinks (const damageShrinks) $ do
+    it "answers every damaged gem with an archive or a refusal" $ hedgehog $ do
+        seeds <- evalIO (traverse readFileBS damageSeeds)
+        survivesDamage seeds rendered published
+    -- Fresh checksums let damaged metadata past the digest check into the YAML reader.
+    it "answers every gem with damaged metadata under fresh checksums with an archive or a refusal" $ hedgehog $ do
+        members <- evalIO (readFileBS fixture >>= nativeMembers)
+        metadataYaml <- evalIO (BSL.toStrict . GZip.decompress . BSL.fromStrict <$> fixtureMember "metadata.gz" members)
+        survivesDamage (one metadataYaml) rendered (withMetadata members >=> published)
+  where
+    rendered archive = show (gemArchiveMetadata archive) <> show (Set.toAscList (gemArchiveInventory archive)) <> gemArchiveSha256 archive
+
+-- Genuine gems: a plain release, a native extension, a prerelease and a platform release.
+damageSeeds :: NonEmpty FilePath
+damageSeeds =
+    fmap
+        (\gem -> "test/fixtures/rubygems/gems/ecluse-fixture-" <> gem <> ".gem")
+        ("root-1.0.0" :| ["native-1.0.0", "leaf-2.1.0.pre.1", "platform-1.0.0-x86_64-linux-musl"])
+
+-- The genuine data member beside the given metadata document, under checksums of both.
+withMetadata :: [(Text, ByteString)] -> ByteString -> IO ByteString
+withMetadata members metadataYaml = do
+    dataGzip <- fixtureMember "data.tar.gz" members
+    let metadataGzip = BSL.toStrict (GZip.compress (BSL.fromStrict metadataYaml))
+        checksums = TE.encodeUtf8 ("---\nSHA256:\n  metadata.gz: " <> sha256Hex metadataGzip <> "\n  data.tar.gz: " <> sha256Hex dataGzip <> "\n")
+        checksumGzip = BSL.toStrict (GZip.compress (BSL.fromStrict checksums))
+    BSL.toStrict <$> tarBytes [("metadata.gz", metadataGzip), ("data.tar.gz", dataGzip), ("checksums.yaml.gz", checksumGzip)]

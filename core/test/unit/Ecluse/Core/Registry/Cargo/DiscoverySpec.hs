@@ -11,6 +11,7 @@ import Data.Text qualified as T
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Types.Status (status200)
 import Test.Hspec
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
 import Ecluse.Core.Package (HashAlg (SHA1, SHA256), mkHash)
@@ -24,12 +25,30 @@ import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Path (unFilename)
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Deadline (withExchangeClient)
+import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestVersion, parseCargoDiscovery)
 import Ecluse.Test.Stub (stubBaseUrl, withStub)
 import Ecluse.Test.Support (expectRight, expectRightIO)
 
 spec :: Spec
-spec = describe "Cargo discovery" $ do
+spec = do
+    discoverySpec
+    damagedSpec
+
+damagedSpec :: Spec
+damagedSpec =
+    describe "damaged input" . modifyMaxShrinks (const damageShrinks) $
+        it "answers every damaged config.json with a discovery or a refusal" $
+            hedgehog $
+                survivesDamage seeds (\discovery -> discoveryDl discovery <> show (discoveryApi discovery)) (pure . parseCargoDiscovery (ecosystemArtifactAuthorities cargoArtifactHosts) "https://index.crates.io")
+  where
+    -- crates.io's own document, and the same with every marker its download template may use.
+    seeds =
+        "{\"dl\":\"https://static.crates.io/crates\",\"api\":\"https://crates.io\"}"
+            :| ["{\"dl\":\"https://static.crates.io/{lowerprefix}/{prefix}/{crate}/{version}/{sha256-checksum}\",\"api\":\"https://crates.io\",\"auth-required\":false}"]
+
+discoverySpec :: Spec
+discoverySpec = describe "Cargo discovery" $ do
     it "supports native markers, checksum terminals and logical archive names" $ do
         discovery <- expectRight (parse "https://static.crates.io/{lowerprefix}/{crate}/{sha256-checksum}")
         checksum <- expectRight (mkHash SHA256 (T.replicate 64 "a"))
