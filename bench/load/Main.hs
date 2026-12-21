@@ -314,7 +314,9 @@ runScenarioChild :: Pass -> FilePath -> [(String, String)] -> Text -> IO (Either
 runScenarioChild whichPass self overrides name = do
     base <- getEnvironment
     let args = ["--service-time" | whichPass == ConcurrencyOne] <> [toString name]
-    (code, raw) <- readProcessStdout (setEnv (overrideEnv overrides base) (proc self args))
+        -- Names the proxy's eventlog when a run asks for one.
+        labels = [("BENCH_LOAD_CURRENT_SCENARIO", toString name), ("BENCH_LOAD_CURRENT_PASS", if whichPass == ConcurrencyOne then "c1" else "loaded")]
+    (code, raw) <- readProcessStdout (setEnv (overrideEnv (overrides <> labels) base) (proc self args))
     pure $ case code of
         ExitFailure n -> Left ("the scenario process exited " <> show n <> ". Its reason is in the job log.")
         ExitSuccess -> first (\err -> "the scenario report did not parse: " <> toText err) (eitherDecode raw)

@@ -68,7 +68,7 @@ import Ecluse.BenchLoad.Oha (OhaReport (..), OhaRun (..), RunLength (ForRequests
 import Ecluse.BenchLoad.PatternReport (ReplayTotals (..))
 import Ecluse.BenchLoad.Patterns (RequestTrace (rtClients))
 import Ecluse.BenchLoad.Placement (cpuSampleNow, cpuWindowSince)
-import Ecluse.BenchLoad.Pod (BurstMemory, CgroupReading (..), ProxyTuning (..), burstMemory, counter, noTuning, parseCpuList, positive, renderPodShape)
+import Ecluse.BenchLoad.Pod (BurstMemory, CgroupReading (..), ProxyTuning (..), burstMemory, checkRtsFlags, counter, noTuning, parseCpuList, positive, renderPodShape)
 import Ecluse.BenchLoad.ProxyProcess (
     AdvisoryFeed,
     ProxyEnd (..),
@@ -157,6 +157,8 @@ loadKnobsFromEnv = do
             <*> setting "BENCH_LOAD_PROXY_CORES" count
             <*> setting "BENCH_LOAD_PROXY_MAX_HEAP_BYTES" count
             <*> setting "BENCH_LOAD_PROXY_ALLOC_AREA_MIB" count
+            <*> (fromMaybe [] <$> setting "BENCH_LOAD_PROXY_RTS" (checkRtsFlags . words))
+            <*> setting "BENCH_LOAD_PROXY_EVENTLOG_DIR" (Right . toString)
     pure
         LoadKnobs
             { lkConcurrency = max 1 concurrency

@@ -157,6 +157,8 @@ differingSettings calibrated ran =
         , ("proxyCores", same (ptCores . opProxyTuning))
         , ("proxyMaxHeapBytes", same (ptMaxHeapBytes . opProxyTuning))
         , ("proxyAllocAreaMib", same (ptAllocAreaMib . opProxyTuning))
+        , ("proxyRts", same (ptRtsOptions . opProxyTuning))
+        , ("proxyEventlog", same (isJust . ptEventlogDir . opProxyTuning))
         ]
     , not agrees
     ]

@@ -20,6 +20,8 @@ case "$1" in
       "$2" "$BENCH_LOAD_POD" "$BENCH_LOAD_PROXY_CPUS" "$BENCH_LOAD_PROXY_CORES" "$BENCH_LOAD_PROXY_MAX_HEAP_BYTES" \
       "$BENCH_LOAD_PROXY_ALLOC_AREA_MIB" "$BENCH_LOAD_SERVE_MAX_IN_FLIGHT" "$BENCH_LOAD_PROBE_RTT" \
       "$BENCH_LOAD_UPSTREAM_LATENCY_MS" "$BENCH_LOAD_PASSES" "$BENCH_LOAD_SCENARIOS" "${GITHUB_STEP_SUMMARY:-unset}" >> "$TEST_TRACE"
+    printf 'runtime %s rts=%s eventlog=%s\n' "$2" "$BENCH_LOAD_PROXY_RTS" "${BENCH_LOAD_PROXY_EVENTLOG_DIR:-unset}" >> "$TEST_TRACE.runtime"
+    if [ -n "${BENCH_LOAD_PROXY_EVENTLOG_DIR:-}" ]; then printf 'log\n' > "$BENCH_LOAD_PROXY_EVENTLOG_DIR/npm_merge-cold-loaded-1.eventlog"; fi
     printf 'report of %s\n' "$BENCH_LOAD_POD" > bench-load-results.md
     printf '{}\n' > load-observations.json
     [ "$BENCH_LOAD_PROXY_CORES" != "${TEST_FAIL_CORES:-none}" ]
@@ -41,6 +43,30 @@ printf 'report %s\n' "$*" >> "$TEST_TRACE"
 printf 'comparison\n'
 STUB
 chmod +x "$work/bin/task" "$work/bin/cabal" "$work/bin/bench-report"
+# The summary script reads the eventlogs an eventlog arm leaves.
+mkdir -p "$work/repo/scripts"
+cat > "$work/repo/scripts/eventlog-summary.sh" <<'STUB'
+set -euo pipefail
+printf 'summary of %s\n' "$(ls "$1")"
+[ -z "${TEST_FAIL_SUMMARY:-}" ]
+STUB
+# One arm with RTS flags and one that writes eventlogs.
+cat > "$work/repo/bench/load/sweeps/runtime-test.json" <<'JSON'
+{
+  "name": "runtime-test",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": ["npm/merge-cold"],
+  "scored": ["npm/merge-cold"],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {"shape": "1gib", "cpus": "2-3", "cores": 2},
+    "switch": {"shape": "1gib", "cpus": "2-3", "cores": 2, "rts": "-V0.002 -C0.002"},
+    "events": {"shape": "1gib", "cpus": "2-3", "cores": 2, "eventlog": true}
+  },
+  "phases": [{"phase": "A", "jobs": [{"job": "A1", "arms": ["anchor", "switch", "events", "anchor"]}]}]
+}
+JSON
 
 check() {
   if [ "$2" = "$3" ]; then
@@ -88,5 +114,21 @@ check 'keeps each arm in its own directory and compares them in slot order' \
 check 'leaves the arm report beside its observations' 'report of unlimited' "$(cat "$work/repo/sweep-results/D1/2-d-n8/bench-load-results.md")"
 check 'narrows every arm to the scenarios a dispatch names' 'scenarios=npm/herd' \
   "$(: > "$work/trace"; BENCH_LOAD_SCENARIOS=npm/herd sweep run capability-1634 A1 > /dev/null 2>&1; grep -o 'scenarios=[^ ]*' "$work/trace" | sort -u)"
+
+: > "$work/trace.runtime"
+runtime_out="$(sweep run runtime-test A1 2>&1)"
+check 'passes an arm its RTS flags and an eventlog directory only when it asks for one' \
+  "runtime PERF_ARTIFACT_DIR=sweep-results/A1/1-anchor/receipt rts= eventlog=unset
+runtime PERF_ARTIFACT_DIR=sweep-results/A1/2-switch/receipt rts=-V0.002 -C0.002 eventlog=unset
+runtime PERF_ARTIFACT_DIR=sweep-results/A1/3-events/receipt rts= eventlog=$work/repo/sweep-results/A1/3-events/eventlogs
+runtime PERF_ARTIFACT_DIR=sweep-results/A1/4-anchor/receipt rts= eventlog=unset" \
+  "$(cat "$work/trace.runtime")"
+check 'summarises the eventlogs beside the arm report and in the job log' 'summary of npm_merge-cold-loaded-1.eventlog' \
+  "$(cat "$work/repo/sweep-results/A1/3-events/eventlog-summary.md")"
+check 'prints the summary' 1 "$(grep -c 'summary of npm_merge-cold' <<< "$runtime_out")"
+check 'removes the eventlogs once summarised' '' "$(ls "$work/repo/sweep-results/A1/3-events/eventlogs")"
+check 'fails the job and keeps the eventlogs when they cannot be summarised' \
+  '1 npm_merge-cold-loaded-1.eventlog' \
+  "$(TEST_FAIL_SUMMARY=1 sweep run runtime-test A1 > /dev/null 2>&1; printf '%s ' "$?"; ls "$work/repo/sweep-results/A1/3-events/eventlogs")"
 
 exit "$fail"

@@ -24,6 +24,7 @@ import UnliftIO (bracket, tryIO)
 import UnliftIO.Async (link, withAsync)
 
 import Ecluse.BenchLoad.Error (benchFail)
+import Ecluse.BenchLoad.EventlogMarker (markEventlog)
 import Ecluse.BenchLoad.RtsProbe (requireRtsStats, snapshotAfter)
 import Ecluse.BenchLoad.RtsWindow (Collection (MajorCollection, MinorCollection), collectionName)
 import Ecluse.CLI (AppCommand (RunService))
@@ -95,10 +96,15 @@ plainHttp url = loopbackRegistryUrl (maybe text ("http://" <>) (T.stripPrefix "h
 control :: Application
 control request respond = case pathInfo request of
     ["rts"] -> do
-        snapshot <-
-            snapshotAfter $
+        let collection =
                 if lookup "gc" (queryString request) == Just (Just (encodeUtf8 (collectionName MajorCollection)))
                     then MajorCollection
                     else MinorCollection
+            -- An eventlog's measured window opens after the major reading's collection and closes
+            -- before the minor reading's, so it holds the load alone and neither forced collection.
+            marker = markEventlog ("bench-load rts " <> collectionName collection)
+        when (collection == MinorCollection) marker
+        snapshot <- snapshotAfter collection
+        when (collection == MajorCollection) marker
         respond (responseLBS status200 [(hContentType, "application/json")] (encode snapshot))
     _ -> respond (responseLBS status404 [] "")

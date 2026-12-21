@@ -1,0 +1,85 @@
+{
+  "_note": "The thread-switch interval against the shipped runtime at three capabilities on CPUs 1-3, leaving CPU 0 to the load generator. Each job runs the anchor, its test arm, and the anchor again on one runner. docs/testing.md, Capability sweeps, owns the fields and the procedure. An arm that sets an interval also pins -V, so the tick it ran with is on record; -C alone would set the same tick.",
+  "name": "switch-1836-n3",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified",
+    "npm/herd",
+    "pypi/herd"
+  ],
+  "scored": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "1gib",
+      "cpus": "1-3",
+      "cores": 3,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 3,
+        "allocAreaMib": 42,
+        "maxHeapMib": 854,
+        "admission": 60
+      }
+    },
+    "ghc-default": {
+      "shape": "1gib",
+      "cpus": "1-3",
+      "cores": 3,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 3,
+        "allocAreaMib": 42,
+        "maxHeapMib": 854,
+        "admission": 60
+      },
+      "rts": "-V0.01 -C0.02"
+    }
+  },
+  "phases": [
+    {
+      "phase": "A",
+      "jobs": [
+        {
+          "job": "A1",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        },
+        {
+          "job": "A2",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}

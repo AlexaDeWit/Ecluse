@@ -43,6 +43,7 @@ arm_environment() {
       "BENCH_LOAD_PROXY_CORES=\(.cores // "")",
       "BENCH_LOAD_PROXY_MAX_HEAP_BYTES=\(.maxHeapBytes // "")",
       "BENCH_LOAD_PROXY_ALLOC_AREA_MIB=\(.allocAreaMib // "")",
+      "BENCH_LOAD_PROXY_RTS=\(.rts // "")",
       "BENCH_LOAD_SERVE_MAX_IN_FLIGHT=\(.serveMaxInFlight // "")",
       "BENCH_LOAD_PROBE_RTT=0",
       "BENCH_LOAD_UPSTREAM_LATENCY_MS=\($sweep.upstreamLatencyMs)",
@@ -70,6 +71,11 @@ run() {
     mkdir -p "$dir"
     environment="$(arm_environment "$file" "$arm")"
     mapfile -t settings <<< "$environment"
+    # An eventlog arm writes one eventlog per proxy and summarises them beside its report.
+    if [ "$(jq -r --arg arm "$arm" '.arms[$arm].eventlog // false' "$file")" = true ]; then
+      settings+=("BENCH_LOAD_PROXY_EVENTLOG_DIR=$PWD/$dir/eventlogs")
+      mkdir -p "$dir/eventlogs"
+    fi
     echo "load-sweep.sh: job $job, slot $slot: $arm"
     # Each arm's report stays in its directory. Only the comparison goes to the run summary.
     env -u GITHUB_STEP_SUMMARY "${settings[@]}" task performance:load-measure PERF_ARTIFACT_DIR="$dir/receipt" || outcome=failure
@@ -78,6 +84,15 @@ run() {
     for produced in bench-load-results.md load-observations.json; do
       if [ -e "$produced" ]; then mv "$produced" "$dir/"; fi
     done
+    # The eventlogs stay for the artifact when one cannot be summarised.
+    if [ -d "$dir/eventlogs" ]; then
+      if bash scripts/eventlog-summary.sh "$dir/eventlogs" > "$dir/eventlog-summary.md"; then
+        rm -f "$dir"/eventlogs/*.eventlog
+      else
+        failed=1
+      fi
+      cat "$dir/eventlog-summary.md"
+    fi
     reports+=("$dir/bench-load-results.md")
   done
   "$(cabal list-bin exe:bench-report)" sweep "$name" "$job" "$out" "${reports[@]}" || failed=1
