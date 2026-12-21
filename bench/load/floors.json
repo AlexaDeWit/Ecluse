@@ -12,7 +12,10 @@
     "runs": [
       { "id": 41191783409, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191783409", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" },
       { "id": 41191785301, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191785301", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" },
-      { "id": 41191787032, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191787032", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" }
+      { "id": 41191787032, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191787032", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" },
+      { "id": 50687378817, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/50687378817", "commit": "b18eb4b6b3200fdd2f383c3850746623f24fc35c", "event": "workflow_dispatch" },
+      { "id": 50687386028, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/50687386028", "commit": "b18eb4b6b3200fdd2f383c3850746623f24fc35c", "event": "workflow_dispatch" },
+      { "id": 50687393216, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/50687393216", "commit": "b18eb4b6b3200fdd2f383c3850746623f24fc35c", "event": "workflow_dispatch" }
     ]
   },
   "floors": {
@@ -66,6 +69,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 6745, "median": 11241, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 147, "median": 245, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": 158, "median": 263, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 80, "median": 132, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": 870, "median": 1449, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 158, "median": 263, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": 1175, "median": 1957, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 232, "median": 386, "from": [50687378817, 50687386028, 50687393216] }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -355,6 +370,18 @@
         "loaded": { "floor": 17585, "median": 29308, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 441, "median": 734, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": 200, "median": 332, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 114, "median": 189, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": 1199, "median": 1997, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 239, "median": 398, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": 1804, "median": 3006, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 410, "median": 683, "from": [50687378817, 50687386028, 50687393216] }
+      },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -452,6 +479,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 3522, "median": 5869, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 146, "median": 242, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": 112, "median": 186, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 83, "median": 137, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": 576, "median": 959, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 158, "median": 263, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": 780, "median": 1299, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 230, "median": 382, "from": [50687378817, 50687386028, 50687393216] }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -729,6 +768,18 @@
         "loaded": { "floor": 11717, "median": 19527, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 438, "median": 729, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": 140, "median": 232, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 114, "median": 190, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": 510, "median": 849, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 240, "median": 399, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": 1124, "median": 1873, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 407, "median": 677, "from": [50687378817, 50687386028, 50687393216] }
+      },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -822,6 +873,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 10179, "median": 16965, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 145, "median": 241, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": 118, "median": 196, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 84, "median": 139, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": 1017, "median": 1694, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 158, "median": 262, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": 1542, "median": 2569, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 228, "median": 380, "from": [50687378817, 50687386028, 50687393216] }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -1099,6 +1162,18 @@
         "loaded": { "floor": 20631, "median": 34385, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 435, "median": 724, "from": [41191783409, 41191785301, 41191787032] }
       },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": 140, "median": 233, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 115, "median": 191, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": 425, "median": 708, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 237, "median": 394, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": 1043, "median": 1738, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 407, "median": 678, "from": [50687378817, 50687386028, 50687393216] }
+      },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }
       },
@@ -1192,6 +1267,18 @@
       "cargo/index-cold-all-advisory-rules": {
         "loaded": { "floor": 10569, "median": 17614, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 147, "median": 245, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "cargo/mirror-managed-revision": {
+        "loaded": { "floor": 122, "median": 203, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 80, "median": 132, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-managed-warm": {
+        "loaded": { "floor": 1100, "median": 1833, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 158, "median": 263, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "cargo/mirror-native-baseline": {
+        "loaded": { "floor": 1518, "median": 2530, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 230, "median": 382, "from": [50687378817, 50687386028, 50687393216] }
       },
       "cargo/pattern-ci-fleet": {
         "loaded": { "floor": 15, "median": 24, "from": [41191783409, 41191785301, 41191787032] }
@@ -1468,6 +1555,18 @@
       "rubygems/info-working-set-one": {
         "loaded": { "floor": 21419, "median": 35698, "from": [41191783409, 41191785301, 41191787032] },
         "concurrencyOne": { "floor": 438, "median": 730, "from": [41191783409, 41191785301, 41191787032] }
+      },
+      "rubygems/mirror-managed-revision": {
+        "loaded": { "floor": 159, "median": 265, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 117, "median": 194, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-managed-warm": {
+        "loaded": { "floor": 822, "median": 1370, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 240, "median": 399, "from": [50687378817, 50687386028, 50687393216] }
+      },
+      "rubygems/mirror-native-baseline": {
+        "loaded": { "floor": 2244, "median": 3739, "from": [50687378817, 50687386028, 50687393216] },
+        "concurrencyOne": { "floor": 414, "median": 690, "from": [50687378817, 50687386028, 50687393216] }
       },
       "rubygems/pattern-ci-fleet": {
         "loaded": { "floor": 8, "median": 12, "from": [41191783409, 41191785301, 41191787032] }

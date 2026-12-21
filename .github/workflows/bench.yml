@@ -21,7 +21,9 @@ jobs:
   bench:
     name: Work-per-request benchmarks (inform-only)
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
+    # A warm run takes about 75 minutes. A dependency update's first run on main starts before CI
+    # saves the new cabal store, so it builds every dependency first. 180 leaves room for that.
+    timeout-minutes: 180
     env:
       # Pin the cabal store to a deterministic, cacheable location, as the other
       # Haskell jobs do.

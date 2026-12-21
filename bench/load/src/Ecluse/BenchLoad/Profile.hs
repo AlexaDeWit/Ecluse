@@ -12,7 +12,7 @@ module Ecluse.BenchLoad.Profile (
 
 import Ecluse.BenchLoad.Contract (LoadLaw (..), loadScenarioName)
 import Ecluse.BenchLoad.Selection (scenarioKey)
-import Ecluse.Core.Ecosystem (Ecosystem (PyPI, RubyGems))
+import Ecluse.Core.Ecosystem (Ecosystem (Npm, RubyGems))
 import Ecluse.Test.EcosystemBench (benchmarkEcosystems)
 
 -- | Full runs retain calibration coverage. Named selections remain diagnostic.
@@ -52,7 +52,7 @@ selectProfile profile Nothing = (renderLoadProfile profile, selected)
             , PrivateCopyWhole
             ]
                 <> (if ecosystem == RubyGems then [RepeatedInfo, RevalidateMetadata, OneProjectInfo, ManyProjectInfo] else [AssembledResponseHit, RevalidateMetadata, CacheFits, CacheEvicts])
-                <> [law | ecosystem == PyPI, law <- [ManagedMirrorBaseline, ManagedMirrorWarm, ManagedMirrorRevision]]
+                <> [law | ecosystem /= Npm, law <- [ManagedMirrorBaseline, ManagedMirrorWarm, ManagedMirrorRevision]]
                 <> [QuickSpecification | ecosystem == RubyGems]
         MemoryAdmission -> [PrivateCopyWhole, SlowReaders, AdmissionHerd, HerdUnderPrivateCopy, WarmUnderCold, AdmissionRamp]
         Artifacts -> [PrivateArtifact, PublicArtifactOnboarding, PrivateArtifactCeiling]

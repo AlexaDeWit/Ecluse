@@ -30,6 +30,7 @@ import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Fixture (artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), cacheEvictsLoad, cacheFitsLoad, listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
+import Ecluse.BenchLoad.ManagedMirror (cargoManaged, managedMirrorScenarios)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
 import Ecluse.BenchLoad.PrivateCopy (PrivateCopy (..))
 import Ecluse.BenchLoad.ProxyProcess (ProxyProcess)
@@ -54,7 +55,7 @@ import Ecluse.Test.Wai (localhost, selfBaseUrl)
 
 -- | Recurring Cargo reads and whole-version worker measurements through native upstream fixtures.
 cargoFixture :: UpstreamFixture
-cargoFixture = readLoadContract cargoReadDriver [cargoWorkerScenario]
+cargoFixture = readLoadContract cargoReadDriver (managedMirrorScenarios cargoManaged <> [cargoWorkerScenario])
 
 cargoReadDriver :: LoadReadDriver
 cargoReadDriver =

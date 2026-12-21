@@ -221,7 +221,8 @@ The `ReadLoadFoundation` scope requires the shared routine read and stress laws 
 The 5% private-copy and default restart variants remain available through explicit selection.
 `FullLoad` adds `MirrorWorker` as a separate requirement.
 Active npm, PyPI, Cargo, and RubyGems fixtures and receipts use `FullLoad`, including their native worker rows.
-PyPI also requires its three managed-read comparisons.
+PyPI, Cargo and RubyGems also require three managed-read comparisons each, through one shared driver.
+npm has none, because npm reads native inventory alone and keeps no durable record to read.
 RubyGems replies use no assembled-response retention, so RubyGems omits the assembled-hit, cache-fit and cache-evict laws.
 It adds three per-gem info working sets and a compact specification row.
 The new PyPI ceiling, herd, warm-under-cold and ramp rows use the shared law bodies.
