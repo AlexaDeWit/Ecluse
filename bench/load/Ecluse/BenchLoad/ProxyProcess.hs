@@ -54,6 +54,8 @@ import Data.Aeson.Types (Pair)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
 import Data.List (lookup)
+import Data.Map.Strict qualified as Map
+import System.IO.Unsafe (unsafePerformIO)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
@@ -316,7 +318,12 @@ launch settings shape root dir publicPort privatePort = do
     capabilities <- getNumCapabilities
     base <- getEnvironment
     manager <- newManager defaultManagerSettings{managerResponseTimeout = responseTimeoutMicro 60_000_000}
-    let environment = proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort) publicPort privatePort base
+    -- #1931 experiment: after the first boot of a shape, hand later boots the GHCRTS that boot re-launched
+    -- with, so the proxy finds its plan already applied and does not exec in place.
+    let presetKey = renderPodShape shape <> " " <> show (psTuning settings)
+    preset <- Map.lookup presetKey <$> readIORef presetRts
+    let environment0 = proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort) publicPort privatePort base
+        environment = maybe environment0 (\flags -> ("GHCRTS", toString flags) : filter ((/= "GHCRTS") . fst) environment0) preset
         commandIn = \case
             Nothing -> proc self [serveProxyFlag]
             -- The shell joins the cgroup and then becomes the proxy, so the boot already sees its limits.
@@ -352,11 +359,26 @@ launch settings shape root dir publicPort privatePort = do
     (`onException` (stopProxy booted `finally` traverse_ retireCgroup cgroup)) $ do
         -- Every boot line precedes the listening line. Give the drain a moment to catch up.
         logged <- pollUntil 50 100_000 proxyListening (BS8.lines . capturedHead <$> readIORef (drStdout drained))
+        let relaunched = viaNonEmpty head (mapMaybe relaunchFlags (bootMessages logged))
+        when (isNothing preset) (traverse_ (\flags -> atomicModifyIORef' presetRts (\m -> (Map.insert presetKey flags m, ()))) relaunched)
+        TIO.hPutStrLn stderr ("bench-load: 1931 boot shape=" <> presetKey <> " preset=" <> fromMaybe "none" preset <> " reexec=" <> maybe "no" (const "yes") relaunched <> " retries=" <> show (length retries))
         requireIdentityListings (bootMessages logged)
         when (isJust (psAdvisories settings)) (awaitAdvisoryDatabase booted (psEcosystem settings))
         idle <- proxySnapshot booted MajorCollection
         idleCgroup <- proxyCgroupNow booted
         pure booted{ppBootLines = bootMessages logged, ppRuleLines = ruleMessages logged, ppIdleRts = idle, ppIdleCgroupBytes = crMemoryCurrent =<< idleCgroup}
+
+-- | #1931 experiment: the GHCRTS each pod shape's first boot re-launched with, by shape and tuning.
+presetRts :: IORef (Map.Map Text Text)
+presetRts = unsafePerformIO (newIORef Map.empty)
+{-# NOINLINE presetRts #-}
+
+-- | The flags of a boot line that announces the exec-in-place.
+relaunchFlags :: Text -> Maybe Text
+relaunchFlags line = do
+    rest <- T.stripPrefix "runtime: re-launching with GHCRTS " line
+    let (flags, _) = T.breakOn " to apply" rest
+    guard (not (T.null flags)) $> flags
 
 -- | Refuse a proxy whose boot log does not state native metadata gzip off, the posture the floors hold.
 requireIdentityListings :: [Text] -> IO ()
