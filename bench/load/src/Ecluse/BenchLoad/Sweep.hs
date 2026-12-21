@@ -27,7 +27,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 
 import Ecluse.BenchLoad.Floors (PassSelection, parsePassSelection)
-import Ecluse.BenchLoad.Pod (PodShape, ProxyTuning (..), mib, parsePodShape)
+import Ecluse.BenchLoad.Pod (PodShape, ProxyTuning (..), checkRtsFlags, mib, parsePodShape)
 
 -- | One sweep: what every arm shares, the arms by name, and the phases of jobs.
 data Sweep = Sweep
@@ -106,7 +106,9 @@ armOf o =
         <*> (shapeOf =<< o .: "referenceShape")
         <*> (bootValuesOf =<< o .: "expect")
   where
-    tuningOf = ProxyTuning <$> o .:? "cpus" <*> o .:? "cores" <*> o .:? "maxHeapBytes" <*> o .:? "allocAreaMib"
+    -- The runner sets an eventlog arm's directory, so the parsed arm carries none.
+    tuningOf = ProxyTuning <$> o .:? "cpus" <*> o .:? "cores" <*> o .:? "maxHeapBytes" <*> o .:? "allocAreaMib" <*> (rtsOf =<< o .:? "rts") <*> pure Nothing
+    rtsOf = either (fail . toString) pure . checkRtsFlags . maybe [] words
     shapeOf = either (fail . toString) pure . parsePodShape
     bootValuesOf expected = BootValues <$> expected .: "capabilities" <*> expected .: "allocAreaMib" <*> expected .:? "maxHeapMib" <*> expected .: "admission"
 

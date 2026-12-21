@@ -27,6 +27,7 @@ module Ecluse.BenchLoad.Pod (
     cpusLeft,
     ProxyTuning (..),
     noTuning,
+    checkRtsFlags,
     proxyCgroupFiles,
     needsCgroup,
     memoryBackstopBytes,
@@ -164,12 +165,28 @@ data ProxyTuning = ProxyTuning
     -- ^ @runtime.maxHeapBytes@.
     , ptAllocAreaMib :: Maybe Int
     -- ^ The allocation area per capability, passed as @-A@ in the proxy's @GHCRTS@.
+    , ptRtsOptions :: [Text]
+    -- ^ Further RTS flags for the proxy's @GHCRTS@, after the harness's own, such as @-C0@.
+    , ptEventlogDir :: Maybe FilePath
+    -- ^ The directory each proxy writes its eventlog to, which slows the proxy.
     }
     deriving stock (Eq, Show)
 
 -- | The proxy as the scheduled runs boot it.
 noTuning :: ProxyTuning
-noTuning = ProxyTuning Nothing Nothing Nothing Nothing
+noTuning = ProxyTuning Nothing Nothing Nothing Nothing [] Nothing
+
+{- | Refuse an RTS flag a run may not add: one without a leading dash, and the flags the harness or the
+proxy's boot sets itself (@-T@, @-N@ and @-maxN@, @-A\<size\>@, @-M\<size\>@, and the eventlog's @-l@ and
+@-ol@). Other flags that share a letter, such as @-AL@ or @-Mgrace=@, pass.
+-}
+checkRtsFlags :: [Text] -> Either Text [Text]
+checkRtsFlags flags = case filter refused flags of
+    [] -> Right flags
+    bad -> Left ("expected RTS flags that start with a dash and are not -T, -N, -maxN, -A or -M with a size, -l or -ol, not " <> T.unwords bad)
+  where
+    refused flag = not ("-" `T.isPrefixOf` flag) || any (`T.isPrefixOf` flag) ["-T", "-N", "-maxN", "-l", "-ol"] || any (sized flag) ["-A", "-M"]
+    sized flag letter = maybe False (isDigit . fst) (T.uncons =<< T.stripPrefix letter flag)
 
 -- | The files the harness writes into the proxy's cgroup. Only the untuned unlimited control gets no memory bound.
 proxyCgroupFiles :: PodShape -> ProxyTuning -> [(FilePath, Text)]
