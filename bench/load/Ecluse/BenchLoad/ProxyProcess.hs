@@ -421,10 +421,15 @@ proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort)
         , ("OTEL_TRACES_EXPORTER", "none")
         , ("OTEL_LOGS_EXPORTER", "none")
         , ("BENCH_PROXY_CONTROL_PORT", show controlPort)
-        , ("GHCRTS", T.unwords (toText rtsStatsFlag : ["-A" <> show area <> "m" | Just area <- [ptAllocAreaMib tuning]]))
+        , ("GHCRTS", T.unwords (toText rtsStatsFlag : ["-A" <> show area <> "m" | Just area <- [ptAllocAreaMib tuning]] <> ptRtsOptions tuning <> eventlog))
         , upstream "PUBLIC_UPSTREAM" publicPort
         ]
     tuning = psTuning settings
+    -- An eventlog per proxy, named for the scenario and pass the child runs, when a run asks for them.
+    eventlog = case lookup "BENCH_LOAD_PROXY_EVENTLOG_DIR" base of
+        Just eventlogDir | not (null eventlogDir) -> ["-l", "-ol" <> toText (eventlogDir </> eventlogName)]
+        _ -> []
+    eventlogName = toString (T.intercalate "-" (map (T.map (\c -> if c == '/' then '_' else c) . toText) (mapMaybe (`lookup` base) ["BENCH_LOAD_CURRENT_SCENARIO", "BENCH_LOAD_CURRENT_PASS"]) <> [show controlPort])) <> ".eventlog"
     advisories feed =
         [ ("ECLUSE_ADVISORIES__URL", "s3://" <> advisoryBucket)
         ]

@@ -106,7 +106,7 @@ armOf o =
         <*> (shapeOf =<< o .: "referenceShape")
         <*> (bootValuesOf =<< o .: "expect")
   where
-    tuningOf = ProxyTuning <$> o .:? "cpus" <*> o .:? "cores" <*> o .:? "maxHeapBytes" <*> o .:? "allocAreaMib"
+    tuningOf = ProxyTuning <$> o .:? "cpus" <*> o .:? "cores" <*> o .:? "maxHeapBytes" <*> o .:? "allocAreaMib" <*> (maybe [] words <$> o .:? "rts")
     shapeOf = either (fail . toString) pure . parsePodShape
     bootValuesOf expected = BootValues <$> expected .: "capabilities" <*> expected .: "allocAreaMib" <*> expected .:? "maxHeapMib" <*> expected .: "admission"
 

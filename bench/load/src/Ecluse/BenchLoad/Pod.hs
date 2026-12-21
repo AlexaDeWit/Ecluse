@@ -164,12 +164,14 @@ data ProxyTuning = ProxyTuning
     -- ^ @runtime.maxHeapBytes@.
     , ptAllocAreaMib :: Maybe Int
     -- ^ The allocation area per capability, passed as @-A@ in the proxy's @GHCRTS@.
+    , ptRtsOptions :: [Text]
+    -- ^ Further RTS flags for the proxy's @GHCRTS@, after the harness's own, such as @-C0@.
     }
     deriving stock (Eq, Show)
 
 -- | The proxy as the scheduled runs boot it.
 noTuning :: ProxyTuning
-noTuning = ProxyTuning Nothing Nothing Nothing Nothing
+noTuning = ProxyTuning Nothing Nothing Nothing Nothing []
 
 -- | The files the harness writes into the proxy's cgroup. Only the untuned unlimited control gets no memory bound.
 proxyCgroupFiles :: PodShape -> ProxyTuning -> [(FilePath, Text)]

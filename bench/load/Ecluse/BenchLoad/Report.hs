@@ -141,6 +141,7 @@ tuningRows knobs =
         ["runtime.cores " <> show n | Just n <- [ptCores tuning]]
             <> ["runtime.maxHeapBytes " <> show n | Just n <- [ptMaxHeapBytes tuning]]
             <> ["-A" <> show n <> "m" | Just n <- [ptAllocAreaMib tuning]]
+            <> ptRtsOptions tuning
 
 -- The first scenario's rule policy, and the proxies of either pass that logged a different one.
 rulePolicyLines :: [ScenarioReport] -> [ScenarioReport] -> [Text]

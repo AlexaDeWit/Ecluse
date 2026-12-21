@@ -53,6 +53,7 @@ on:
         options:
           - none
           - capability-1634
+          - throughput-1867
         default: none
       sweep-select:
         description: "Comma-separated phases or jobs of the sweep, such as A or B1,B2 (blank: every phase not run only on request)"

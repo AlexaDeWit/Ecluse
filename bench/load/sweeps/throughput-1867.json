@@ -1,0 +1,165 @@
+{
+  "_note": "Throughput against the runtime's thread switching, with eventlog arms that show where capability time goes. Each job runs the anchor, its test arms, and the anchor again on one runner. docs/testing.md, Capability sweeps, owns the fields and the procedure.",
+  "name": "throughput-1867",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified",
+    "npm/herd",
+    "pypi/herd"
+  ],
+  "scored": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      }
+    },
+    "c0": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-C0"
+    },
+    "c10": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-C0.01"
+    },
+    "c2": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-V0.002 -C0.002"
+    },
+    "events": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "eventlog": true
+    },
+    "events-c0": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-C0",
+      "eventlog": true
+    }
+  },
+  "phases": [
+    {
+      "phase": "A",
+      "jobs": [
+        {
+          "job": "A1",
+          "arms": [
+            "anchor",
+            "c0",
+            "c10",
+            "anchor"
+          ]
+        },
+        {
+          "job": "A2",
+          "arms": [
+            "anchor",
+            "c10",
+            "c0",
+            "anchor"
+          ]
+        },
+        {
+          "job": "A3",
+          "arms": [
+            "anchor",
+            "c2",
+            "c0",
+            "anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": "E",
+      "jobs": [
+        {
+          "job": "E1",
+          "arms": [
+            "anchor",
+            "events",
+            "events-c0",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}

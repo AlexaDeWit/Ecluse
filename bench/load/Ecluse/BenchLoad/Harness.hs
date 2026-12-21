@@ -157,6 +157,7 @@ loadKnobsFromEnv = do
             <*> setting "BENCH_LOAD_PROXY_CORES" count
             <*> setting "BENCH_LOAD_PROXY_MAX_HEAP_BYTES" count
             <*> setting "BENCH_LOAD_PROXY_ALLOC_AREA_MIB" count
+            <*> (fromMaybe [] <$> setting "BENCH_LOAD_PROXY_RTS" rtsFlags)
     pure
         LoadKnobs
             { lkConcurrency = max 1 concurrency
@@ -182,6 +183,10 @@ loadKnobsFromEnv = do
             Just raw | not (T.null (T.strip (toText raw))) -> either (\problem -> benchFail (toText name <> ": " <> problem)) (pure . Just) (parse (T.strip (toText raw)))
             _ -> pure Nothing
     count raw = maybeToRight ("expected a positive whole number, not " <> show raw) (positive raw)
+    -- The harness sets -T, -N and -A itself, and the eventlog flags come from BENCH_LOAD_PROXY_EVENTLOG_DIR.
+    rtsFlags raw = case filter (\flag -> not ("-" `T.isPrefixOf` flag) || any (`T.isPrefixOf` flag) ["-T", "-N", "-A", "-l", "-ol"]) (words raw) of
+        [] -> Right (words raw)
+        refused -> Left ("expected RTS flags other than -T, -N, -A, -l and -ol, not " <> T.unwords refused)
 
 -- | The operating point of a run with these knobs, scenarios ('Nothing' is all of them), and pattern overrides.
 operatingPoint :: LoadKnobs -> Maybe [Text] -> [Text] -> OperatingPoint

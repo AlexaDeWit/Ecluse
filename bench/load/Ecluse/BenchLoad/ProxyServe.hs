@@ -16,6 +16,7 @@ import Data.Streaming.Network (bindPortTCP)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Debug.Trace (traceMarkerIO)
 import Network.HTTP.Types (hContentType, status200, status404)
 import Network.Socket (Socket, close, setCloseOnExecIfNeeded, withFdSocket)
 import Network.Wai (Application, pathInfo, queryString, responseLBS)
@@ -95,6 +96,8 @@ plainHttp url = loopbackRegistryUrl (maybe text ("http://" <>) (T.stripPrefix "h
 control :: Application
 control request respond = case pathInfo request of
     ["rts"] -> do
+        -- Marks the measured window's ends in an eventlog, when the proxy writes one.
+        traceMarkerIO ("bench-load rts " <> maybe "minor" decodeUtf8 (join (lookup "gc" (queryString request))))
         snapshot <-
             snapshotAfter $
                 if lookup "gc" (queryString request) == Just (Just (encodeUtf8 (collectionName MajorCollection)))
