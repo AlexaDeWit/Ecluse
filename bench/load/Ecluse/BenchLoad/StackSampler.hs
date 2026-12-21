@@ -32,8 +32,8 @@ import GHC.InfoProv (InfoProv (ipName, ipSrcFile, ipSrcSpan), whereFrom)
 import GHC.Stack.CloneStack (StackEntry (functionName, moduleName, srcLoc), StackSnapshot, cloneThreadStack, decode)
 import System.IO (hClose, openFile)
 import UnliftIO (tryAny, withMVar)
-import UnliftIO.STM (checkSTM)
 import UnliftIO.Concurrent (forkIO, threadDelay)
+import UnliftIO.STM (checkSTM)
 
 -- | A sampler that writes to one file, active only between 'openSampling' and the first 'closeSampling'.
 data StackSampler = StackSampler
