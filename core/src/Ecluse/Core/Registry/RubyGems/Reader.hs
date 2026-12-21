@@ -77,7 +77,9 @@ gemInfoSteps pay limits name base mode = recordSteps reserve consume complete in
         | otherwise = do
             let count = scanCount scan + 1
                 key = RecordEntry (scanOrdinal scan)
-                claimed = infoRowIdentity name bytes
+                decoded = decodeInfoRow name key bytes
+                -- A decoded row's coordinate is the identity its prefix claims, so only a failed row parses the prefix again.
+                claimed = either (const (infoRowIdentity name bytes)) (Just . grCoordinate) decoded
                 claimedVersion = renderVersion <$> infoRowVersion bytes
                 nativeIdentity = fmap (\coordinate -> (renderVersion (coordinateVersion coordinate), unGemPlatform (coordinatePlatform coordinate))) claimed
                 seen = case nativeIdentity of
@@ -85,7 +87,7 @@ gemInfoSteps pay limits name base mode = recordSteps reserve consume complete in
                     _ -> scanSeen scan
                 next = scan{scanOrdinal = scanOrdinal scan + 1, scanCount = count, scanSeen = seen}
             checkVersionCountOf limits count
-            case decodeInfoRow name key bytes of
+            case decoded of
                 Left fault ->
                     let reason = case fault of GemRowMalformed detail -> detail; GemRowUnsupported detail -> detail
                         bad = case claimedVersion of Just raw | selected raw -> Set.insert raw (scanBad next); _ -> scanBad next
