@@ -112,6 +112,62 @@
       },
       "rts": "-C0",
       "eventlog": true
+    },
+    "qg": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-qg"
+    },
+    "o128": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-O128m"
+    },
+    "f3": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-F3"
+    },
+    "nonmoving": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "--nonmoving-gc"
     }
   },
   "phases": [
@@ -156,6 +212,39 @@
             "anchor",
             "events",
             "events-c0",
+            "anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": "G",
+      "onRequest": true,
+      "jobs": [
+        {
+          "job": "G1",
+          "arms": [
+            "anchor",
+            "qg",
+            "o128",
+            "anchor"
+          ]
+        },
+        {
+          "job": "G2",
+          "arms": [
+            "anchor",
+            "f3",
+            "nonmoving",
+            "anchor"
+          ]
+        },
+        {
+          "job": "G3",
+          "arms": [
+            "anchor",
+            "o128",
+            "qg",
             "anchor"
           ]
         }
