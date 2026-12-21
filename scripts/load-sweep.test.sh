@@ -50,6 +50,12 @@ set -euo pipefail
 printf 'summary of %s\n' "$(ls "$1")"
 [ -z "${TEST_FAIL_SUMMARY:-}" ]
 STUB
+# The stacks script prints nothing for a directory without stack samples, as here.
+cat > "$work/repo/scripts/black-hole-stacks.sh" <<'STUB'
+set -euo pipefail
+shopt -s nullglob
+for stacks in "$1"/*.stacks; do printf 'stacks of %s\n' "$(basename "$stacks")"; done
+STUB
 # One arm with RTS flags and one that writes eventlogs.
 cat > "$work/repo/bench/load/sweeps/runtime-test.json" <<'JSON'
 {
