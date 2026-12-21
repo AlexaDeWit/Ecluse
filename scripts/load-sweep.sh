@@ -75,6 +75,10 @@ run() {
     if [ "$(jq -r --arg arm "$arm" '.arms[$arm].eventlog // false' "$file")" = true ]; then
       settings+=("BENCH_LOAD_PROXY_EVENTLOG_DIR=$PWD/$dir/eventlogs")
       mkdir -p "$dir/eventlogs"
+      # A stacks arm also samples black-hole stacks beside each eventlog.
+      if [ "$(jq -r --arg arm "$arm" '.arms[$arm].stacks // false' "$file")" = true ]; then
+        settings+=("BENCH_LOAD_PROXY_STACKS=1")
+      fi
     fi
     echo "load-sweep.sh: job $job, slot $slot: $arm"
     # Each arm's report stays in its directory. Only the comparison goes to the run summary.
@@ -86,7 +90,8 @@ run() {
     done
     # The eventlogs stay for the artifact when one cannot be summarised.
     if [ -d "$dir/eventlogs" ]; then
-      if bash scripts/eventlog-summary.sh "$dir/eventlogs" > "$dir/eventlog-summary.md"; then
+      if bash scripts/eventlog-summary.sh "$dir/eventlogs" > "$dir/eventlog-summary.md" \
+        && bash scripts/black-hole-stacks.sh "$dir/eventlogs" >> "$dir/eventlog-summary.md"; then
         rm -f "$dir"/eventlogs/*.eventlog
       else
         failed=1

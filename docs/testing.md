@@ -1375,6 +1375,7 @@ that sets any of them is not held to the [success floors](#success-floors):
 | `BENCH_LOAD_PROXY_ALLOC_AREA_MIB` | Adds `-A<n>m` to the proxy's `GHCRTS`. The boot keeps an area that is neither the shipped one nor the one it derives. |
 | `BENCH_LOAD_PROXY_RTS` | Adds these RTS flags to the proxy's `GHCRTS`, such as `-C0.002`. A flag without a leading dash, and `-T`, `-N`, `-maxN`, `-A` or `-M` with a size, `-l` and `-ol`, which the harness or the boot sets, are refused. |
 | `BENCH_LOAD_PROXY_EVENTLOG_DIR` | Writes an eventlog of each proxy into this directory, named for its scenario, pass and control port. The eventlog slows the proxy. `scripts/eventlog-summary.sh` summarises the directory. |
+| `BENCH_LOAD_PROXY_STACKS=1` | With `BENCH_LOAD_PROXY_EVENTLOG_DIR`, also samples each proxy's thread stacks into a `.stacks` file beside its eventlog, every 20 ms or `BENCH_PROXY_STACKS_INTERVAL_MS`, for `scripts/black-hole-stacks.sh`. Sampling slows the proxy. |
 | `BENCH_LOAD_PASSES=loaded` | Runs the loaded pass alone, which roughly halves the run |
 
 Every proxy without a memory limit gets `memory.high` at 4 GiB, which protects the runner. The
@@ -1592,6 +1593,7 @@ arms, and the anchor again, so the runner's speed moves every arm of a job alike
 | `arms.<name>`: `shape`, `cpus`, `cores`, `maxHeapBytes`, `allocAreaMib`, `serveMaxInFlight` | The arm's pod shape, its proxy settings, and an explicit admission. The proxy's boot resolves any it leaves out. |
 | `arms.<name>.rts` | Further RTS flags for the arm's proxies, such as `-C0.001`, as `BENCH_LOAD_PROXY_RTS` takes them. The harness adds them to `GHCRTS` after its own, so the proxy's boot keeps them through its re-launch. A sweep file with a refused flag does not load. |
 | `arms.<name>.eventlog` | `true` writes a GHC eventlog for each of the arm's proxies and summarises them after the arm. The eventlog slows the proxy, so an eventlog arm explains where capability time goes and is not a throughput figure. |
+| `arms.<name>.stacks` | With `eventlog`, `true` also samples the proxy's thread stacks through the measured window (`BENCH_LOAD_PROXY_STACKS`), and `scripts/black-hole-stacks.sh` ranks the code behind each black-hole wait and the code evaluating the shared value. Sampling starts at boot and the script counts only the measured window. Source locations need a build with `-finfo-table-map`, for example from a `cabal.project.local` that sets it for `package *`; without it the tables show only the kinds of RTS frame. Sampling pauses each capability briefly, so a stacks arm is not a throughput figure. |
 | `arms.<name>.expect` | The capabilities, allocation area, heap ceiling, and admission every proxy of the arm must report |
 | `arms.<name>`: `podMemoryMib`, `referenceShape` | The memory the arm's peak is judged against, and the scheduled shape whose loaded floors its counts sit beside |
 | `phases` | Groups of jobs. A phase marked `onRequest` runs only when a dispatch names it. |

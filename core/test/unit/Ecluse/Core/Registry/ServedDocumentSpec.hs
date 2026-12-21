@@ -251,7 +251,7 @@ entryContractSpec = describe "source-scoped admitted-entry contracts" $ do
             overlaySurvivors id (Map.singleton 0 source) (entryPlan source key) `shouldBe` []
 
 arrayOverlaySpec :: Spec
-arrayOverlaySpec = describe "array selection against the generic selector" $ do
+arrayOverlaySpec = describe "positional selection against the generic selector" $ do
     it "refuses a duplicate after a long ascending prefix, including its earlier occurrence" $ do
         let entries = [(ArrayEntry position, show position :: Text) | position <- [0 .. 2047]] <> [(ArrayEntry 0, "duplicate")]
             source = syntheticSnapshot entries
@@ -269,6 +269,18 @@ arrayOverlaySpec = describe "array selection against the generic selector" $ do
             admitted position = AdmittedEntry (snapshotDigest source) (ArrayEntry position) "a.whl"
             plan = (entryPlan source SingletonEntry){mpSurvivors = Map.fromList [("1", 0), ("2", 0)], mpArtifacts = Map.fromList [("1", admitted 0 :| map admitted [1 .. 99]), ("2", admitted 7 :| [])]}
         overlaySurvivors id (Map.singleton 0 source) plan `shouldBe` [("1", show position) | position <- [0 .. 99 :: Int], position /= 7]
+
+    it "selects dense record ordinals, never an array position with the same number" $ do
+        let source = syntheticSnapshot [(RecordEntry ordinal, show ordinal :: Text) | ordinal <- [0 .. 99]]
+            admitted key = AdmittedEntry (snapshotDigest source) key "a.gem"
+            plan = (entryPlan source SingletonEntry){mpSurvivors = Map.fromList [("1", 0), ("2", 0)], mpArtifacts = Map.fromList [("1", admitted (RecordEntry 0) :| map (admitted . RecordEntry) [1 .. 99]), ("2", admitted (ArrayEntry 7) :| [admitted (RecordEntry 9)])]}
+        overlaySurvivors id (Map.singleton 0 source) plan `shouldBe` [("1", show ordinal) | ordinal <- [0 .. 99 :: Int], ordinal /= 9]
+
+    it "falls back to keyed selection when array positions and record ordinals interleave" $ do
+        let keys = [if even position then ArrayEntry position else RecordEntry position | position <- [0 .. 99]]
+            source = syntheticSnapshot [(key, show key :: Text) | key <- keys]
+            plan = (entryPlan source SingletonEntry){mpArtifacts = Map.singleton "1" (AdmittedEntry (snapshotDigest source) (RecordEntry 3) "a.gem" :| [AdmittedEntry (snapshotDigest source) (ArrayEntry 3) "b.gem", AdmittedEntry (snapshotDigest source) (ArrayEntry 4) "c.gem"])}
+        overlaySurvivors id (Map.singleton 0 source) plan `shouldBe` [("1", "RecordEntry 3"), ("1", "ArrayEntry 4")]
 
     it "selects from ascending sources with too few admissions to fill a slot table" $
         for_ [([0 .. 99], 50), ([0, maxBound], maxBound)] $ \(positions, position) -> do
@@ -298,7 +310,7 @@ arrayOverlaySpec = describe "array selection against the generic selector" $ do
                 let firstSource = syntheticSnapshot [(key, "first " <> show index :: Text) | (index, key) <- zip [0 :: Int ..] firstKeys]
                     secondSource = if shared then firstSource else syntheticSnapshot [(key, "second " <> show index) | (index, key) <- zip [0 :: Int ..] secondKeys]
                     sources = Map.fromList [(0, firstSource), (1, secondSource)]
-                    pool = ordNub (firstKeys <> secondKeys <> [ArrayEntry (-1), ArrayEntry 1000, ObjectEntry "absent", SingletonEntry])
+                    pool = ordNub (firstKeys <> secondKeys <> [ArrayEntry (-1), ArrayEntry 1000, RecordEntry (-1), RecordEntry 1000, ObjectEntry "absent", SingletonEntry])
                 plan <- forAll (genPlan sources pool)
                 let expected = genericOverlay sources plan
                 cover 30 "a source at ascending positions" (any ascendingPositions [firstKeys, secondKeys])
@@ -315,12 +327,15 @@ genSourceKeys =
         , Gen.list (Range.linear 0 80) (Gen.element [ArrayEntry (-1), ArrayEntry 0, ArrayEntry 2, ArrayEntry 7, ArrayEntry maxBound, RecordEntry (-1), RecordEntry 0, RecordEntry 2, RecordEntry maxBound, ObjectEntry "release", SingletonEntry])
         , (\count -> map ArrayEntry [0 .. count - 1]) <$> Gen.int (Range.linear 0 80)
         , map (ArrayEntry . (* 50)) <$> Gen.subsequence [0 .. 20]
+        , map RecordEntry <$> Gen.subsequence [0 .. 80]
+        , (\count -> map RecordEntry [0 .. count - 1]) <$> Gen.int (Range.linear 0 80)
+        , zipWith (\index position -> if even (index :: Int) then ArrayEntry position else RecordEntry position) [0 ..] <$> Gen.subsequence [0 .. 80]
         ]
 
 ascendingPositions :: [EntryKey] -> Bool
-ascendingPositions keys = length positions == length keys && and (zipWith (<) (-1 : positions) positions)
+ascendingPositions keys = any ascendingOf [[position | ArrayEntry position <- keys], [ordinal | RecordEntry ordinal <- keys]]
   where
-    positions = [position | ArrayEntry position <- keys]
+    ascendingOf positions = length positions == length keys && and (zipWith (<) (-1 : positions) positions)
 
 -- Each admitted key gets its own version, won by source 0, 1, the absent source 2, or none.
 genPlan :: Map SourceId (Snapshot a) -> [EntryKey] -> Gen MergePlan
@@ -367,7 +382,7 @@ nonNegativeKey = \case
 
 allocationSpec :: Spec
 allocationSpec = describe "entry selection allocation growth" $ do
-    for_ [("array", ArrayEntry), ("object", ObjectEntry . show)] $ \(label, keyAt) ->
+    for_ [("array", ArrayEntry), ("record", RecordEntry), ("object", ObjectEntry . show)] $ \(label, keyAt) ->
         it ("bounds allocation growth for " <> label <> " coordinates") $ do
             allocations <- forM growthSizes $ \count -> do
                 let entries = [(keyAt position, "raw entry" :: Text) | position <- [0 .. count - 1]]

@@ -2439,12 +2439,14 @@ executable bench-load
     Ecluse.BenchLoad.RtsProbe
     Ecluse.BenchLoad.Scenarios
     Ecluse.BenchLoad.SlowReader
+    Ecluse.BenchLoad.StackSampler
     Ecluse.BenchLoad.PatternScenario
     Ecluse.BenchLoad.PrivateCopy
 
   build-depends:
     , temporary         ^>=1.3
     , zlib ^>=0.7
+    , ghc-heap          ^>=9.10
     , wai-extra ^>=3.1
     , amazonka ^>=2.0
     , ecluse
