@@ -1,0 +1,130 @@
+{
+  "_note": "EXPERIMENT ONLY (#1867): bounds what removing warp's per-connection timer traffic could gain, by turning warp's connection timeouts off in the oracle arm. Not a shippable setting.",
+  "name": "blackhole-1867-oracle",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified",
+    "npm/herd",
+    "pypi/herd"
+  ],
+  "scored": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      }
+    },
+    "oracle": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "warpTimeout": 0
+    },
+    "events": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "eventlog": true,
+      "stacks": true
+    },
+    "events-oracle": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "warpTimeout": 0,
+      "eventlog": true,
+      "stacks": true
+    }
+  },
+  "phases": [
+    {
+      "phase": "T",
+      "jobs": [
+        {
+          "job": "T1",
+          "arms": [
+            "anchor",
+            "oracle",
+            "anchor"
+          ]
+        },
+        {
+          "job": "T2",
+          "arms": [
+            "anchor",
+            "oracle",
+            "anchor"
+          ]
+        },
+        {
+          "job": "T3",
+          "arms": [
+            "anchor",
+            "oracle",
+            "anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": "E",
+      "jobs": [
+        {
+          "job": "E1",
+          "arms": [
+            "anchor",
+            "events",
+            "events-oracle",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}

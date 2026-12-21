@@ -288,7 +288,10 @@ finish in-flight requests within 'scDrainTimeout'. On a TTY, Ctrl-D halts at onc
 runWarp :: LogEnv -> Text -> ServerConfig -> (ServerConfig -> IO Application) -> IO ()
 runWarp logEnv listener cfg getApp = do
     app <- getApp cfg
-    withInteractiveHalt defaultInteractiveHalt (serveBound logEnv listener settings app)
+    -- EXPERIMENT ONLY (#1867), never for merge: an oracle arm turns warp's connection timeouts off.
+    oracle <- lookupEnv "BENCH_EXPERIMENT_WARP_TIMEOUT"
+    let timeoutOverride = maybe id Warp.setTimeout (readMaybe =<< oracle)
+    withInteractiveHalt defaultInteractiveHalt (serveBound logEnv listener (timeoutOverride settings) app)
   where
     ShutdownDrainTimeout timeoutSecs = scDrainTimeout cfg
     settings =

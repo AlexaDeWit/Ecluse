@@ -45,6 +45,7 @@ arm_environment() {
       "BENCH_LOAD_PROXY_ALLOC_AREA_MIB=\(.allocAreaMib // "")",
       "BENCH_LOAD_PROXY_RTS=\(.rts // "")",
       "BENCH_LOAD_SERVE_MAX_IN_FLIGHT=\(.serveMaxInFlight // "")",
+      "BENCH_EXPERIMENT_WARP_TIMEOUT=\(.warpTimeout // "")",
       "BENCH_LOAD_PROBE_RTT=0",
       "BENCH_LOAD_UPSTREAM_LATENCY_MS=\($sweep.upstreamLatencyMs)",
       "BENCH_LOAD_PASSES=\($sweep.passes)",

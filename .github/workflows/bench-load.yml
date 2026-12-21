@@ -61,6 +61,7 @@ on:
           - switch-1836-slow
           - switch-1836-patterns
           - blackhole-1867
+          - blackhole-1867-oracle
         default: none
       sweep-select:
         description: "Comma-separated phases or jobs of the sweep, such as A or B1,B2 (blank: every phase not run only on request)"
