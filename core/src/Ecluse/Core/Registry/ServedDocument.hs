@@ -105,30 +105,46 @@ sourceAdmissions plan sid source =
 -- A slot costs one word per position and a map node six per admission, so the table serves the denser case.
 selectEntries :: [(EntryKey, (Text, AdmittedEntry))] -> [(EntryKey, entry)] -> [(Text, entry)]
 selectEntries admissions entries = case lastAscending entries of
-    Just end | end < 6 * length admissions -> slotted (admissionSlots end admissions) entries
+    Just (kind, end) | end < 6 * length admissions -> slotted kind (admissionSlots kind end admissions) entries
     Just _ -> keyed (uniqueEntries admissions) entries
     Nothing -> keyed (uniqueEntries admissions) (filter (\(key, _) -> Map.member key unrepeated) entries)
   where
     unrepeated = uniqueEntries entries
 
--- The last of strictly ascending non-negative array positions, which are already unique.
-lastAscending :: [(EntryKey, entry)] -> Maybe Int
-lastAscending = go (-1)
+-- Array positions and record ordinals are both dense integer coordinates, but never the same coordinate.
+data Positional = ArrayPosition | RecordPosition
+    deriving stock (Eq)
+
+positionOf :: EntryKey -> Maybe (Positional, Int)
+positionOf = \case
+    ArrayEntry position -> Just (ArrayPosition, position)
+    RecordEntry ordinal -> Just (RecordPosition, ordinal)
+    _ -> Nothing
+
+-- The last of strictly ascending non-negative positions of one kind, which are already unique.
+-- An empty list has no kind, and its slots select nothing.
+lastAscending :: [(EntryKey, entry)] -> Maybe (Positional, Int)
+lastAscending = go Nothing (-1)
   where
-    go !previous = \case
-        (ArrayEntry position, _) : rest | position > previous -> go position rest
-        [] -> Just previous
+    go kind !previous = \case
+        (key, _) : rest
+            | Just (found, position) <- positionOf key
+            , maybe True (== found) kind
+            , position > previous ->
+                go (Just found) position rest
+        [] -> Just (fromMaybe ArrayPosition kind, previous)
         _ -> Nothing
 
 data Slot = Vacant | Admitted Text AdmittedEntry | Ambiguous
 
--- One slot per position up to @end@. A position admitted twice selects nothing.
-admissionSlots :: Int -> [(EntryKey, (Text, AdmittedEntry))] -> Vector Slot
-admissionSlots end admissions = V.create $ do
+-- One slot per position of the entries' kind up to @end@. A position admitted twice selects nothing.
+admissionSlots :: Positional -> Int -> [(EntryKey, (Text, AdmittedEntry))] -> Vector Slot
+admissionSlots kind end admissions = V.create $ do
     slots <- MV.replicate (end + 1) Vacant
-    for_ admissions $ \case
-        (ArrayEntry position, (version, kept)) ->
-            MV.readMaybe slots position >>= traverse_ (\slot -> MV.write slots position $! occupy version kept slot)
+    for_ admissions $ \(key, (version, kept)) -> case positionOf key of
+        Just (found, position)
+            | found == kind ->
+                MV.readMaybe slots position >>= traverse_ (\slot -> MV.write slots position $! occupy version kept slot)
         _ -> pass
     pure slots
 
@@ -137,10 +153,12 @@ occupy version kept = \case
     Vacant -> Admitted version kept
     _ -> Ambiguous
 
-slotted :: Vector Slot -> [(EntryKey, entry)] -> [(Text, entry)]
-slotted slots entries =
+slotted :: Positional -> Vector Slot -> [(EntryKey, entry)] -> [(Text, entry)]
+slotted kind slots entries =
     [ (version, entry)
-    | (ArrayEntry position, entry) <- entries
+    | (key, entry) <- entries
+    , Just (found, position) <- [positionOf key]
+    , found == kind
     , Just (Admitted version kept) <- [slots V.!? position]
     , usableEntry kept
     ]
