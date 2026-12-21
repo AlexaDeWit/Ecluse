@@ -30,7 +30,7 @@ cat <<'HEAD'
 
 **Waiting** is the code on top of a thread stopped on a black hole, and **evaluating** is the code on top
 of the thread at the head of its chain of owners: the one evaluating the shared value, with its state
-letter (R can run, M blocked on an MVar or I/O, T on STM, F in a foreign call, O otherwise). Frames are
+letter (R can run, M blocked on an MVar or I/O, T on STM, F in a foreign call, X on an exception, Q otherwise). Frames are
 `module.binding (source location)`, top first, and only frames built with `-finfo-table-map` appear.
 A share is the share of blocked-thread samples, so of the blocked time.
 HEAD
@@ -47,7 +47,7 @@ for stacks in "${samples[@]}"; do
     continue
   fi
   awk '
-    BEGIN { ownerState["R"] = "running or ready"; ownerState["M"] = "blocked on an MVar or I/O"; ownerState["T"] = "blocked on STM"; ownerState["F"] = "in a foreign call"; ownerState["X"] = "blocked on an exception"; ownerState["O"] = "blocked on something else" }
+    BEGIN { ownerState["R"] = "running or ready"; ownerState["M"] = "blocked on an MVar or I/O"; ownerState["T"] = "blocked on STM"; ownerState["F"] = "in a foreign call"; ownerState["X"] = "blocked on an exception"; ownerState["Q"] = "blocked on something else" }
     function at(line) { return substr(line, 1, index(line, ":") - 1) + 0 }
     # The owner a thread last stopped on at or before time t, by binary search of its stops.
     function ownerAt(th, t,   lo, hi, mid) {
@@ -79,7 +79,8 @@ for stacks in "${samples[@]}"; do
     $1 == "K" { id = $2; $1 = ""; $2 = ""; sub(/^  /, ""); frame[id] = $0; next }
     $1 == "O" { opened = $2 + 0; offset = opened - window; next }
     $1 == "S" { flush(); sampleAt = $2 + 0; next }
-    $1 ~ /^[BRMTFXO]$/ {
+    $1 == "H" { th = $2; $1 = ""; $2 = ""; sub(/^  /, ""); raw[th] = $0; next }
+    $1 ~ /^[BRMTFXQ]$/ {
       th = $2; kind[th] = $1; $1 = ""; $2 = ""; sub(/^  /, ""); stack[th] = $0; members = members " " th
       next
     }
@@ -92,6 +93,7 @@ for stacks in "${samples[@]}"; do
         blocked++
         wait = top(stack[th], 4)
         waiting[wait]++
+        if (th in raw) rawWaiting[rawTop(raw[th], 6)]++
         o = (window ? ownerAt(th, sampleAt - offset) : "")
         hops = 0
         while (o != "" && (o in kind) && kind[o] == "B" && hops < 64) { o = ownerAt(o, sampleAt - offset); hops++ }
@@ -101,9 +103,20 @@ for stacks in "${samples[@]}"; do
         state["owner " ownerState[kind[o]]]++
         eval = top(stack[o], 5)
         evaluating["(" kind[o] ") " eval]++
+        if (o in raw) rawEvaluating["(" kind[o] ") " rawTop(raw[o], 10)]++
         pair[wait SUBSEP eval]++
       }
-      delete kind; delete stack; members = ""; sampleAt = ""
+      delete kind; delete stack; delete raw; members = ""; sampleAt = ""
+    }
+    # The RTS frames on top of a stack: U an update frame (a value under evaluation), A atomically, C catch,
+    # r a return frame holding no located closure, and otherwise the first located closure the frame holds.
+    function rawTop(list, n,   ids, k, i, out, f) {
+      k = split(list, ids, " "); out = ""
+      for (i = 1; i <= k && i <= n; i++) {
+        f = (ids[i] ~ /^[0-9]+$/) ? "`" frame[ids[i]] "`" : ids[i]
+        out = out (out == "" ? "" : " · ") f
+      }
+      return out == "" ? "(none)" : out
     }
     function ranked(arr, total, limit, heading,   n, keys, i, j, tmp) {
       n = 0
@@ -122,6 +135,10 @@ for stacks in "${samples[@]}"; do
       ranked(waiting, blocked, 12, "Waiting:")
       named = 0; for (e in evaluating) named += evaluating[e]
       if (named > 0) ranked(evaluating, named, 12, "Evaluating (share of samples with a named owner):")
+      rawn = 0; for (e in rawWaiting) rawn += rawWaiting[e]
+      if (rawn > 0) ranked(rawWaiting, rawn, 8, "Waiting, RTS frames (U is a value under evaluation; a name is a closure the frame holds):")
+      rawn = 0; for (e in rawEvaluating) rawn += rawEvaluating[e]
+      if (rawn > 0) ranked(rawEvaluating, rawn, 8, "Evaluating, RTS frames:")
     }
   ' "$events" "$stacks"
 done
