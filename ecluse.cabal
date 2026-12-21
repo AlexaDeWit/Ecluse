@@ -2389,7 +2389,8 @@ benchmark ecluse-bench
 executable bench-load
   import:          shared
   -- A second -with-rtsopts would replace the shipped options rather than extend them, so each
-  -- scenario child and each proxy gets -T for the RTS statistics through GHCRTS at launch.
+  -- scenario child and each proxy gets -T for the RTS statistics through GHCRTS at launch. A run's
+  -- pinned proxy flags follow it there.
   import:          shipped-rts
   main-is:         Main.hs
   hs-source-dirs:  bench/load
@@ -2406,6 +2407,7 @@ executable bench-load
     Ecluse.BenchLoad.Contract.Driver
     Ecluse.BenchLoad.Stress
     Ecluse.BenchLoad.Error
+    Ecluse.BenchLoad.EventlogMarker
     Ecluse.BenchLoad.Fixture
     Ecluse.BenchLoad.Listing
     Ecluse.BenchLoad.Harness

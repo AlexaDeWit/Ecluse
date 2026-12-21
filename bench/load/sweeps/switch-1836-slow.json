@@ -1,0 +1,93 @@
+{
+  "_note": "The shipped runtime, which keeps GHC's 20 ms default, against 5 ms with 100 ms of upstream latency at two capabilities on CPUs 2-3, with the concurrency-one pass as light load. Each job runs the anchor, the arm, and the anchor again on one runner. docs/testing.md, Capability sweeps, owns the fields and the procedure.",
+  "name": "switch-1836-slow",
+  "upstreamLatencyMs": 100,
+  "passes": "every",
+  "scenarios": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified",
+    "npm/herd",
+    "pypi/herd"
+  ],
+  "scored": [
+    "npm/merge-cold",
+    "pypi/index-cold",
+    "cargo/index-cold",
+    "rubygems/info-cold",
+    "npm/assembled-response-hit",
+    "pypi/assembled-response-hit",
+    "cargo/assembled-response-hit",
+    "rubygems/info-repeated-corpus",
+    "npm/revalidate-not-modified",
+    "pypi/revalidate-not-modified"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      }
+    },
+    "c5": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-V0.005 -C0.005"
+    }
+  },
+  "phases": [
+    {
+      "phase": "S",
+      "jobs": [
+        {
+          "job": "S1",
+          "arms": [
+            "anchor",
+            "c5",
+            "anchor"
+          ]
+        },
+        {
+          "job": "S2",
+          "arms": [
+            "anchor",
+            "c5",
+            "anchor"
+          ]
+        },
+        {
+          "job": "S3",
+          "arms": [
+            "anchor",
+            "c5",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}

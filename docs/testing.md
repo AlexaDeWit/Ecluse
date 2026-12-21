@@ -1323,19 +1323,19 @@ the enabled path's cost.
 such as `1gib`, or both, such as `2cpu-1gib` or `4cpu-2gib`. Under any shape but `unlimited` the
 proxy starts inside its own cgroup, a child of the directory `BENCH_LOAD_CGROUP` names. That cgroup
 gets `cpu.max` at the quota, and `memory.max` at the limit with `memory.swap.max` at zero. The load
-generator and the stubs stay outside that cgroup. The
-proxy links the shipped RTS options and gets only `-T`, for its statistics, through `GHCRTS` at
-launch. Its boot reads the cgroup and derives its capabilities, its heap ceiling, and its memory
-plan as it would in a pod. The unlimited shape sets `runtime.cores` to the harness's capability
-count instead. The workflow delegates the cgroup subtree with `sudo` before the run, enables the
-cpuset, cpu, memory, and pids controllers for it without a task limit, and turns swap off. The cgroup
-outlives the proxy, so an OOM kill stays countable after the process is gone, and the harness
-retires any proxy cgroup a killed run left. A scheduled run measures `unlimited`, `2cpu-1gib`,
-`4cpu-1gib`, and `4cpu-2gib` in a matrix. A manual dispatch defaults to the `read-paths` profile
-under `2cpu-1gib`. It can select another profile, one shape, `all`, or `thrash` for the GC-thrash probe.
-To measure a branch, dispatch the workflow on that branch after merging this harness into it.
-Hosted runners have four logical processors. Without a placement, a four-CPU quota still shares
-those processors with `oha` and the stubs.
+generator and the stubs stay outside that cgroup. The proxy links the shipped RTS options and gets
+`-T`, for its statistics, through `GHCRTS` at launch, with any flags a run pins below. Its boot
+reads the cgroup and derives its capabilities, its heap ceiling, and its memory plan as it would in
+a pod. The unlimited shape sets `runtime.cores` to the harness's capability count instead. The
+workflow delegates the cgroup subtree with `sudo` before the run, enables the cpuset, cpu, memory,
+and pids controllers for it without a task limit, and turns swap off. The cgroup outlives the proxy,
+so an OOM kill stays countable after the process is gone, and the harness retires any proxy cgroup a
+killed run left. A scheduled run measures `unlimited`, `2cpu-1gib`, `4cpu-1gib`, and `4cpu-2gib` in
+a matrix. A manual dispatch defaults to the `read-paths` profile under `2cpu-1gib`. It can select
+another profile, one shape, `all`, or `thrash` for the GC-thrash probe. To measure a branch,
+dispatch the workflow on that branch after merging this harness into it. Hosted runners have four
+logical processors. Without a placement, a four-CPU quota still shares those processors with `oha`
+and the stubs.
 
 Manual profiles select complete native scenarios, including their usual loaded and concurrency-one passes.
 They keep the duration, traffic, limits and assertions unchanged.
@@ -1373,6 +1373,8 @@ that sets any of them is not held to the [success floors](#success-floors):
 | `BENCH_LOAD_PROXY_CORES` | Sets `runtime.cores` |
 | `BENCH_LOAD_PROXY_MAX_HEAP_BYTES` | Sets `runtime.maxHeapBytes` |
 | `BENCH_LOAD_PROXY_ALLOC_AREA_MIB` | Adds `-A<n>m` to the proxy's `GHCRTS`. The boot keeps an area that is neither the shipped one nor the one it derives. |
+| `BENCH_LOAD_PROXY_RTS` | Adds these RTS flags to the proxy's `GHCRTS`, such as `-C0.002`. A flag without a leading dash, and `-T`, `-N`, `-maxN`, `-A` or `-M` with a size, `-l` and `-ol`, which the harness or the boot sets, are refused. |
+| `BENCH_LOAD_PROXY_EVENTLOG_DIR` | Writes an eventlog of each proxy into this directory, named for its scenario, pass and control port. The eventlog slows the proxy. `scripts/eventlog-summary.sh` summarises the directory. |
 | `BENCH_LOAD_PASSES=loaded` | Runs the loaded pass alone, which roughly halves the run |
 
 Every proxy without a memory limit gets `memory.high` at 4 GiB, which protects the runner. The
@@ -1588,6 +1590,8 @@ arms, and the anchor again, so the runner's speed moves every arm of a job alike
 | `upstreamLatencyMs`, `passes`, `scenarios` | What every arm shares. The runner turns the round-trip probe off and injects the fixed latency for every selected ecosystem. |
 | `anchor`, `scored` | The arm every job opens and closes with, and the scenarios whose anchor ratios make an arm's score |
 | `arms.<name>`: `shape`, `cpus`, `cores`, `maxHeapBytes`, `allocAreaMib`, `serveMaxInFlight` | The arm's pod shape, its proxy settings, and an explicit admission. The proxy's boot resolves any it leaves out. |
+| `arms.<name>.rts` | Further RTS flags for the arm's proxies, such as `-C0.001`, as `BENCH_LOAD_PROXY_RTS` takes them. The harness adds them to `GHCRTS` after its own, so the proxy's boot keeps them through its re-launch. A sweep file with a refused flag does not load. |
+| `arms.<name>.eventlog` | `true` writes a GHC eventlog for each of the arm's proxies and summarises them after the arm. The eventlog slows the proxy, so an eventlog arm explains where capability time goes and is not a throughput figure. |
 | `arms.<name>.expect` | The capabilities, allocation area, heap ceiling, and admission every proxy of the arm must report |
 | `arms.<name>`: `podMemoryMib`, `referenceShape` | The memory the arm's peak is judged against, and the scheduled shape whose loaded floors its counts sit beside |
 | `phases` | Groups of jobs. A phase marked `onRequest` runs only when a dispatch names it. |
@@ -1625,9 +1629,33 @@ shows:
 A boot value or a safety failure voids that repeat of the arm. The comparison also shows how far
 the closing anchor drifted from the opening one. Sweep runs are never held to the floors.
 
+An eventlog arm sets `BENCH_LOAD_PROXY_EVENTLOG_DIR`, and each proxy writes
+`<scenario>-<pass>-<port>.eventlog` there. The proxy marks each RTS reading the harness takes, so
+`scripts/eventlog-summary.sh` reads the measured window alone: from the major-collection reading
+before the load to the minor-collection reading after it. It writes `eventlog-summary.md` beside
+the arm's report, prints it to the job log, and removes the eventlogs. For each proxy the summary
+gives the share of capability time spent running Haskell code, collecting, idle, and idle while
+another thread was ready. It also gives the black-hole waits: threads stopped on a value that
+another thread was still evaluating, how many began per second, how many waited at once, their
+mean wait over the waits that began and ended in the window, and what the value's owner was doing
+when each wait began. When an eventlog cannot be read, the summary gives it a row saying so, the
+job fails, and the eventlogs stay for the artifact. A local run creates the directory, sets the same variable
+on `task performance:load-measure`, and runs the script on the directory.
+
 `capability-1634` compares capability counts, admission, and memory with no CPU-time quota. Its
 arms place the proxy on CPUs 2-3 and the harness cgroup on 0-1. Phase `F` places the proxy on CPU 3
 alone, and phase `A` also measures the `2cpu-1gib` shape with no placement.
+
+`switch-1836` compares the shipped runtime, which keeps GHC's 20 ms thread-switch interval, with
+5 ms (`c5`), 10, 2 and 1 ms and `-C0`, at two capabilities on CPUs 2-3 with 20 ms of upstream
+latency. Phase `G` tries collector settings, and phase `E` takes eventlogs of the shipped runtime
+and of 5 ms. `switch-1836-n3` and `switch-1836-n1` compare the shipped runtime with 5 ms at three
+capabilities on CPUs 1-3 and at one on CPU 3.
+`switch-1836-ceiling` compares them for artifact relay at 400 connections, with the npm hot path
+and npm cold reads beside it, under the scheduled `4cpu-1gib` quota. `switch-1836-quota` compares
+them under the scheduled `2cpu-1gib` quota, `switch-1836-slow` with 100 ms of upstream latency, and
+`switch-1836-patterns` over the request-pattern replays, which do not saturate the proxy. Each
+pins 5 ms on the proxy alone, so the harness and stubs run the same in both arms.
 
 ### Success floors
 

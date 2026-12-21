@@ -52,4 +52,5 @@
 
 # --- Debugging leftovers: banned in committed code --------------------------
 - modules:
-    - {name: Debug.Trace, within: [], message: "Remove debug tracing before committing; use 'katip' for real logging."}
+    # The load harness's eventlog marker is the one exception: the marker is a measurement it reads back.
+    - {name: Debug.Trace, within: [Ecluse.BenchLoad.EventlogMarker], message: "Remove debug tracing before committing; use 'katip' for real logging."}
