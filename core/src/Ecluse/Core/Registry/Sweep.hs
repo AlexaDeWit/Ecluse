@@ -66,7 +66,7 @@ import Ecluse.Core.Registry.Sweep.Package (previewPackageGroup, sweepPackageGrou
 import Ecluse.Core.Registry.Sweep.Types (
     SweepAudit (auditError, auditInfo, auditWarn),
     SweepExecution (SweepCounts, SweepRemoves),
-    SweepMount (smConfigured, smEcosystem, smProjectName, smRuleDeps, smStore),
+    SweepMount (smConfigured, smEcosystem, smProjectName, smRuleDeps, smStore, smUpstream),
     SweepPacing (swpChunkPause, swpChunkSize, swpShape),
     SweepPorts (sweepAudit, sweepBudget, sweepDelay, sweepNow),
     SweepShape (SweepEverything),
@@ -288,7 +288,8 @@ walkGroup pacing ports counters mount cache = do
                         stepUntilHalt (sweepOneName walk ctx) (filter (wanted candidates . fst) names)
                     )
                     >>= maybe (marker (`writeCursor` prefix) >>= maybe (go walk resume rest) (pure . Just)) (pure . Just)
-    wanted candidates name = swpShape pacing == SweepEverything || inCandidates candidates name
+    -- An upstream yank or deprecation can reach any stored name, so an opted-in mount walks them all.
+    wanted candidates name = swpShape pacing == SweepEverything || isJust (smUpstream mount) || inCandidates candidates name
 
 {- One name of a bucket: the chunk pause falls here, before the enumeration reads, so a pause
 never lands between the two locations of a single name. -}

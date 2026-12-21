@@ -60,7 +60,7 @@ export cost, so choose it for the deployment's traffic and diagnostic needs.
 
 - `ecluse.upstream.requests` counts public HTTP exchange attempts by `server.address`, `kind`, and `status`.
   The host comes from the formed request, without its port, path, query, or credentials.
-  Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, and `worker_artifact`.
+  Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, `worker_artifact`, and `dredger_evidence`, the Dredger's reads of current public flags on a mount opted into deletion on a public withdrawal.
   Status is the exact HTTP code, `transport_failure`, or `cancelled`.
   The proxy and mirror workers record only public reads.
   Private reads, target writes, cache hits, followers, and local cooldown refusals do not count.

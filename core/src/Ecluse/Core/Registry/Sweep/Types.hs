@@ -54,6 +54,7 @@ import Ecluse.Core.Registry.Maintenance (
  )
 import Ecluse.Core.Registry.Maintenance.Budget (BudgetPort)
 import Ecluse.Core.Registry.Sweep.Outcome (EvidenceGaps, SweepTally (..), TargetPrerequisites)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence)
 import Ecluse.Core.Rules (PreparedRule, RuleDeps)
 import Ecluse.Core.Rules.Types (Rule)
 import Ecluse.Core.Telemetry.Metrics (SweepResult (..), SweepTarget (SweepMirror, SweepPrivate))
@@ -77,6 +78,10 @@ data SweepMount = SweepMount
     -- ^ The ecosystem's own name parser, which both halves of the candidate set are read through.
     , smFirstParty :: PackageName -> Bool
     -- ^ Whether a name belongs to a namespace this deployment owns, derived once at the composition root.
+    , smUpstream :: Maybe UpstreamEvidence
+    {- ^ The public registry's current yank and deprecation flags, present only where an
+    availability deny opted into revocation. A mount holding it walks every stored name.
+    -}
     }
 
 -- | One mount's sweepable store, with the private cache it is always swept beside.

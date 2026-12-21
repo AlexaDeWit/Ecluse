@@ -470,7 +470,7 @@ Copy and adapt it for your deployment. It does not configure collection or reten
 
 `ecluse.upstream.requests` counts public HTTP attempts from the proxy and mirror workers.
 Its attributes are `server.address` (the formed request host), `kind`, and `status`.
-Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, and `worker_artifact`.
+Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, `worker_artifact`, and `dredger_evidence`, the Dredger's reads of current public flags on a mount opted into deletion on a public withdrawal.
 Status carries the exact HTTP code, `transport_failure`, or `cancelled`.
 A received status counts before the body, so a later body failure does not count again.
 Cache hits, followers, local cooldown refusals, private reads, and target writes count nothing.

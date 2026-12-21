@@ -48,19 +48,20 @@ import Ecluse.Core.Registry.Metadata (Manifest (Manifest, manifestInfo))
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Sweep.Outcome (
     CycleHalt (HaltDeletionCap),
-    EvidenceGaps (gapManifests),
+    EvidenceGaps (gapManifests, gapUpstream),
     evidenceComplete,
  )
 import Ecluse.Core.Registry.Sweep.Package (previewPackageGroup, sweepPackageGroup)
 import Ecluse.Core.Registry.Sweep.Types (
     SweepExecution (SweepCounts, SweepRemoves),
-    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smStore),
+    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smStore, smUpstream),
     SweepPacing (swpDeletionCap),
     SweepPorts (sweepAdvisoryEtag, sweepNow),
     SweepState (stEvidence, stIssued),
     SweepStore (ssExecute, ssObserve),
     newSweepState,
  )
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread))
 import Ecluse.Core.Rules (PreparedRule (prepEval), RuleDeps, RuleEval (PerVersion), prepare)
 import Ecluse.Core.Rules.Freshness (
     AdvisoryFreshness (AdvisoryFresh, AdvisoryStale, AdvisoryUndated),
@@ -111,9 +112,66 @@ spec = do
     expirySpec
     generationCapSpec
     revocationSpec
+    upstreamSpec
     canonicalMetadataSpec
     nativeIdentitySpec
     remediationSpec
+
+{- An opted-in mount decides availability on the public registry's current flag, never the stored one,
+and nothing short of a served flag deletes: a 404, a failed read, and a version the registry no
+longer lists all keep the copy. -}
+upstreamSpec :: Spec
+upstreamSpec = describe "the public registry's current flags at revocation" $
+    for_ [("npm", leftPadName, npmVersion "1.0.0", Deprecated, DenyIfDeprecated), ("PyPI", requestsProject, mkVersion PyPI "2.31", Yanked, DenyIfYanked)] $ \(eco, name, version, flag, rule) -> describe (eco <> " under " <> show rule) $ do
+        let current = sampleManifest name [version]
+            atRevocation = [PrecededRule (defaultPrecedence rule) AdmissionAndRevocation rule]
+        it "deletes an unflagged stored copy the public registry has since flagged, after one public read" $ do
+            (rec', left, reads', gaps) <- upstreamStep atRevocation name version (Just current) (PublicServes (flaggedAs flag current))
+            recResults rec' `shouldReturn` [SweepExamined, SweepDeleted]
+            left `shouldBe` []
+            reads' `shouldBe` 1
+            gaps `shouldSatisfy` evidenceComplete
+
+        it "keeps a copy flagged in the store when the public registry has cleared it" $ do
+            (rec', left, _, _) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) (PublicServes current)
+            recResults rec' `shouldReturn` [SweepExamined, SweepKept]
+            left `shouldBe` [version]
+
+        it "keeps the copy when the rule is limited to admission, whatever the public registry says" $ do
+            (rec', left, _, _) <- upstreamStep [limitedToAdmission rule] name version (Just current) (PublicServes (flaggedAs flag current))
+            recResults rec' `shouldReturn` [SweepExamined, SweepKept]
+            left `shouldBe` [version]
+
+        it "keeps the copy and counts the gap when the public read fails" $ do
+            (rec', left, _, gaps) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) PublicFails
+            left `shouldBe` [version]
+            gapUpstream gaps `shouldBe` 1
+            recWarnings rec' >>= (`shouldSatisfy` any (T.isInfixOf "connection reset"))
+
+        it "keeps the copy of a package the public registry no longer has, without a gap" $ do
+            (rec', left, _, gaps) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) PublicAbsent
+            left `shouldBe` [version]
+            gaps `shouldSatisfy` evidenceComplete
+            recInfo rec' >>= (`shouldSatisfy` any (T.isInfixOf "no such package"))
+
+        it "keeps a version the public registry no longer lists beside others it flags" $ do
+            let others = flaggedAs flag (sampleManifest name [mkVersion (pkgEcosystem name) "9.9"])
+            (_, left, _, _) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) (PublicServes others)
+            left `shouldBe` [version]
+
+        it "asks the public registry nothing for a first-party name" $ do
+            store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name current}
+            rules <- prepare inertRuleDeps atRevocation
+            rec' <- recordingPorts generation
+            counters <- newSweepState
+            reads' <- newIORef (0 :: Int)
+            let evidence = UpstreamEvidence (\_ -> UpstreamCurrent (manifestInfo (flaggedAs flag current)) <$ modifyIORef' reads' (+ 1))
+                swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule atRevocation, smUpstream = Just evidence, smFirstParty = const True}
+            void (sweepPackageGroup testPacing (recPorts rec') counters swept name [(smStore swept, servedVersions [version])])
+            readIORef reads' `shouldReturn` 0
+            heldVersions name store `shouldReturn` [version]
+  where
+    requestsProject = mkPackageName PyPI Nothing "requests"
 
 -- Only a named decisive deny deletes. Deny by default and a rule that could not vet both keep,
 -- because the store may hold the only surviving copy.
@@ -792,6 +850,35 @@ limitedToAdmission rule = PrecededRule (defaultPrecedence rule) AdmissionOnly ru
 runningCodeOnInstall :: Manifest -> Manifest
 runningCodeOnInstall manifest =
     manifest{manifestInfo = info{infoVersions = Map.map (\details -> details{pkgInstallCode = RunsCodeOnInstall "postinstall hook"}) (infoVersions info)}}
+  where
+    info = manifestInfo manifest
+
+-- What an opted-in mount's public read returns in a case: the registry's document, its 404, or a failure.
+data PublicAnswer = PublicServes Manifest | PublicAbsent | PublicFails
+
+-- One stored version under an opted-in mount: the store's copy, the public registry's answer, the
+-- versions the store still holds, the public reads made, and what the cycle could not read.
+upstreamStep :: [PrecededRule] -> PackageName -> Version -> Maybe Manifest -> PublicAnswer -> IO (RecordedSweep, [Version], Int, EvidenceGaps)
+upstreamStep policy name version stored answer = do
+    store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = maybe Map.empty (Map.singleton name) stored}
+    rules <- prepare inertRuleDeps applied
+    rec' <- recordingPorts generation
+    counters <- newSweepState
+    reads' <- newIORef (0 :: Int)
+    let facts = case answer of
+            PublicServes manifest -> UpstreamCurrent (manifestInfo manifest)
+            PublicAbsent -> UpstreamAbsent
+            PublicFails -> UpstreamUnread "the public read failed: connection reset"
+        evidence = UpstreamEvidence (\_ -> facts <$ modifyIORef' reads' (+ 1))
+        swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule applied, smUpstream = Just evidence}
+    void (sweepPackageGroup testPacing (recPorts rec') counters swept name [(smStore swept, servedVersions [version])])
+    (rec',,,) <$> heldVersions name store <*> readIORef reads' <*> readIORef (stEvidence counters)
+  where
+    applied = revocationRules policy
+
+-- The same manifest with every version carrying one availability flag.
+flaggedAs :: Availability -> Manifest -> Manifest
+flaggedAs flag manifest = manifest{manifestInfo = info{infoVersions = Map.map (\details -> details{pkgAvailability = flag}) (infoVersions info)}}
   where
     info = manifestInfo manifest
 

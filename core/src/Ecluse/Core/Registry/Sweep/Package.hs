@@ -30,10 +30,11 @@ import Ecluse.Core.Registry.Sweep.Outcome (
     renderGeneration,
     renderStoreFault,
     unreadManifest,
+    unreadUpstream,
  )
 import Ecluse.Core.Registry.Sweep.Types (
-    SweepAudit (auditError, auditInfo),
-    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smRules, smStore),
+    SweepAudit (auditError, auditInfo, auditWarn),
+    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smRules, smStore, smUpstream),
     SweepPacing (swpDeletionCap),
     SweepPorts (sweepAdvisoryEtag, sweepAudit, sweepNow, sweepReport),
     SweepReport (reportOpening, reportRemoval),
@@ -46,9 +47,10 @@ import Ecluse.Core.Registry.Sweep.Types (
     recordMetric,
     recordTally,
  )
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueRead), UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), upstreamAvailability)
 import Ecluse.Core.Rules (RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
 import Ecluse.Core.Rules.Render (renderInability, renderReason)
-import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Inability, Reason, RuleEvidence (evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
+import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Metrics (SweepResult (SweepExamined, SweepGuardSkipped, SweepKept))
 import Ecluse.Core.Version (Version, renderVersion)
@@ -66,14 +68,15 @@ data Condemned = Condemned
 -- | Evaluate each copy with its own evidence and count each selected version once for the mount.
 previewPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> EvalContext -> PackageName -> [(StoreObservation, [StoredVersion])] -> IO (Maybe CycleHalt)
 previewPackageGroup pacing ports counters mount ctx name locations = do
-    selections <- traverse (previewLocation ports counters mount ctx name) locations
+    upstream <- readUpstream ports counters mount name (concatMap snd locations)
+    selections <- traverse (previewLocation ports counters mount upstream ctx name) locations
     chargePreview pacing ports counters (nubOrdOn (renderVersion . cdVersion) (concat selections))
     pure Nothing
 
-previewLocation :: SweepPorts -> SweepState -> SweepMount -> EvalContext -> PackageName -> (StoreObservation, [StoredVersion]) -> IO [Condemned]
-previewLocation ports counters mount ctx name (store, versions) = do
+previewLocation :: SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamFacts -> EvalContext -> PackageName -> (StoreObservation, [StoredVersion]) -> IO [Condemned]
+previewLocation ports counters mount upstream ctx name (store, versions) = do
     selected <-
-        selectPackage True located counters locatedMount ctx name versions
+        selectPackage True located counters locatedMount upstream ctx name versions
             >>= stillEligible located counters locatedMount name
     traverse_ (announce located name) selected
     traverse_ (const (recordMetric located (reportRemoval (sweepReport ports)))) selected
@@ -108,18 +111,40 @@ chargePreview pacing ports counters logical = do
 
 -- | The grouped executor reuses the complete evaluator with fresh context for every backend batch.
 sweepPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> PackageName -> [(SweepStore, [StoredVersion])] -> IO (Maybe CycleHalt)
-sweepPackageGroup pacing ports counters mount name =
-    deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name)
-  where
-    select counting located stored = do
-        ctx <- mkEvalContext (sweepNow ports) (sweepAdvisoryEtag ports (smEcosystem mount))
-        let store = ssObserve (smStore located)
-            targetPorts = locatedPorts mount store ports
-        selected <- selectPackage counting targetPorts counters located ctx name stored >>= stillEligible targetPorts counters located name
-        pure [Selection (cdVersion item) (condemnationMessage ports name item) (cdAdvisoryEtag item) | item <- selected]
+sweepPackageGroup pacing ports counters mount name locations = do
+    -- One public read serves both stores and every reassessment of a batch, so a name costs the
+    -- public registry one request a cycle however many times its copies are decided.
+    upstream <- readUpstream ports counters mount name (concatMap snd locations)
+    let select counting located stored = do
+            ctx <- mkEvalContext (sweepNow ports) (sweepAdvisoryEtag ports (smEcosystem mount))
+            let store = ssObserve (smStore located)
+                targetPorts = locatedPorts mount store ports
+            selected <- selectPackage counting targetPorts counters located upstream ctx name stored >>= stillEligible targetPorts counters located name
+            pure [Selection (cdVersion item) (condemnationMessage ports name item) (cdAdvisoryEtag item) | item <- selected]
+    deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name) locations
 
-selectPackage :: Bool -> SweepPorts -> SweepState -> SweepMount -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
-selectPackage counting ports counters mount ctx name stored
+{- The public registry's current flags for a name the mount would decide. A mount that did not opt
+in, a first-party name, and a name with no served copy cost the registry nothing. -}
+readUpstream :: SweepPorts -> SweepState -> SweepMount -> PackageName -> [StoredVersion] -> IO (Maybe UpstreamFacts)
+readUpstream ports counters mount name stored = case smUpstream mount of
+    Just evidence
+        | not (smFirstParty mount name)
+        , any ((== VersionServed) . storedPresence) stored -> do
+            facts <- ueRead evidence name
+            case facts of
+                UpstreamCurrent _ -> pass
+                UpstreamAbsent ->
+                    auditInfo (sweepAudit ports) (renderPackageName name <> ": the public registry has no such package, so its stored copies are kept")
+                UpstreamUnread why -> do
+                    recordGap counters unreadUpstream
+                    auditWarn
+                        (sweepAudit ports)
+                        (renderPackageName name <> ": the public registry gave no current flags this cycle, so the availability denies keep its stored copies: " <> why)
+            pure (Just facts)
+    _ -> pure Nothing
+
+selectPackage :: Bool -> SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamFacts -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
+selectPackage counting ports counters mount upstream ctx name stored
     | smFirstParty mount name = [] <$ when counting (traverse_ (const (record ports counters SweepGuardSkipped)) served)
     | null served = pure []
     | otherwise =
@@ -133,7 +158,14 @@ selectPackage counting ports counters mount ctx name stored
     served = [storedVersion s | s <- stored, storedPresence s == VersionServed]
     decideAll evidence = do
         decide <- newEvaluator ctx (smRules mount)
-        catMaybes <$> traverse (decideVersion counting ports counters decide evidence) served
+        catMaybes <$> traverse (decideVersion counting ports counters decide (withUpstream upstream evidence)) served
+
+{- An opted-in mount decides availability on the public registry's flag alone. The stored flag is
+whatever was true when the copy was made, so it never stands in for a public answer that is missing. -}
+withUpstream :: Maybe UpstreamFacts -> (Version -> RuleEvidence) -> Version -> RuleEvidence
+withUpstream upstream evidence version = case upstream of
+    Nothing -> evidence version
+    Just facts -> (evidence version){evAvailability = upstreamAvailability facts version}
 
 -- The listing establishes exact identity even when the manifest keys an equivalent spelling.
 evidenceIn :: PackageName -> Manifest -> Version -> RuleEvidence

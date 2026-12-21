@@ -495,7 +495,7 @@ A target row that reaches `/cargo/` through `privateUpstream` without a durable 
 Without new state, Écluse cannot tell such a row from a first-party crate.
 Missing, corrupt, or unrecorded history cannot become an original-source managed read during outage.
 An available admitted public source can still supply a version.
-Retained facts reflect first admission. There is no continuous yank synchronisation or target-yank mutation.
+Retained facts reflect first admission. There is no continuous yank synchronisation or target-yank mutation. A mount that opts `DenyIfYanked` into revocation has the Dredger read the public index's current rows instead, and delete a stored version the index now marks yanked.
 
 ### Bounded archive inspection and publication
 

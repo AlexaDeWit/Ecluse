@@ -28,6 +28,7 @@ module Ecluse.Core.Rules.Types (
     PrecededRule (..),
     RuleReach (..),
     revocationRules,
+    defaultReach,
     defaultPrecedence,
     defaultAllowIfOlderThanPrecedence,
     defaultAllowIfRemediatesCvePrecedence,
@@ -324,6 +325,10 @@ data RuleReach
       AdmissionAndRevocation
     | -- | The gate and the mirror worker's ingest read the rule. The Dredger does not.
       AdmissionOnly
+    | {- | A rule whose revocation is an opt-in, declared with no phases. Boot refuses it, so a
+      declaration that says nothing never gives the Dredger a new reason to delete.
+      -}
+      ReachUnstated
     deriving stock (Eq, Show)
 
 -- | The rules the Dredger evaluates. Only a deny may be 'AdmissionOnly', so this never blocks what the policy admits.
@@ -333,6 +338,16 @@ revocationRules = filter (reachesRevocation . ruleReach)
     reachesRevocation = \case
         AdmissionAndRevocation -> True
         AdmissionOnly -> False
+        ReachUnstated -> False
+
+{- | The reach a declaration takes when it states no phases. The availability denies delete on the
+public registry's word, which a stored copy may outlive, so they take none until it is stated.
+-}
+defaultReach :: Rule -> RuleReach
+defaultReach = \case
+    DenyIfYanked -> ReachUnstated
+    DenyIfDeprecated -> ReachUnstated
+    _ -> AdmissionAndRevocation
 
 -- | The rule type's precedence when configuration omits one. 'Ecluse.Core.Rules.bootOrder' breaks ties.
 defaultPrecedence :: Rule -> Int

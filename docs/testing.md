@@ -1928,6 +1928,7 @@ calls of a full walk in seconds.
 | Small default control | 3 names with 2 versions each, in one bucket | Default cycle | 100 names | 2 |
 | 1,000 and 10,000 names | Ten populated buckets of the ecosystem's alphabet | Default cycle | 100 names | 2 |
 | 1,000 and 10,000 names, unpaced | As above | Full walk | 20,000 names | 1 |
+| 1,000 and 10,000 names, unpaced, with public evidence, not RubyGems | As above | Full walk | 20,000 names | 1 |
 | 1,000 names | As above | Full walk | 20,000 names | 1 |
 | 10,000 names, npm only | As above | Full walk | 20,000 names | 1 |
 
@@ -1936,6 +1937,12 @@ holds every name and the cache a fifth of each stratum. npm walks 68 buckets and
 advisory range ends before the stored versions, so the rules read and keep every version. Each
 cycle runs as a deleting run with consent, so a full walk writes the bucket cursor after every
 bucket. The fixture refuses every delete.
+
+A row with public evidence opts the mount into deletion on a public withdrawal: it adds
+`DenyIfYanked` and `DenyIfDeprecated` at both phases, and the public registry answers each stored
+name with the same synthetic document the mirror holds, flags unset. Its decisions match the row
+without public evidence, so the difference is one public read and decode per stored name, which
+the cycle counts and checks. RubyGems refuses both rules, so it has no such row.
 
 Each cycle is checked against counts derived from the inventory alone: the tally, the native calls
 per store and kind, the metered requests, the quota and chunk waits asked for, the cursor writes,
@@ -1953,6 +1960,7 @@ out.
 | Field | Meaning |
 |---|---|
 | `paced` | Whether the row served its waits and the fixture delay |
+| `public_evidence` | Whether the mount read the public registry's current flags, one read for each stored name |
 | `wall_seconds`, `cpu_seconds` | The whole cycle, with every wait a paced row serves. An unpaced row serves none |
 | `active_seconds` | Wall time less the quota waits, chunk pauses, and fixture delay |
 | `allocated_bytes` | Bytes allocated during the cycle, the fixture's documents and the counters included |
@@ -1962,9 +1970,10 @@ out.
 | `process_max_live_bytes` | The process peak, which includes every earlier benchmark |
 | `native_requests_per_version` | Native calls of each kind per decided version |
 | `versions_per_hour` | Decided versions per hour of wall time. A paced row runs at the ceiling pace. An unpaced row serves no wait, so its figure is not a rate the quotas allow |
-| `decisions`, `decision_digest` | The tally, request counts, waits asked for, cursor writes, and identity checksum, then their SHA-256. Times and the covered-name query count stay out, so a change that only saves work keeps the digest |
+| `decisions`, `decision_digest` | The tally, request counts, waits asked for, cursor writes, public reads, and identity checksum, then their SHA-256. Times and the covered-name query count stay out, so a change that only saves work keeps the digest |
 
-The group runs default cycles and unpaced full walks for inventories of 1,000 and 10,000 names in each ecosystem.
+The group runs default cycles and unpaced full walks for inventories of 1,000 and 10,000 names in each ecosystem,
+and unpaced full walks with public evidence at both sizes for npm, PyPI, and Cargo.
 It also runs each ecosystem's small control and paced full walk of 1,000 names.
 Only npm runs the paced full walk of 10,000 names.
 To skip the group in a local run, pass

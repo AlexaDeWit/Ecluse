@@ -13,6 +13,9 @@ module Ecluse.Runtime.Env (
     serveRuntimeOf,
     workerRuntimeOf,
 
+    -- * Public upstream cooldown
+    reportCooldown,
+
     -- * Worker heartbeat (re-exported from "Ecluse.Core.Worker")
     WorkerHeartbeat,
     newWorkerHeartbeat,

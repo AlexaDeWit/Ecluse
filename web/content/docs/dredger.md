@@ -215,8 +215,33 @@ alone when the store serves no metadata, because the rule that needs the metadat
 rules it evaluates. The boot log lists each mount's rules in order with the phases each applies at, so read
 it to see which rules the Dredger evaluates.
 
-`DenyIfYanked` and `DenyIfDeprecated` require admission-only reach.
-See their [configuration limits](@/docs/configuration.md#rule-policy) before relying on them for stored copies.
+`DenyIfYanked` and `DenyIfDeprecated` have no default reach. Admission-only, they never delete a
+stored copy, which is what most deployments want: a version your builds installed stays installable
+after its publisher withdraws it.
+
+### Deletion on a public withdrawal
+
+A mount that states `appliesTo: [admission, revocation]` on `DenyIfYanked` or `DenyIfDeprecated`
+opts into deleting stored copies the public registry has since withdrawn. A store's own metadata
+keeps the flags it had when Écluse copied the version, so on such a mount the Dredger reads each
+stored package's current document from the public upstream, once per cycle, and judges those two
+rules on the flags it serves. Every other rule still reads the store's metadata.
+
+- Only a flag the public registry serves deletes. A failed read, a cooldown, a `404`, or a version
+  the document no longer lists leaves the copy, because a missing answer is not a withdrawal.
+- A failed read or cooldown logs a warning and counts in the cycle's summary line, so a long public
+  outage shows up as a gap rather than as quiet. A `404` logs at info.
+- A flag the public registry has cleared keeps the copy, even when the store's metadata still
+  carries it.
+- First-party names are never read and never deleted.
+- The mount walks every stored package each cycle, not only the advisory candidates, because a
+  withdrawal can land on any of them. That costs one public read per stored package per cycle on
+  top of the store's own reads. A `429` backs the reads off that host as the gate's public reads
+  do, so a throttled cycle leaves the names it could not read for the next one.
+- Deletion caps, consent, and the reassessment before each batch apply as for any other rule.
+
+npm deprecation, PyPI whole-release yanks, and Cargo index yanks are supported. RubyGems omits
+yanked releases from a gem's `/info`, so its mount still refuses both rules.
 
 The first-party belt shields every version under a namespace your `firstParty` key names, and the
 Dredger never even reads their metadata.

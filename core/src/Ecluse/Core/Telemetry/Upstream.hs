@@ -11,7 +11,7 @@ module Ecluse.Core.Telemetry.Upstream (
 ) where
 
 -- | The public operation that caused an HTTP attempt.
-data PublicReadKind = Listing | SelectedRead | Artifact | Companion | WorkerMetadata | WorkerArtifact
+data PublicReadKind = Listing | SelectedRead | Artifact | Companion | WorkerMetadata | WorkerArtifact | DredgerEvidence
     deriving stock (Eq, Show)
 
 -- | The bounded wire name of a public request kind.
@@ -23,6 +23,7 @@ publicReadKindName = \case
     Companion -> "companion"
     WorkerMetadata -> "worker_metadata"
     WorkerArtifact -> "worker_artifact"
+    DredgerEvidence -> "dredger_evidence"
 
 -- | A response status or an interruption before response headers arrive.
 data ExchangeOutcome = ResponseStatus Int | TransportFailure | Cancelled

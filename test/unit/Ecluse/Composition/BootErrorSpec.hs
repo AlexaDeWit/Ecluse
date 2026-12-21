@@ -60,17 +60,17 @@ spec = do
 ruleBlockRenderSpec :: Spec
 ruleBlockRenderSpec = describe "blocked-rule remedies" $ do
     for_ [(Npm, "npm", "NPM", DenyIfDeprecatedType, "DenyIfDeprecated"), (PyPI, "pypi", "PYPI", DenyIfYankedType, "DenyIfYanked"), (Cargo, "cargo", "CARGO", DenyIfYankedType, "DenyIfYanked")] $ \(eco, mount, envName, ty, name) ->
-        it ("explains unsupported revocation and its remedy on " <> toString mount) $
-            renderBootError (RuleRevocationUnsupported eco ty)
+        it ("asks for a stated reach and names both choices on " <> toString mount) $
+            renderBootError (RuleReachUnstated eco ty)
                 `shouldBe` "mount \""
                     <> mount
                     <> "\" carries the rule "
                     <> name
-                    <> " at revocation, which is unsupported. It evaluates the metadata flags available at admission. Dredger does not refresh later upstream yank or deprecation changes, so accepting this reach would mislead operators. Set appliesTo: [admission] on this rule under mounts."
+                    <> " with no appliesTo. Its revocation is an opt-in, so state which you want under mounts."
                     <> mount
                     <> ".rules (ECLUSE_MOUNTS__"
                     <> envName
-                    <> "__RULES)."
+                    <> "__RULES): appliesTo: [admission] refuses new installs and leaves stored copies alone, and appliesTo: [admission, revocation] also has the Dredger delete a stored copy the public registry has since withdrawn, reading the public registry for every stored package."
     let entries =
             [ (DenyInstallTimeExecutionType, "DenyInstallTimeExecution", "Most PyPI releases offer a source distribution, which runs its own build on install, so this rule would deny nearly every release.")
             , (AllowScopeType, "AllowScope", "A PyPI project name has no scope, so this rule can never match one.")

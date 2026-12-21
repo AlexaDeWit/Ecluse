@@ -1,0 +1,93 @@
+-- SPDX-FileCopyrightText: 2026 Alexandra de Wit
+--
+-- SPDX-License-Identifier: MIT
+
+{- | The Dredger's reads of the public registry, built only for a mount whose availability denies
+opted into revocation. Each is one anonymous full read per stored package, under the same public
+cooldown the serving roles honour, on a small pool of its own.
+-}
+module Ecluse.Composition.Upstream (
+    UpstreamReads,
+    newUpstreamReads,
+    upstreamEvidenceFor,
+) where
+
+import Katip (LogEnv)
+
+import Ecluse.Composition.Sizing (newPooledManager)
+import Ecluse.Composition.Validate (VettedMount (vmAdapter, vmMount))
+import Ecluse.Config (Mount (mountPolicy, mountRegistries), MountRegistries (regPublicUpstream))
+import Ecluse.Core.BuildIdentity (identityManagerSettings)
+import Ecluse.Core.Deadline (Deadlines)
+import Ecluse.Core.Fault.Http (typedTlsManagerSettings)
+import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataRead))
+import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterMetadata))
+import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ExchangeClient), untracedExchange)
+import Ecluse.Core.Registry.Metadata (MetadataClient (fetchFullManifest))
+import Ecluse.Core.Registry.Origin (anonymousOrigin, controlPublicOrigin)
+import Ecluse.Core.Registry.Public (PublicControl, newPublicControl)
+import Ecluse.Core.Registry.Request (mkBaseRequest)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), readsUpstreamAvailability, upstreamFacts)
+import Ecluse.Core.Rules.Types (PrecededRule (prRule), revocationRules)
+import Ecluse.Core.Security.Limits (Limits)
+import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, uncachedPublicMetadataClient)
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpUpstreamRequest))
+import Ecluse.Core.Telemetry.Span (TracingPort)
+import Ecluse.Core.Telemetry.Upstream (PublicReadKind (DredgerEvidence))
+import Ecluse.Runtime.Env (reportCooldown)
+import Ecluse.Runtime.Telemetry.Reporters (DeferredMetrics, deferredUpstreamMetrics)
+
+-- | What every opted-in mount's public reads share: one connection pool and one cooldown.
+data UpstreamReads = UpstreamReads
+    { urClient :: ExchangeClient
+    , urControl :: PublicControl
+    , urMetrics :: MetricsPort
+    , urTracing :: TracingPort
+    , urLimits :: Limits
+    }
+
+{- | The shared half of the Dredger's public reads. The request counters reach the instruments the
+role installs once it starts, and a cooldown the public registry asks for is logged as a serving
+role logs one.
+-}
+newUpstreamReads :: LogEnv -> TracingPort -> Deadlines -> ByteString -> DeferredMetrics -> Limits -> IO UpstreamReads
+newUpstreamReads logEnv tracing deadlines userAgent deferred limits = do
+    manager <- newPooledManager upstreamConnections (identityManagerSettings userAgent typedTlsManagerSettings)
+    control <- newPublicControl (mpUpstreamRequest metrics) (reportCooldown logEnv)
+    pure
+        UpstreamReads
+            { urClient = ExchangeClient manager deadlines untracedExchange
+            , urControl = control
+            , urMetrics = metrics
+            , urTracing = tracing
+            , urLimits = limits
+            }
+  where
+    metrics = deferredUpstreamMetrics deferred
+
+-- The sweep reads one package at a time, so the pool holds what one in-flight read needs.
+upstreamConnections :: Int
+upstreamConnections = 2
+
+{- | The mount's public reads, or 'Nothing' when no availability deny reaches revocation there. A
+mount that did not opt in never asks the public registry anything.
+-}
+upstreamEvidenceFor :: UpstreamReads -> VettedMount -> Maybe UpstreamEvidence
+upstreamEvidenceFor shared vetted = do
+    guard (readsUpstreamAvailability (map prRule (revocationRules (mountPolicy mount))))
+    pure (UpstreamEvidence (fmap upstreamFacts . fetchFullManifest client))
+  where
+    mount = vmMount vetted
+    origin =
+        controlPublicOrigin (urControl shared) (Just DredgerEvidence) $
+            anonymousOrigin (urLimits shared) (urClient shared) (mkBaseRequest (regPublicUpstream (mountRegistries mount)))
+    client =
+        uncachedPublicMetadataClient $
+            ecosystemMetadataReads
+                (metadataRead (adapterMetadata (vmAdapter vetted)))
+                (urTracing shared)
+                (urMetrics shared)
+                (\_ _ -> pass)
+                (\_ _ -> pass)
+                (const pass)
+                origin

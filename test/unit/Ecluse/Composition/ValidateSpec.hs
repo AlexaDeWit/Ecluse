@@ -31,7 +31,7 @@ import Ecluse.Composition.BootError (
         PublicationTargetWithoutPublish,
         PublishStaticCredentialNeedsEdge,
         RuleBlockedOnMount,
-        RuleRevocationUnsupported,
+        RuleReachUnstated,
         StoreMaintenanceUnavailable,
         StoreTagConflict,
         UploadConfigurationRequired
@@ -263,27 +263,28 @@ cargoPublicationCapabilitiesSpec = describe "Cargo publication API by boot role"
     tokenEnv = overrideEnv (publicationKey <> "TOKEN") "publisher-token" publicationEnv
 
 availabilityReachSpec :: Spec
-availabilityReachSpec = describe "availability rules require admission-only reach" $
+availabilityReachSpec = describe "availability rules require a stated reach" $
     for_ [MirrorWriter, MirrorPruner, MirrorPreviewer] $ \role -> describe (show role) $
         for_ [(Npm, "NPM", "DenyIfDeprecated", DenyIfDeprecatedType), (PyPI, "PYPI", "DenyIfYanked", DenyIfYankedType), (Cargo, "CARGO", "DenyIfYanked", DenyIfYankedType)] $ \(eco, key, ty, ruleTy) -> describe ty $ do
             let env = overrideEnv ("ECLUSE_MOUNTS__" <> key <> "__ENABLED") "true" (overrideEnv "ECLUSE_MOUNTS__NPM__ENABLED" "false" publicGateEnv)
                 mountKey = "ECLUSE_MOUNTS__" <> key <> "__RULES"
                 declaration reach = "{\"availability\":{\"type\":\"" <> ty <> "\"" <> reach <> "}}"
                 admission = ",\"appliesTo\":[\"admission\"]"
-                refusal = RuleRevocationUnsupported eco ruleTy
+                refusal = RuleReachUnstated eco ruleTy
+                revocation = ",\"appliesTo\":[\"admission\",\"revocation\"]"
             for_ ["ECLUSE_RULES", mountKey] $ \rulesKey -> do
-                for_ ["", ",\"appliesTo\":[\"admission\",\"revocation\"]"] $ \reach ->
-                    it ("refuses revocation from " <> rulesKey <> " with reach " <> reach) $
-                        refusalsFor role (overrideEnv rulesKey (declaration reach) env) `shouldReturn` [refusal]
-                it ("accepts explicit admission-only reach from " <> rulesKey) $
-                    refusalsFor role (overrideEnv rulesKey (declaration admission) env) `shouldReturn` []
-            it "accepts a mount patch that narrows shared reach" $
+                it ("refuses an unstated reach from " <> rulesKey) $
+                    refusalsFor role (overrideEnv rulesKey (declaration "") env) `shouldReturn` [refusal]
+                for_ [admission, revocation] $ \reach ->
+                    it ("accepts the stated reach " <> reach <> " from " <> rulesKey) $
+                        refusalsFor role (overrideEnv rulesKey (declaration reach) env) `shouldReturn` []
+            it "accepts a mount patch that states the shared rule's reach" $
                 refusalsFor role (overrideEnv mountKey "{\"availability\":{\"appliesTo\":[\"admission\"]}}" (overrideEnv "ECLUSE_RULES" (declaration "") env)) `shouldReturn` []
             it "removes a disabled shared availability rule from the resolved policy" $ do
                 plan <- expectVetted role (overrideEnv mountKey "{\"availability\":{\"enabled\":false}}" (overrideEnv "ECLUSE_RULES" (declaration "") env))
                 map (ruleName . prRule) (concatMap (mountPolicy . vmMount) (vpMounts plan)) `shouldNotContain` [toText ty]
-            it "refuses a mount patch that widens shared admission-only reach" $
-                refusalsFor role (overrideEnv mountKey "{\"availability\":{\"appliesTo\":[\"admission\",\"revocation\"]}}" (overrideEnv "ECLUSE_RULES" (declaration admission) env)) `shouldReturn` [refusal]
+            it "accepts a mount patch that opts one mount into revocation" $
+                refusalsFor role (overrideEnv mountKey "{\"availability\":{\"appliesTo\":[\"admission\",\"revocation\"]}}" (overrideEnv "ECLUSE_RULES" (declaration admission) env)) `shouldReturn` []
             it "ignores a disabled rule" $ do
                 let shared = overrideEnv "ECLUSE_RULES" (declaration "") env
                 refusalsFor role (overrideEnv mountKey "{\"availability\":{\"enabled\":false}}" shared) `shouldReturn` []

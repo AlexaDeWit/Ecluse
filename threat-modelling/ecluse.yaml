@@ -178,6 +178,12 @@ assumptions:
     threats:
       - 0ec10e5e-0000-4000-8000-00000000010d
     appliesToModel: false
+  - id: as-public-withdrawal-deletion-opt-in
+    prose: "Deleting a stored copy because its publisher withdrew it is the operator's stated choice for one mount, made by setting `appliesTo: [admission, revocation]` on `DenyIfYanked` or `DenyIfDeprecated`. Neither rule has a default reach, so boot refuses either one until the operator states it. Without that choice, a version a build installed through Écluse stays in the stores after a public yank or deprecation. The operator opts in only where they want the public registry to decide what the stores keep, and accepts that a publisher's withdrawal, mistaken or hostile, then removes copies their builds may still use."
+    status: valid
+    threats:
+      - 0ec10e5e-0000-4000-8000-000000000129
+    appliesToModel: false
   - id: as-operator-advisory-rollback
     prose: An operator's direct write to the advisory store is the rollback authority, outside Pilot's ordering and size checks. Consumers accept a restored older artifact that passes their verification and maximum push age, and keep no record that would refuse it. Such a restore can re-admit a version a later generation denied, and the mirror worker can then refill a copy the Dredger removed. The owner accepts this consequence of a privileged storage action.
     status: valid
@@ -1286,7 +1292,7 @@ elements:
   - kind: process
     id: f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
     name: Dredger
-    description: The pruning role, run as `ecluse dredger`. It exposes health probes and uses the shared rules engine with its own boot configuration. It evaluates the mount's rules that apply at revocation, and reads no rule limited to admission. It deletes named-denied versions from the mirror store B and their retained copies in the private read endpoint C, using DeletePackageVersions and never DisposePackageVersions.
+    description: The pruning role, run as `ecluse dredger`. It exposes health probes and uses the shared rules engine with its own boot configuration. It evaluates the mount's rules that apply at revocation, and reads no rule limited to admission. On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, it reads each stored package's current public document once per cycle and judges those two rules on the flags it serves. It deletes named-denied versions from the mirror store B and their retained copies in the private read endpoint C, using DeletePackageVersions and never DisposePackageVersions.
     outOfScope: false
     reasonOutOfScope: ""
   - kind: flow
@@ -2278,7 +2284,13 @@ mitigations:
     prose: "The Cargo mount ships `deny-external-dependencies` (`DenyExternalDependencies`) at precedence 300 and admission only. It denies a public crate whose index row names a registry other than crates.io for a normal or build dependency, on listings, artifact requests and the mirror worker's check. A null registry, which names the index the row came from, either crates.io spelling and every development dependency pass, because a consumer resolves the first two through Écluse and never resolves the third. A registry that does not parse counts as another registry. The rule reads the rows the index read already holds and adds no fetch. crates.io refuses such crates at upload, so the default acts on a `publicUpstream` other than crates.io. An `AllowByIdentity` pin above 300, or `enabled: false` under `mounts.cargo.rules`, reopens the path for what it covers. The index reader knows no address for Écluse, so a row that names Écluse's own index by URL is denied too, and such a pin admits it."
     status: implemented
     threats:
-      - 45be3d42-ebb7-498a-8992-c25d6ff106fc
+      - 45be3d42-ebb7-498a-8992-c25d6ff106fc  - id: mit-public-withdrawal-evidence
+    title: Only a served public flag deletes, and only where the operator opted in
+    prose: "The Dredger reads the public registry's current flags only on a mount whose `DenyIfYanked` or `DenyIfDeprecated` states `appliesTo: [admission, revocation]`, and never for a first-party name. A version is deleted only when the document the public registry served flags it. A failed read, a cooldown, a malformed document, a `404`, and a version the document no longer lists all leave the version unread, so the availability deny cannot decide and the copy stays. A failed read or cooldown logs a warning and counts as a gap in the cycle summary. Deletion caps, target consent, first-party protection, and the reassessment before each batch apply unchanged. RubyGems, whose per-gem metadata drops yanked releases, keeps refusing both rules."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-000000000129
+
 threats:
   - id: 0ec10e5e-0000-4000-8000-000000000101
     number: 1
@@ -2430,7 +2442,7 @@ threats:
       category: tampering
     severity: medium
     status: mitigated
-    description: "Private reads trust previously mirrored versions without repeating public admission. Later advisory changes, removal of an allow, or an upstream yank do not themselves remove those copies. An advisory rule set to `onUnavailable: skip` can let another allow mirror a version during an advisory outage, and recovery alone does not revoke that copy. A deny limited to admission with `appliesTo: [admission]` refuses new requests and never removes the stored versions it refuses, so private reads keep serving them. The opt-in DenyIfYanked and DenyIfDeprecated rules read typed availability flags at admission only, without copying or quoting upstream notice text. A PyPI release is yanked only when every file is yanked. Deprecation can cover whole packages and release lines. Boot refuses revocation reach on both types because stored metadata does not receive later upstream yank or deprecation changes. npm and RubyGems block DenyIfYanked, and PyPI, Cargo and RubyGems block DenyIfDeprecated, at boot because the adapters do not supply those signals. CodeArtifact can retain a serving copy in the private read repository (C) after the version leaves the mirror (B). Without working, authorised pruning, retained content can stay served indefinitely, and a serve-only mount can still read trusted private copies without a mirror target of its own."
+    description: "Private reads trust previously mirrored versions without repeating public admission. Later advisory changes, removal of an allow, or an upstream yank do not themselves remove those copies. An advisory rule set to `onUnavailable: skip` can let another allow mirror a version during an advisory outage, and recovery alone does not revoke that copy. A deny limited to admission with `appliesTo: [admission]` refuses new requests and never removes the stored versions it refuses, so private reads keep serving them. The opt-in DenyIfYanked and DenyIfDeprecated rules read typed availability flags at admission only, without copying or quoting upstream notice text. A PyPI release is yanked only when every file is yanked. Deprecation can cover whole packages and release lines. Both types need an explicit `appliesTo`. Admission-only, they never touch a stored copy, because stored metadata does not receive later upstream yank or deprecation changes. A mount that opts them into revocation reads the public registry's current flags instead (threat 124). npm and RubyGems block DenyIfYanked, and PyPI, Cargo and RubyGems block DenyIfDeprecated, at boot because the adapters do not supply those signals. CodeArtifact can retain a serving copy in the private read repository (C) after the version leaves the mirror (B). Without working, authorised pruning, retained content can stay served indefinitely, and a serve-only mount can still read trusted private copies without a mirror target of its own."
     elements:
       - 0ec10e5e-0000-4000-8000-000000000034
   - id: 0ec10e5e-0000-4000-8000-00000000010e
@@ -2865,4 +2877,15 @@ threats:
       - 0ec10e5e-0000-4000-8000-000000000041
       - public-listing
       - public-artifact
-lastIssuedThreatNumber: 123
+  - id: 0ec10e5e-0000-4000-8000-000000000129
+    number: 124
+    title: A public withdrawal deletes stored copies on an opted-in mount
+    category:
+      methodology: STRIDE
+      category: denial-of-service
+    severity: medium
+    status: mitigated
+    description: "On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the public registry's current flags decide deletion from the mirror and the private read endpoint. A publisher who yanks or deprecates a release, by mistake, under protest, or after an account takeover, removes the stored copies Écluse admitted earlier, and builds that pinned the version lose it. npm deprecation can cover whole packages and release lines, so one deprecation can remove many versions. A public outage or a spoofed public answer must not become a withdrawal."
+    elements:
+      - f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
+lastIssuedThreatNumber: 124

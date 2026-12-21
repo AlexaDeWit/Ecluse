@@ -10,6 +10,7 @@ module Ecluse.Runtime.Telemetry.Reporters (
     deferredBreakerReporter,
     deferredRefreshReporter,
     deferredMirrorEnqueueFailure,
+    deferredUpstreamMetrics,
 ) where
 
 import Data.Foldable1 qualified as Foldable1
@@ -25,8 +26,10 @@ import Ecluse.Core.Telemetry.Metrics (
     CredentialResult (RefreshFailed, Refreshed),
     Provider,
  )
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpUpstreamFetch, mpUpstreamFetchError, mpUpstreamRequest), inertMetricsPort)
 import Ecluse.Runtime.Telemetry.Instruments (
     Metrics,
+    metricsPortOf,
     recordBreakerState,
     recordCredentialRefresh,
     recordMirrorEnqueueFailure,
@@ -58,6 +61,17 @@ soonestExpiries expiries =
     | provider <- Universe.universe
     , Just expiry <- [viaNonEmpty Foldable1.minimum [stamp | (label, stamp) <- Map.elems expiries, label == provider]]
     ]
+
+{- | A port carrying only the public upstream counters, for a role that reads the public registry
+but serves nothing. Each records once the instruments are installed.
+-}
+deferredUpstreamMetrics :: DeferredMetrics -> MetricsPort
+deferredUpstreamMetrics deferred =
+    inertMetricsPort
+        { mpUpstreamFetch = \upstream outcome seconds -> withDeferredMetrics deferred (\metrics -> mpUpstreamFetch (metricsPortOf metrics) upstream outcome seconds)
+        , mpUpstreamRequest = \host kind outcome -> withDeferredMetrics deferred (\metrics -> mpUpstreamRequest (metricsPortOf metrics) host kind outcome)
+        , mpUpstreamFetchError = \upstream cause -> withDeferredMetrics deferred (\metrics -> mpUpstreamFetchError (metricsPortOf metrics) upstream cause)
+        }
 
 withDeferredMetrics :: DeferredMetrics -> (Metrics -> IO ()) -> IO ()
 withDeferredMetrics deferred record = readIORef (dmMetrics deferred) >>= maybe pass record
