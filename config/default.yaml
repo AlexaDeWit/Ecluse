@@ -206,13 +206,18 @@ advisories:
   recordSourcePath: false
   # Pilot only: how long one ecosystem's advisory export may go unchanged, in seconds, before
   # Pilot logs the quiet-time alarm at ERROR after each compile. The key is the ecosystem, as
-  # a mounts key spells it, and an unknown one fails the load. The shipped seven days comes
-  # from measured change frequency: the longest gap in npm and PyPI advisories over 60 days
-  # was four to five days. An ecosystem with no entry here takes the same seven days. Raise it
-  # for an ecosystem that really is quiet, or change osvExportBaseUrl.
+  # a mounts key spells it, and an unknown one fails the load. Each shipped value comes from the
+  # longest gap between record updates measured in that ecosystem's OSV export. npm and PyPI ship
+  # seven days, over a longest gap of four to five days in 60 days. Cargo ships ten days, over a
+  # longest gap of 8.7 days in the year to 21 December 2026. RubyGems ships 21 days, about 1.3
+  # times its longest gap of 16.2 days in the 180 days to that date. Its 49-day gap over the year
+  # came before a bulk rewrite of the export in mid-2026. An ecosystem with no entry here takes
+  # seven days. Raise it for an ecosystem that really is quiet, or change osvExportBaseUrl.
   quietTime:
     npm: 604800
     pypi: 604800
+    cargo: 864000
+    rubygems: 1814400
   # Pilot only: the same threshold for the score date the EPSS feed declares, in seconds. One
   # key, because one feed serves every ecosystem.
   epssQuietTime: 604800
@@ -308,8 +313,9 @@ observability:
 # The sweep over each mount's mirrorTarget and the privateUpstream cache paired with it,
 # read only by `ecluse dredger`. Every other role carries these keys unread. Each cycle
 # intersects both stores' package listings with the names the advisory database covers
-# and the names an identity-deny rule pins. It then reads each of those packages' metadata
-# back from the store holding it. It deletes a version only on a named decisive deny by a
+# and the names an identity-deny rule pins, except on a mount that opts DenyIfYanked or
+# DenyIfDeprecated into revocation, which walks every stored name. It then reads each of
+# those packages' metadata back from the store holding it. It deletes a version only on a named decisive deny by a
 # rule that applies at revocation (see `appliesTo` under rules).
 # Deletion is permanent, so the pacing and the cap below bound what one cycle can do.
 dredger:
@@ -505,8 +511,9 @@ mounts:
       # Restate appliesTo: [admission, revocation] here to include Dredger deletion.
       # Optional deprecation deny, disabled unless added. No parameters. Default precedence: 300.
       # It also refuses deprecated whole packages and release lines. Empty notices are not deprecations.
-      # Requires appliesTo: [admission]. Revocation reach refuses boot because stored metadata
-      # does not track later public deprecation changes. The rule checks flags at admission only.
+      # Requires an explicit appliesTo. [admission] checks flags at admission only and keeps stored
+      # copies. [admission, revocation] also has the Dredger delete a stored copy the public registry
+      # now marks deprecated, reading the public registry for every stored package each cycle.
       # deny-deprecated:
       #   type: DenyIfDeprecated
       #   appliesTo: [admission]
@@ -554,8 +561,9 @@ mounts:
         url: https://pypi.org
     # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
     # A release is yanked only when every file is yanked. Mixed releases remain admitted.
-    # Requires appliesTo: [admission]. Revocation reach refuses boot because stored metadata
-    # does not track later public yanks. The rule checks flags at admission only. No separate yank key exists.
+    # Requires an explicit appliesTo. [admission] checks flags at admission only and keeps stored copies.
+    # [admission, revocation] also has the Dredger delete a stored release the public registry now
+    # reports fully yanked, reading the public registry for every stored package each cycle. No separate yank key exists.
     # rules:
     #   deny-yanked:
     #     type: DenyIfYanked
@@ -621,8 +629,9 @@ mounts:
       # Disable it here with deny-external-dependencies: { enabled: false }, not under shared rules.
       # Or add an AllowByIdentity pin here with explicit precedence above 300.
       # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
-      # It refuses a version whose index row is yanked. Requires appliesTo: [admission].
-      # Revocation reach refuses boot because stored metadata does not track later public yanks.
+      # It refuses a version whose index row is yanked. Requires an explicit appliesTo.
+      # [admission, revocation] also has the Dredger delete a stored version the public index now
+      # marks yanked, reading the public index for every stored crate each cycle.
       # deny-yanked:
       #   type: DenyIfYanked
       #   appliesTo: [admission]
@@ -684,8 +693,9 @@ mounts:
 # passes over the rule. The load refuses an empty list, an empty value, an empty string,
 # `[revocation]` alone, an unknown word, and `[admission]` on an allow. `enabled: false`
 # switches a rule off at both.
-# DenyIfYanked and DenyIfDeprecated require explicit [admission]. Their default reach and
-# any explicit revocation reach refuse boot because Dredger cannot refresh upstream flags.
+# DenyIfYanked and DenyIfDeprecated have no default and refuse boot without an explicit
+# appliesTo. [admission, revocation] opts into Dredger deletion when the public registry
+# withdraws a stored version.
 rules:
   # Active when advisories.url is configured, before operator patches.
   # Both phases, precedence 300. An identity allow needs precedence above 300.

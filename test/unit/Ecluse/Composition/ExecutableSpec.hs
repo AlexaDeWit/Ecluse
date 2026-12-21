@@ -51,6 +51,7 @@ import Ecluse.Core.Credential (mintSecret, mkSecret, unSecret)
 import Ecluse.Core.Deadline (newDeadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
 import Ecluse.Core.Osv.Schema (EpssRequirement (EpssOptional, EpssRequired))
+import Ecluse.Core.Package (Availability (Deprecated), PackageDetails (pkgAvailability), PackageInfo (infoVersions))
 import Ecluse.Core.Queue (noMirrorQueue)
 import Ecluse.Core.Registry.Maintenance.Upstream (
     ExternalConnection (ExternalConnection),
@@ -60,9 +61,11 @@ import Ecluse.Core.Registry.Maintenance.Upstream (
     UpstreamSafety (Safe, Undecidable, Unsafe),
     noUpstreamMechanism,
  )
+import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo))
 import Ecluse.Core.Registry.Sweep (sweepCycle)
 import Ecluse.Core.Registry.Sweep.Outcome (CycleOutcome (outcomePrerequisites, outcomeTally), SweepTally (tallyDeleted))
-import Ecluse.Core.Registry.Sweep.Types (SweepMount (smConfigured, smEcosystem, smRules))
+import Ecluse.Core.Registry.Sweep.Types (SweepMount (smConfigured, smEcosystem, smRules, smUpstream))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamCurrent))
 import Ecluse.Core.Rules (PreparedRule (prepName))
 import Ecluse.Core.Rules.Types (ruleName)
 import Ecluse.Core.Security.Egress (registryUrlText)
@@ -77,7 +80,7 @@ import Ecluse.Service (mountBindingFor)
 import Ecluse.Test.Env (withAmbientAws)
 import Ecluse.Test.Log (newTestLogEnv)
 import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance, fakeObservation, readFakeContents), FakeStoreConfig (fakeUpstream), defaultFakeStoreConfig, newFakeStore, seededStoreConfig)
-import Ecluse.Test.Package (unscopedNpm)
+import Ecluse.Test.Package (npmVersion, sampleManifest, unscopedNpm)
 import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Support (expectRight, expectRightIO)
 import Ecluse.Test.Sweep (RecordedSweep (recPorts), previewingReport, recordingPortsUnder, testPacing)
@@ -260,6 +263,33 @@ spec = describe "planExecutable" $ do
                 -- The prepared list is the one the evaluator runs, on a full walk too.
                 map (sort . map prepName . smRules) (pwMounts wiring) `shouldBe` [evaluated]
                 outcome <- sweepCycle testPacing (recPorts recorded) (pwMounts wiring)
+                tallyDeleted (outcomeTally outcome) `shouldBe` selected
+
+    -- #1932: an availability deny limited to admission leaves a mirrored copy the public registry
+    -- has since withdrawn, and the same deny opted into revocation removes it.
+    for_
+        [ ("[\"admission\"]", False, 0)
+        , ("[\"admission\",\"revocation\"]", True, 3)
+        ]
+        $ \(appliesTo, opened, selected) ->
+            it ("leaves a publicly deprecated stored copy to DenyIfDeprecated only under its revocation reach, appliesTo " <> appliesTo) $ do
+                mirror <- previewFixture ["1.0.0", "3.0.0"]
+                cache <- previewFixture ["2.0.0", "3.0.0"]
+                let deny = "{\"deny-deprecated\":{\"type\":\"DenyIfDeprecated\",\"appliesTo\":" <> appliesTo <> "}}"
+                    onlyReads =
+                        observingOnly
+                            { sbObserving = \_ _ backend ->
+                                pure (fakeObservation (if registryUrlText (cbUrl backend) == privateUpstreamUrl then cache else mirror))
+                            }
+                wiring <-
+                    expectExecutableWith (overrideEnv "ECLUSE_MOUNTS__NPM__RULES" deny (withObservablePrivate codeArtifactEnvVars)) BootStorePreview (\_ _ _ -> Nothing) refusingQueue onlyReads
+                        >>= expectPrunerWiring
+                -- The planner opens the public read only for a mount that opted in.
+                map (isJust . smUpstream) (pwMounts wiring) `shouldBe` [opened]
+                -- Every mount then gets the same public answer, so only the rules the planner
+                -- kept can tell the two reaches apart.
+                recorded <- recordingPortsUnder previewingReport Nothing
+                outcome <- sweepCycle testPacing (recPorts recorded) [mount{smUpstream = Just publiclyDeprecated} | mount <- pwMounts wiring]
                 tallyDeleted (outcomeTally outcome) `shouldBe` selected
 
     it "reports a store maintenance client the live environment cannot build" $ do
@@ -635,6 +665,12 @@ expectMirrorWiring :: ExecutablePlan -> IO MirrorWiring
 expectMirrorWiring plan = case epRoleWiring plan of
     MirrorPipelineWiring mirror -> pure mirror
     other -> fail ("expected the mirror-pipeline arm, got the " <> toString (plannedArm other) <> " arm")
+
+-- The public registry's answer for left-pad: every stored version now carries the deprecation flag.
+publiclyDeprecated :: UpstreamEvidence
+publiclyDeprecated = UpstreamEvidence $ \name ->
+    let info = manifestInfo (sampleManifest name (map npmVersion ["1.0.0", "2.0.0", "3.0.0"]))
+     in pure (UpstreamCurrent info{infoVersions = fmap (\details -> details{pkgAvailability = Deprecated}) (infoVersions info)})
 
 previewFixture :: [Text] -> IO FakeStore
 previewFixture rawVersions =

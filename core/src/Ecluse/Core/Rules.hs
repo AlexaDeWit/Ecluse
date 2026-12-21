@@ -332,6 +332,7 @@ renderReach :: RuleReach -> Text
 renderReach = \case
     AdmissionAndRevocation -> "applies at admission and revocation"
     AdmissionOnly -> "applies at admission only"
+    ReachUnstated -> "states no phases"
 
 -- | Decide a request's versions in boot order, catching throws. Advisory rules sharing one 'prepare' read one generation.
 newEvaluator :: EvalContext -> [PreparedRule] -> IO (RuleEvidence -> IO Decision)

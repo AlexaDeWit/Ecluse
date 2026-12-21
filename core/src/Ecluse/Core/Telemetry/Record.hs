@@ -9,6 +9,7 @@ The application supplies telemetry implementations. Polled gauges remain outside
 module Ecluse.Core.Telemetry.Record (
     -- * The serve-path recording port
     MetricsPort (..),
+    inertMetricsPort,
 
     -- * The worker recording port
     WorkerMetricsPort (..),
@@ -132,6 +133,45 @@ data MetricsPort = MetricsPort
     hand-off or a failed backend delivery.
     -}
     }
+
+-- | A port that records nothing, for a role that reads upstream but serves no request.
+inertMetricsPort :: MetricsPort
+inertMetricsPort =
+    MetricsPort
+        { mpServeDecision = const pass
+        , mpServeAdmissionInFlight = const pass
+        , mpServeAdmissionQueued = pass
+        , mpPublishBodyInFlightBytes = const pass
+        , mpPublishBodyShed = pass
+        , mpMemoryAdmissionQueued = pass
+        , mpMemoryAdmissionShed = pass
+        , mpMemoryAdmissionPause = pass
+        , mpMemoryAdmissionOverdraw = pass
+        , mpOverflowAdmitted = pass
+        , mpOverflowShed = pass
+        , mpOverflowFull = pass
+        , mpMergeDivergence = pass
+        , mpRuleDenial = \_ _ -> pass
+        , mpRuleEvalDuration = \_ _ -> pass
+        , mpRuleEffectfulFailure = const pass
+        , mpUpstreamFetch = \_ _ _ -> pass
+        , mpUpstreamRequest = \_ _ _ -> pass
+        , mpUpstreamFetchError = \_ _ -> pass
+        , mpCacheRequest = const pass
+        , mpVersionCacheRequest = const pass
+        , mpAssembledCacheRequest = const pass
+        , mpDirectoryCacheRequest = const pass
+        , mpCacheRefused = const pass
+        , mpCacheEntries = const pass
+        , mpCacheResidentBytes = const pass
+        , mpVersionCacheResidentBytes = const pass
+        , mpAssembledCacheResidentBytes = const pass
+        , mpDirectoryCacheResidentBytes = const pass
+        , mpMirrorEnqueued = pass
+        , mpPublicRelayAnomaly = const pass
+        , mpRequestPerimeterFault = const pass
+        , mpMirrorEnqueueFailure = pass
+        }
 
 {- | The mirror worker's metric-recording port: the worker analogue of 'MetricsPort'. The two
 consumers share no field. @Ecluse.Runtime.Telemetry.Instruments@ supplies the OTel implementation.

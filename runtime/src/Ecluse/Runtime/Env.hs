@@ -13,6 +13,9 @@ module Ecluse.Runtime.Env (
     serveRuntimeOf,
     workerRuntimeOf,
 
+    -- * Public upstream cooldown
+    reportCooldown,
+
     -- * Worker heartbeat (re-exported from "Ecluse.Core.Worker")
     WorkerHeartbeat,
     newWorkerHeartbeat,
@@ -147,6 +150,7 @@ workerRuntimeOf policies env =
         , wrPolicies = policies
         }
 
+-- | Log a public host entering or leaving its cooldown, as every role that reads the public registry does.
 reportCooldown :: LogEnv -> HostPort -> CooldownEvent -> IO ()
 reportCooldown logEnv authority event = logLine logEnv payload severity message
   where

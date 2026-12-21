@@ -38,7 +38,7 @@ import Ecluse.Composition.BootError (
         PublicationTargetWithoutPublish,
         PublishStaticCredentialNeedsEdge,
         RuleBlockedOnMount,
-        RuleRevocationUnsupported,
+        RuleReachUnstated,
         UploadConfigurationRequired
     ),
  )
@@ -93,8 +93,7 @@ import Ecluse.Core.Rules.Types (
     FailureAlignment (FailNoDecision),
     PrecededRule (prRule, ruleReach),
     Rule (AllowIfRemediatesCve),
-    RuleReach (AdmissionAndRevocation),
-    RuleType (DenyIfDeprecatedType, DenyIfYankedType),
+    RuleReach (ReachUnstated),
     ruleType,
  )
 import Ecluse.Core.Security (
@@ -261,8 +260,7 @@ vetRuleBlocks resolveAdapter config = traverse_ vetMountRules (activeMounts conf
             case Map.lookup ty (adapterRuleBlocks adapter) of
                 Just reason -> Just (RuleBlockedOnMount eco ty reason)
                 Nothing ->
-                    RuleRevocationUnsupported eco ty
-                        <$ guard (ruleReach preceded == AdmissionAndRevocation && ty `elem` [DenyIfDeprecatedType, DenyIfYankedType])
+                    RuleReachUnstated eco ty <$ guard (ruleReach preceded == ReachUnstated)
 
 {- A declared capacity that matches no store paces nothing. It advises rather than refuses,
 because an endpoint renamed under a running Dredger would otherwise stop the role outright. -}

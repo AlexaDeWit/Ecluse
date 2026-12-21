@@ -77,7 +77,7 @@ spec = describe "Ecluse.Telemetry.Instruments" $ do
         withTestTelemetry $ \telemetry meterEnv -> do
             port <- metricsPortOf <$> newMetrics telemetry
             let hosts = ["registry.npmjs.org", "files.pythonhosted.org"]
-                kinds = [Listing, SelectedRead, Artifact, Companion, WorkerMetadata, WorkerArtifact]
+                kinds = [Listing, SelectedRead, Artifact, Companion, WorkerMetadata, WorkerArtifact, DredgerEvidence]
                 outcomes = [ResponseStatus 200, ResponseStatus 429, ResponseStatus 503, TransportFailure, Cancelled]
             for_ hosts $ \host -> for_ kinds $ \kind -> do
                 traverse_ (mpUpstreamRequest port host kind) outcomes

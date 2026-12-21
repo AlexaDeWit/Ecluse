@@ -31,6 +31,7 @@ module Ecluse.Core.Registry.Sweep.Outcome (
     EvidenceGaps (..),
     unloadedGeneration,
     unreadManifest,
+    unreadUpstream,
     evidenceComplete,
     renderEvidenceGaps,
 ) where
@@ -201,6 +202,8 @@ data EvidenceGaps = EvidenceGaps
     -- ^ Mounts that decided with no advisory generation loaded, so every advisory rule abstained.
     , gapManifests :: Int
     -- ^ Packages whose metadata the store did not serve, decided on identity alone.
+    , gapUpstream :: Int
+    -- ^ Packages the public registry gave no current flags for, so the availability denies abstained.
     }
     deriving stock (Eq, Show)
 
@@ -209,10 +212,11 @@ instance Semigroup EvidenceGaps where
         EvidenceGaps
             { gapAdvisoryGeneration = gapAdvisoryGeneration left + gapAdvisoryGeneration right
             , gapManifests = gapManifests left + gapManifests right
+            , gapUpstream = gapUpstream left + gapUpstream right
             }
 
 instance Monoid EvidenceGaps where
-    mempty = EvidenceGaps 0 0
+    mempty = EvidenceGaps 0 0 0
 
 -- | The gap one mount deciding without an advisory generation leaves.
 unloadedGeneration :: EvidenceGaps
@@ -221,6 +225,10 @@ unloadedGeneration = mempty{gapAdvisoryGeneration = 1}
 -- | The gap one package the store served no metadata for leaves.
 unreadManifest :: EvidenceGaps
 unreadManifest = mempty{gapManifests = 1}
+
+-- | The gap one package the public registry gave no current flags for leaves.
+unreadUpstream :: EvidenceGaps
+unreadUpstream = mempty{gapUpstream = 1}
 
 -- | Whether a cycle read every fact its counts rest on.
 evidenceComplete :: EvidenceGaps -> Bool
@@ -234,6 +242,7 @@ renderEvidenceGaps gaps =
         ( catMaybes
             [ counted (gapAdvisoryGeneration gaps) "mount" "decided without an advisory generation"
             , counted (gapManifests gaps) "package" "decided without the store's own metadata"
+            , counted (gapUpstream gaps) "package" "decided without the public registry's current flags"
             ]
         )
   where
