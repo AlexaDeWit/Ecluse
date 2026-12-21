@@ -317,8 +317,15 @@ EPSS score date, so it logs no EPSS age. When either age passes its threshold, t
 threshold in seconds.
 
 The thresholds are `advisories.quietTime.<ecosystem>` and `advisories.epssQuietTime`, both in
-seconds, and both seven days by default. That default comes from measured change frequency: over
-60 days the longest gap between npm or PyPI advisories was four to five days.
+seconds. Each comes from measured change frequency, about 1.3 times the longest gap between record
+updates in that export, rounded up to whole days:
+
+| Export | Shipped threshold | Longest gap measured |
+|---|---|---|
+| npm, PyPI | 7 days | 4 to 5 days over 60 days |
+| Cargo | 10 days | 5.3 days over 180 days |
+| RubyGems | 21 days | 16.2 days over 180 days |
+| EPSS feed | 7 days | |
 
 A quiet source and a stalled export look the same from the bytes, so you decide which one you
 have. Two remedies:
