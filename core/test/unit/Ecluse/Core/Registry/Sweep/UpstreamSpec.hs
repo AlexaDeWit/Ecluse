@@ -13,7 +13,7 @@ import Ecluse.Core.Fault (RetryAfter (RetryAfter))
 import Ecluse.Core.Package (Availability (Available, Yanked), PackageDetails (pkgAvailability), PackageInfo (infoVersions))
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), readsUpstreamAvailability, renderUpstreamGap, upstreamAvailability, upstreamFacts)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), readsUpstreamAvailability, upstreamAvailability, upstreamFacts)
 import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), Fact (Known, Unread), FailureAlignment (FailDeny), Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked))
 import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest)
 
@@ -26,7 +26,9 @@ spec = do
                 other -> expectationFailure ("expected current evidence, got " <> describeFacts other)
 
         it "takes a 404 as absence, never as a yank" $
-            renderUpstreamGap (upstreamFacts (Left MetadataAbsent)) `shouldBe` Just "the public registry has no such package (HTTP 404)"
+            case upstreamFacts (Left MetadataAbsent) of
+                UpstreamAbsent -> pass
+                other -> expectationFailure ("expected absence, got " <> describeFacts other)
 
         for_ [MetadataHttpFailure 503 Nothing, MetadataAuthorisationFailure 403, MetadataUndecodable, MetadataFetch (FetchCooldown (RetryAfter 30)), MetadataNameMismatch "other"] $ \failure ->
             it ("takes " <> show failure <> " as an unread answer") $

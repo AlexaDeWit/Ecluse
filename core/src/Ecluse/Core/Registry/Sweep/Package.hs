@@ -11,6 +11,7 @@ module Ecluse.Core.Registry.Sweep.Package (
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (partition)
 import Data.Set qualified as Set
+import UnliftIO (tryAny)
 
 import Ecluse.Core.Cve.Types (DbEtag)
 import Ecluse.Core.Package (PackageName, renderPackageName)
@@ -53,6 +54,7 @@ import Ecluse.Core.Rules.Render (renderInability, renderReason)
 import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Fact (Unread), Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Metrics (SweepResult (SweepExamined, SweepGuardSkipped, SweepKept))
+import Ecluse.Core.Text (displayExceptionT)
 import Ecluse.Core.Version (Version, renderVersion)
 
 {- | One version a named decisive deny condemned, with the rule that named it. Its audit line
@@ -130,7 +132,8 @@ readUpstream ports counters mount name stored = case smUpstream mount of
     Just evidence
         | not (smFirstParty mount name)
         , any ((== VersionServed) . storedPresence) stored -> do
-            facts <- ueRead evidence name
+            -- A read that throws is one more unread answer, so it costs the name its flag, not the cycle.
+            facts <- either (UpstreamUnread . ("the public read failed: " <>) . displayExceptionT) id <$> tryAny (ueRead evidence name)
             case facts of
                 UpstreamCurrent _ -> pass
                 UpstreamAbsent ->

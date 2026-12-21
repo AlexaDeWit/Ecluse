@@ -14,7 +14,6 @@ module Ecluse.Core.Registry.Sweep.Upstream (
     availabilityRuleNames,
     upstreamFacts,
     upstreamAvailability,
-    renderUpstreamGap,
 ) where
 
 import Ecluse.Core.Fault (renderTransportFault)
@@ -76,10 +75,3 @@ upstreamAvailability facts version = case facts of
     UpstreamCurrent info -> maybe Unread (Known . pkgAvailability) (selectVersion version info)
     UpstreamAbsent -> Unread
     UpstreamUnread _ -> Unread
-
--- | Why a package's availability denies could not decide this cycle, or 'Nothing' when they could.
-renderUpstreamGap :: UpstreamFacts -> Maybe Text
-renderUpstreamGap = \case
-    UpstreamCurrent _ -> Nothing
-    UpstreamAbsent -> Just "the public registry has no such package (HTTP 404)"
-    UpstreamUnread why -> Just why

@@ -243,7 +243,8 @@ rules on the flags it serves. Every other rule still reads the store's metadata.
 - A `429` backs the reads off that host as the gate's public reads do. The names read during the
   backoff count as gaps, and the next cycle tries them again. Only `dredger.fullWalk` keeps a
   cursor, so without it a restart walks the mount again from its first bucket.
-- Deletion caps, consent, and the reassessment before each batch apply as for any other rule.
+- Deletion caps, consent, and the reassessment before each batch apply as for any other rule. The
+  reassessment reuses the public answer the cycle already read for that package.
 
 npm deprecation, PyPI whole-release yanks, and Cargo index yanks are supported. RubyGems omits
 yanked releases from a gem's `/info`, so its mount still refuses both rules.

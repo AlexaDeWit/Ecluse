@@ -996,11 +996,13 @@ diagrams:
           - x: 300
             y: 890
           - x: 300
-            y: 300
+            y: 40
+          - x: 425
+            y: 40
         source:
           side: right
         target:
-          side: bottom
+          side: top
 elements:
   - kind: trust-boundary
     id: 0ec10e5e-0000-4000-8000-000000000001
