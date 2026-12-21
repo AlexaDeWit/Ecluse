@@ -31,7 +31,7 @@ cat <<'HEAD'
 Capability time over the measured window. **Run** is Haskell code, **GC** is collection, and **idle with work** is a
 capability with nothing to run while another thread was ready. **Black-hole waits** are threads stopped on a value
 another thread was still evaluating: how many began per second, how many waited at once on average, and the mean of
-the waits that ended in the window. **Owner state** is what the thread evaluating the value was doing when a wait
+the waits that began and ended in the window. **Owner state** is what the thread evaluating the value was doing when a wait
 began: running, ready but not running, or stopped on another black hole, an MVar (which includes waiting for I/O under
 the threaded runtime), STM, a foreign call, or another reason.
 

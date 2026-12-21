@@ -1097,7 +1097,10 @@ also ships `-T` for the memory sampler, and `--disable-delayed-os-memory-return`
 gives back leaves the cgroup's count at once. It ships `-C0.005` as well, so each capability
 switches threads every 5 ms rather than GHC's 20 ms, and the RTS shortens its timer tick to match.
 When many requests wait for one shared upstream read, the thread still building it runs again
-sooner. A `-C` you set through `GHCRTS` stands, and `-C0.02` restores GHC's default.
+sooner. A `-C` you set through `GHCRTS` stands, and `-C0.02` restores GHC's default. On four CPUs
+GHC's default measured a few percent ahead on many kinds of request, and up to a fifth ahead on npm
+tarball downloads, but with a far longer npm tarball tail (p99 up to 4 s, against under 0.4 s in
+most runs at 5 ms), so such a pod may trade tail latency for throughput with `-C0.02`.
 
 These examples meet the [1 GiB minimum](@/docs/operations.md#memory-plan-and-runtime-sizing).
 They show the arithmetic, not a workload guarantee:

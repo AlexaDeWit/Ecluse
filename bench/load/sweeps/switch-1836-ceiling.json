@@ -1,0 +1,79 @@
+{
+  "_note": "Artifact relay at 400 connections, with the npm hot path and npm cold reads beside it, under the scheduled 4cpu-1gib quota: the shipped 5 ms interval against GHC's 20 ms pinned on the proxy alone, so the harness and stubs run the same in both arms. Each job runs the anchor, the arm, and the anchor again on one runner. docs/testing.md, Capability sweeps, owns the fields and the procedure.",
+  "name": "switch-1836-ceiling",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": [
+    "npm/tarball-ceiling",
+    "cargo/crate-ceiling",
+    "pypi/wheel-ceiling",
+    "rubygems/gem-ceiling",
+    "npm/tarball-hot-path",
+    "npm/merge-cold"
+  ],
+  "scored": [
+    "npm/tarball-ceiling",
+    "cargo/crate-ceiling",
+    "pypi/wheel-ceiling",
+    "rubygems/gem-ceiling",
+    "npm/tarball-hot-path",
+    "npm/merge-cold"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "4cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "4cpu-1gib",
+      "expect": {
+        "capabilities": 4,
+        "allocAreaMib": 32,
+        "maxHeapMib": 864,
+        "admission": 80
+      }
+    },
+    "ghc-default": {
+      "shape": "4cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "4cpu-1gib",
+      "expect": {
+        "capabilities": 4,
+        "allocAreaMib": 32,
+        "maxHeapMib": 864,
+        "admission": 80
+      },
+      "rts": "-V0.01 -C0.02"
+    }
+  },
+  "phases": [
+    {
+      "phase": "A",
+      "jobs": [
+        {
+          "job": "A1",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        },
+        {
+          "job": "A2",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        },
+        {
+          "job": "A3",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1632,15 +1632,15 @@ the closing anchor drifted from the opening one. Sweep runs are never held to th
 An eventlog arm sets `BENCH_LOAD_PROXY_EVENTLOG_DIR`, and each proxy writes
 `<scenario>-<pass>-<port>.eventlog` there. The proxy marks each RTS reading the harness takes, so
 `scripts/eventlog-summary.sh` reads the measured window alone: from the major-collection reading
-before the load to the minor-collection reading after it. It writes `eventlog-summary.md` beside
-the arm's report, prints it to the job log, and removes the eventlogs. For each proxy the summary
-gives the share of capability time spent running Haskell code, collecting, idle, and idle while
-another thread was ready. It also gives the black-hole waits: threads stopped on a value that
-another thread was still evaluating, how many began per second, how many waited at once, their
-mean wait over the waits that ended in the window, and what the value's owner was doing when each
-wait began. When an eventlog cannot be read, the summary gives it a row saying so, the job fails,
-and the eventlogs stay for the artifact. A local run creates the directory, sets the same variable
-on `task performance:load-measure`, and runs the script on the directory.
+before the load to the minor-collection reading after it. It writes `eventlog-summary.md` beside the
+arm's report, prints it to the job log, and removes the eventlogs. For each proxy the summary gives
+the share of capability time spent running Haskell code, collecting, idle, and idle while another
+thread was ready. It also gives the black-hole waits: threads stopped on a value that another thread
+was still evaluating, how many began per second, how many waited at once, their mean wait over the
+waits that began and ended in the window, and what the value's owner was doing when each wait began.
+When an eventlog cannot be read, the summary gives it a row saying so, the job fails, and the
+eventlogs stay for the artifact. A local run creates the directory, sets the same variable on
+`task performance:load-measure`, and runs the script on the directory.
 
 `capability-1634` compares capability counts, admission, and memory with no CPU-time quota. Its
 arms place the proxy on CPUs 2-3 and the harness cgroup on 0-1. Phase `F` places the proxy on CPU 3
@@ -1651,6 +1651,9 @@ alone, and phase `A` also measures the `2cpu-1gib` shape with no placement.
 upstream latency. Phase `G` tries collector settings, and phase `E` takes eventlogs of the shipped
 runtime and of GHC's default. `switch-1836-n3` and `switch-1836-n1` compare the shipped interval
 with GHC's default at three capabilities on CPUs 1-3 and at one on CPU 3.
+`switch-1836-ceiling` compares them for artifact relay at 400 connections, with the npm hot path
+and npm cold reads beside it, under the scheduled `4cpu-1gib` quota, with GHC's default pinned on
+the proxy alone.
 
 ### Success floors
 
