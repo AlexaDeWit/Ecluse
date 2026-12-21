@@ -1,0 +1,103 @@
+{
+  "_note": "Not for merge. Finite request-pattern replays, which do not saturate the proxy, under the 2cpu-1gib quota: the shipped 5 ms interval against GHC's 20 ms.",
+  "name": "switch-1836-patterns",
+  "upstreamLatencyMs": 20,
+  "passes": "loaded",
+  "scenarios": [
+    "npm/pattern-ci-fleet",
+    "npm/pattern-zipf",
+    "npm/pattern-cold-install",
+    "npm/pattern-heterogeneous",
+    "pypi/pattern-ci-fleet",
+    "pypi/pattern-zipf",
+    "pypi/pattern-cold-install",
+    "pypi/pattern-heterogeneous",
+    "cargo/pattern-ci-fleet",
+    "cargo/pattern-zipf",
+    "cargo/pattern-cold-install",
+    "cargo/pattern-heterogeneous",
+    "rubygems/pattern-ci-fleet",
+    "rubygems/pattern-zipf",
+    "rubygems/pattern-cold-install",
+    "rubygems/pattern-heterogeneous",
+    "npm/pattern-restart",
+    "pypi/pattern-restart"
+  ],
+  "scored": [
+    "npm/pattern-ci-fleet",
+    "npm/pattern-zipf",
+    "npm/pattern-cold-install",
+    "npm/pattern-heterogeneous",
+    "pypi/pattern-ci-fleet",
+    "pypi/pattern-zipf",
+    "pypi/pattern-cold-install",
+    "pypi/pattern-heterogeneous",
+    "cargo/pattern-ci-fleet",
+    "cargo/pattern-zipf",
+    "cargo/pattern-cold-install",
+    "cargo/pattern-heterogeneous",
+    "rubygems/pattern-ci-fleet",
+    "rubygems/pattern-zipf",
+    "rubygems/pattern-cold-install",
+    "rubygems/pattern-heterogeneous",
+    "npm/pattern-restart",
+    "pypi/pattern-restart"
+  ],
+  "anchor": "anchor",
+  "arms": {
+    "anchor": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      }
+    },
+    "ghc-default": {
+      "shape": "2cpu-1gib",
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-V0.01 -C0.02"
+    }
+  },
+  "phases": [
+    {
+      "phase": "P",
+      "jobs": [
+        {
+          "job": "P1",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        },
+        {
+          "job": "P2",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        },
+        {
+          "job": "P3",
+          "arms": [
+            "anchor",
+            "ghc-default",
+            "anchor"
+          ]
+        }
+      ]
+    }
+  ]
+}
