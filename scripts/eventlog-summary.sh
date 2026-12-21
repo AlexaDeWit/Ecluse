@@ -27,9 +27,10 @@ cat <<'HEAD'
 Capability time over the measured window. **Run** is Haskell code, **GC** is collection, and **idle with work** is a
 capability with nothing to run while another thread was ready. **Black-hole waits** are threads stopped on a value
 another thread was still evaluating: how many began per second, how many waited at once on average, and their mean wait.
-**Owner state** is what the thread evaluating the value was doing when a wait began.
+**Owner state** is what the thread evaluating the value was doing when a wait began: running, ready but not
+running, or stopped, and if stopped, on what (another black hole, an MVar, I/O, STM, a foreign call, or another reason).
 
-| proxy | window | caps | run | GC | idle | idle with work | black-hole waits/s | waiting at once | mean wait | owner running / ready / blocked |
+| proxy | window | caps | run | GC | idle | idle with work | black-hole waits/s | waiting at once | mean wait | owner state at a wait |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --- |
 HEAD
 
@@ -79,21 +80,30 @@ for log in "${logs[@]}"; do
         th = substr(text, 17) + 0
         state[c] = "idle"
         if (text ~ /black hole/) {
-          where[th] = "blocked"
+          where[th] = "black hole"
           if (t >= ws && t <= we) {
             starts++
             owner = text; sub(/.*owned by thread /, "", owner); sub(/\).*/, "", owner); owner += 0
             s = where[owner]
-            if (s == "running") ownerRun++
-            else if (s == "ready") ownerReady++
-            else ownerBlocked++
+            if (s == "") s = "unseen"
+            ownerState[s]++; owners++
           }
           if (!(th in since)) { since[th] = t; blocked++ }
         } else if (text ~ /yielding|heap overflow|stack overflow/) {
           if (!(th in isready)) { isready[th] = 1; ready++ }
           where[th] = "ready"
+        } else if (text ~ /finished/) {
+          where[th] = "finished"
+        } else if (text ~ /MVar/) {
+          where[th] = "MVar"
+        } else if (text ~ /I\/O/) {
+          where[th] = "I/O"
+        } else if (text ~ /STM/) {
+          where[th] = "STM"
+        } else if (text ~ /foreign call/) {
+          where[th] = "foreign call"
         } else {
-          where[th] = (text ~ /finished/) ? "finished" : "blocked"
+          where[th] = "other stop"
         }
       } else if (text ~ /^thread [0-9]+ is runnable/ || text ~ /^waking up thread / || text ~ /^creating thread /) {
         th = text; sub(/^[^0-9]*/, "", th); th += 0
@@ -111,12 +121,13 @@ for log in "${logs[@]}"; do
       span = we - ws
       total = span * ncaps
       if (total <= 0) { printf "| %s | no window | | | | | | | | | |\n", name; exit }
-      owners = ownerRun + ownerReady + ownerBlocked
+      states = ""
+      for (k in ownerState) states = states (states == "" ? "" : ", ") k " " sprintf("%.0f%%", 100 * ownerState[k] / owners)
       printf "| %s | %.1f s | %d | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %.0f | %.1f | %s | %s |\n", \
         name, span / 1e9, ncaps, 100 * run / total, 100 * gc / total, 100 * idletime / total, 100 * withwork / total, \
         starts / (span / 1e9), blockedtime / span, \
         (starts > 0 ? sprintf("%.2f ms", waits / starts / 1e6) : "n/a"), \
-        (owners > 0 ? sprintf("%.0f%% / %.0f%% / %.0f%%", 100 * ownerRun / owners, 100 * ownerReady / owners, 100 * ownerBlocked / owners) : "n/a")
+        (owners > 0 ? states : "n/a")
     }
   ' "$events" "$events"
   rm -f "$events"

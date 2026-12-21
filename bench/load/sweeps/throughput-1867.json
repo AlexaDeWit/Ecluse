@@ -210,6 +210,21 @@
         "admission": 40
       },
       "rts": "-V0.002 -C0.01"
+    },
+    "events-c2": {
+      "shape": "1gib",
+      "cpus": "2-3",
+      "cores": 2,
+      "podMemoryMib": 1024,
+      "referenceShape": "2cpu-1gib",
+      "expect": {
+        "capabilities": 2,
+        "allocAreaMib": 64,
+        "maxHeapMib": 832,
+        "admission": 40
+      },
+      "rts": "-V0.002 -C0.002",
+      "eventlog": true
     }
   },
   "phases": [
@@ -332,6 +347,21 @@
             "anchor",
             "v2c10",
             "c2",
+            "anchor"
+          ]
+        }
+      ]
+    },
+    {
+      "phase": "F",
+      "onRequest": true,
+      "jobs": [
+        {
+          "job": "F1",
+          "arms": [
+            "anchor",
+            "events",
+            "events-c2",
             "anchor"
           ]
         }
