@@ -41,3 +41,7 @@ package ecluse
   -- Cabal tests need the loopback HTTP constructor. The release Nix build
   -- ignores this file and keeps the dev-http-egress flag off.
   flags: +dev-http-egress
+
+-- Experiment only (#1867): source locations on every info table, for the stack sampler.
+package *
+  ghc-options: -finfo-table-map
