@@ -1574,6 +1574,7 @@ test-suite ecluse-unit
     Ecluse.Composition.Support
     Ecluse.Composition.TelemetrySupport
     Ecluse.Composition.TypesSpec
+    Ecluse.Composition.UpstreamSpec
     Ecluse.Composition.ValidateSpec
     Ecluse.Composition.VetSpec
     Ecluse.Composition.WorkerSpec

@@ -17,7 +17,7 @@ import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog)
-import UnliftIO.Exception (impureThrow)
+import UnliftIO.Exception (impureThrow, throwIO)
 
 import Ecluse.Core.Cve (AdvisoryRange (AdvisoryRange))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
@@ -148,6 +148,13 @@ upstreamSpec = describe "the public registry's current flags at revocation" $
             left `shouldBe` [version]
             gapUpstream gaps `shouldBe` 1
             recWarnings rec' >>= (`shouldSatisfy` any (T.isInfixOf "connection reset"))
+
+        it "keeps the copy and counts the gap when the public read throws, without ending the cycle" $ do
+            (rec', left, reads', gaps) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) PublicThrows
+            left `shouldBe` [version]
+            reads' `shouldBe` 1
+            gapUpstream gaps `shouldBe` 1
+            recWarnings rec' >>= (`shouldSatisfy` any (T.isInfixOf "the metadata client threw"))
 
         it "keeps the copy of a package the public registry no longer has, without a gap" $ do
             (rec', left, _, gaps) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) PublicAbsent
@@ -864,7 +871,7 @@ runningCodeOnInstall manifest =
     info = manifestInfo manifest
 
 -- What an opted-in mount's public read returns in a case: the registry's document, its 404, or a failure.
-data PublicAnswer = PublicServes Manifest | PublicAbsent | PublicFails
+data PublicAnswer = PublicServes Manifest | PublicAbsent | PublicFails | PublicThrows
 
 -- One stored version under an opted-in mount: the store's copy, the public registry's answer, the
 -- versions the store still holds, the public reads made, and what the cycle could not read.
@@ -879,7 +886,12 @@ upstreamStep policy name version stored answer = do
             PublicServes manifest -> UpstreamCurrent (manifestInfo manifest)
             PublicAbsent -> UpstreamAbsent
             PublicFails -> UpstreamUnread "the public read failed: connection reset"
-        evidence = UpstreamEvidence (\_ -> facts <$ modifyIORef' reads' (+ 1))
+            PublicThrows -> UpstreamUnread "unused"
+        evidence = UpstreamEvidence $ \_ -> do
+            modifyIORef' reads' (+ 1)
+            case answer of
+                PublicThrows -> throwIO (TestFault "the metadata client threw")
+                _ -> pure facts
         swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule applied, smUpstream = Just evidence}
     void (sweepPackageGroup testPacing (recPorts rec') counters swept name [(smStore swept, servedVersions [version])])
     (rec',,,) <$> heldVersions name store <*> readIORef reads' <*> readIORef (stEvidence counters)
@@ -906,3 +918,10 @@ revocationStep deps policy name version manifest = do
     pure (rec', left)
   where
     applied = revocationRules policy
+
+-- An exception the public metadata client might raise past its own error type.
+newtype TestFault = TestFault Text
+    deriving stock (Show)
+
+instance Exception TestFault where
+    displayException (TestFault why) = toString why
