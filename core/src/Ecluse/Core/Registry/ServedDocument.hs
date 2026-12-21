@@ -11,6 +11,9 @@ module Ecluse.Core.Registry.ServedDocument (
     serialiseAcross,
     RenderRefused (..),
 
+    -- * Experiment
+    legacySelection,
+
     -- * Replaying a merge plan
     overlaySurvivors,
     uniqueEntries,
@@ -41,6 +44,8 @@ import Data.Text qualified as T
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Vector.Mutable qualified as MV
+import System.Environment (lookupEnv)
+import System.IO.Unsafe (unsafePerformIO)
 
 import Ecluse.Core.Package.Entry (AdmittedEntry (..), EntryKey (..), validEntryKey)
 import Ecluse.Core.Package.Merge (MergePlan (mpArtifacts, mpSurvivors), SourceId)
@@ -118,8 +123,13 @@ data Positional = ArrayPosition | RecordPosition
 positionOf :: EntryKey -> Maybe (Positional, Int)
 positionOf = \case
     ArrayEntry position -> Just (ArrayPosition, position)
-    RecordEntry ordinal -> Just (RecordPosition, ordinal)
+    RecordEntry ordinal | not legacySelection -> Just (RecordPosition, ordinal)
     _ -> Nothing
+
+-- EXPERIMENT ONLY: restore the array-only slot path for paired load runs.
+legacySelection :: Bool
+legacySelection = unsafePerformIO (lookupEnv "BENCH_EXPERIMENT_LEGACY" <&> (== Just "1"))
+{-# NOINLINE legacySelection #-}
 
 -- The last of strictly ascending non-negative positions of one kind, which are already unique.
 -- An empty list has no kind, and its slots select nothing.

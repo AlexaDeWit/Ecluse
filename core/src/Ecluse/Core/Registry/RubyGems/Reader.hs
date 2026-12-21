@@ -23,6 +23,7 @@ import Ecluse.Core.Registry.Metadata.RecordStream (finishRecordSteps, recordFrag
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..))
 import Ecluse.Core.Registry.RubyGems.Project (coordinatePlatform, coordinateVersion, unGemPlatform)
 import Ecluse.Core.Registry.RubyGems.Projection (projectGemRows)
+import Ecluse.Core.Registry.ServedDocument (legacySelection)
 import Ecluse.Core.Registry.RubyGems.Wire (GemRowError (..), decodeInfoRow, infoRowIdentity, infoRowVersion)
 import Ecluse.Core.Security (Limits, checkVersionCountOf)
 import Ecluse.Core.Server.MemoryModel (saturatingCharge)
@@ -79,7 +80,7 @@ gemInfoSteps pay limits name base mode = recordSteps reserve consume complete in
                 key = RecordEntry (scanOrdinal scan)
                 decoded = decodeInfoRow name key bytes
                 -- A decoded row's coordinate is the identity its prefix claims, so only a failed row parses the prefix again.
-                claimed = either (const (infoRowIdentity name bytes)) (Just . grCoordinate) decoded
+                claimed = if legacySelection then infoRowIdentity name bytes else either (const (infoRowIdentity name bytes)) (Just . grCoordinate) decoded
                 claimedVersion = renderVersion <$> infoRowVersion bytes
                 nativeIdentity = fmap (\coordinate -> (renderVersion (coordinateVersion coordinate), unGemPlatform (coordinatePlatform coordinate))) claimed
                 seen = case nativeIdentity of
