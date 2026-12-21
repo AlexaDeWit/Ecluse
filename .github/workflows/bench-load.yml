@@ -133,9 +133,40 @@ jobs:
       - name: Delegate a cgroup subtree to the harness
         run: nix develop .#ci --command task performance:load-cgroup
 
+      # #1931 experiment: record every failed thread start, stack mapping and execve of the proxy
+      # binary, without slowing the boot the way strace does.
+      - name: Trace failed thread starts (#1931 experiment)
+        run: |
+          sudo apt-get install -y bpftrace > /dev/null
+          sudo nohup bpftrace -o "$RUNNER_TEMP/1931-trace.txt" -e '
+          tracepoint:syscalls:sys_enter_mmap /comm == "bench-load"/ { @mlen[tid] = args->len; @mprot[tid] = args->prot; @mflags[tid] = args->flags; }
+          tracepoint:syscalls:sys_exit_mmap /comm == "bench-load"/ { if ((int64)args->ret < 0) { printf("%llu pid=%d tid=%d mmap len=%lu prot=%lu flags=%lu err=%lld\n", nsecs, pid, tid, @mlen[tid], @mprot[tid], @mflags[tid], (int64)args->ret); } delete(@mlen[tid]); delete(@mprot[tid]); delete(@mflags[tid]); }
+          tracepoint:syscalls:sys_enter_mprotect /comm == "bench-load"/ { @plen[tid] = args->len; @pprot[tid] = args->prot; }
+          tracepoint:syscalls:sys_exit_mprotect /comm == "bench-load"/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d mprotect len=%lu prot=%lu err=%d\n", nsecs, pid, tid, @plen[tid], @pprot[tid], args->ret); } delete(@plen[tid]); delete(@pprot[tid]); }
+          tracepoint:syscalls:sys_exit_clone /comm == "bench-load"/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d clone err=%d\n", nsecs, pid, tid, args->ret); } }
+          tracepoint:syscalls:sys_exit_clone3 /comm == "bench-load"/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d clone3 err=%d\n", nsecs, pid, tid, args->ret); } }
+          tracepoint:syscalls:sys_exit_execve /comm == "bench-load"/ { printf("%llu pid=%d execve ret=%d\n", nsecs, pid, args->ret); }
+          ' > "$RUNNER_TEMP/1931-bpftrace.log" 2>&1 &
+          sleep 10
+          cat "$RUNNER_TEMP/1931-bpftrace.log"
+          pgrep -x bpftrace > /dev/null || { echo "bpftrace did not start"; exit 1; }
+
       - name: Run load tests
         id: measure
         run: nix develop .#ci --command task performance:load-measure
+
+      - name: Show the #1931 trace
+        if: always()
+        run: |
+          sudo pkill -INT bpftrace || true
+          sleep 3
+          cat "$RUNNER_TEMP/1931-bpftrace.log" || true
+          echo "--- failures (mmap, mprotect, clone) ---"
+          grep -v execve "$RUNNER_TEMP/1931-trace.txt" || true
+          echo "--- execve count ---"
+          grep -c execve "$RUNNER_TEMP/1931-trace.txt" || true
+          echo "--- full trace ---"
+          cat "$RUNNER_TEMP/1931-trace.txt" || true
 
       - name: Record load evidence
         if: always()

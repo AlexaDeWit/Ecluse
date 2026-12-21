@@ -374,10 +374,12 @@ launch settings shape root dir publicPort privatePort = do
 presetPath :: Text -> FilePath
 presetPath key = "/tmp/ecluse-bench-load-1931" </> map (\c -> if isAlphaNum c then c else '_') (toString key)
 
+-- Only with BENCH_LOAD_1931_PRESET=1, so a traced run re-launches on every limited boot.
 readPreset :: Text -> IO (Maybe Text)
 readPreset key = do
+    enabled <- (== Just "1") <$> lookupEnv "BENCH_LOAD_1931_PRESET"
     found <- doesFileExist (presetPath key)
-    if found then Just . T.strip . decodeUtf8 <$> readFileBS (presetPath key) else pure Nothing
+    if enabled && found then Just . T.strip . decodeUtf8 <$> readFileBS (presetPath key) else pure Nothing
 
 writePreset :: Text -> Text -> IO ()
 writePreset key flags = do
