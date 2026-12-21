@@ -389,7 +389,7 @@ writePreset key flags = do
 -- | The flags of a boot line that announces the exec-in-place.
 relaunchFlags :: Text -> Maybe Text
 relaunchFlags line = do
-    rest <- T.stripPrefix "runtime: re-launching with GHCRTS " line
+    rest <- T.stripPrefix "runtime: re-launching with GHCRTS " line <|> T.stripPrefix "runtime: re-launched in place with GHCRTS " line
     let (flags, _) = T.breakOn " to apply" rest
     guard (not (T.null flags)) $> flags
 

@@ -7,7 +7,7 @@ module Ecluse.RtsSpec (spec) where
 import Data.Text qualified as T
 import Test.Hspec
 
-import Ecluse.Rts (EffectiveRuntimePlan (erpCapabilities, erpMaxHeapBytes), Provenance (FromCgroup, FromCgroupMemory, FromConfig, FromCoresCeiling, FromHeapCeiling, FromRts), RtsPosture (..), RuntimeOverrides (RuntimeOverrides, roCores, roCoresCeiling, roMaxHeapBytes), RuntimePlan (planAllocAreaBytes, planCapabilities, planMaxHeapBytes), appliedRuntimePlan, axEnforced, deriveAllocAreaBytes, deriveMaxHeapBytes, effectiveCapabilities, effectiveHeapCeiling, reconcileRuntimePlan, renderEffectivePosture, renderPostureWarnings, requiredRtsFlags, resolveRuntimePlan)
+import Ecluse.Rts (EffectiveRuntimePlan (erpCapabilities, erpMaxHeapBytes), Provenance (FromCgroup, FromCgroupMemory, FromConfig, FromCoresCeiling, FromHeapCeiling, FromRts), RtsPosture (..), RuntimeOverrides (RuntimeOverrides, roCores, roCoresCeiling, roMaxHeapBytes), RuntimePlan (planAllocAreaBytes, planCapabilities, planMaxHeapBytes), appliedRuntimePlan, axEnforced, deriveAllocAreaBytes, deriveMaxHeapBytes, effectiveCapabilities, effectiveHeapCeiling, reconcileRuntimePlan, relaunchedNote, renderEffectivePosture, renderPostureWarnings, requiredRtsFlags, resolveRuntimePlan)
 import Ecluse.Rts.Cgroup (CgroupLimits (CgroupLimits, cgCpuCores, cgMemoryMaxBytes))
 
 spec :: Spec
@@ -18,6 +18,7 @@ spec = describe "Ecluse.Rts (runtime posture resolution)" $ do
     flagsSpec
     reconcileSpec
     renderSpec
+    relaunchSpec
 
 -- A live posture to resolve against: the shipped defaults on a 4-core box with
 -- 4 capabilities claimed and no heap ceiling.
@@ -338,3 +339,14 @@ renderSpec = describe "renderEffectivePosture and renderPostureWarnings" $ do
             pinned = resolveRuntimePlan noOverrides{roCores = Just 2} noCgroup bigNode
         renderPostureWarnings (appliedRuntimePlan quotaCgroup quota bigNode) `shouldBe` []
         renderPostureWarnings (appliedRuntimePlan noCgroup pinned bigNode) `shouldBe` []
+
+-- #1931: the re-launch line comes from the re-launched process, never from the one about to exec.
+relaunchSpec :: Spec
+relaunchSpec = describe "relaunchedNote" $ do
+    it "says nothing in a process that was not re-launched" $
+        relaunchedNote False (Just "-T -M1g") `shouldBe` Nothing
+    it "names the GHCRTS the re-launched process was started with" $
+        relaunchedNote True (Just "-T -A33554432 -M905969664")
+            `shouldBe` Just "runtime: re-launched in place with GHCRTS -T -A33554432 -M905969664 to apply the resolved plan (same process)"
+    it "still reports a re-launch whose GHCRTS is missing" $
+        fmap ("(unset)" `T.isInfixOf`) (relaunchedNote True Nothing) `shouldBe` Just True

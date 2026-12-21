@@ -31,6 +31,9 @@ module Ecluse.Rts (
     effectiveHeapCeiling,
     renderEffectivePosture,
     renderPostureWarnings,
+
+    -- * The exec-in-place
+    relaunchedNote,
 ) where
 
 import Data.Ord (clamp)
@@ -383,13 +386,15 @@ applyRuntimePosture logInfo logWarning overrides = do
     let plan = resolveRuntimePlan overrides cgroup rts
         flags = requiredRtsFlags rts plan
     alreadyApplied <- isJust <$> lookupEnv reexecMarker
+    ghcrts <- lookupEnv "GHCRTS"
+    traverse_ logInfo (relaunchedNote alreadyApplied ghcrts)
     case flags of
         [] -> pass
         _ | alreadyApplied -> warnStillDivergent logWarning flags
         [capsOnly]
             | "-N" `T.isPrefixOf` capsOnly ->
                 setNumCapabilities (fst (planCapabilities plan))
-        _ -> reexecOrWarn logInfo logWarning flags
+        _ -> reexecOrWarn logWarning flags
     -- Reached only when no exec happened or the exec failed: a successful exec never returns.
     applied <- currentRtsPosture
     let effective = reconcileRuntimePlan cgroup plan applied
@@ -409,9 +414,9 @@ warnStillDivergent logWarning flags =
 
 {- Tuning must never take the service down. A failed exec degrades to a warning and an unenforced
 posture, never an abort. The exec returns only on failure. -}
-reexecOrWarn :: (Text -> IO ()) -> (Text -> IO ()) -> [Text] -> IO ()
-reexecOrWarn logInfo logWarning flags =
-    tryIO (reexecWith logInfo flags) >>= \case
+reexecOrWarn :: (Text -> IO ()) -> [Text] -> IO ()
+reexecOrWarn logWarning flags =
+    tryIO (reexecWith flags) >>= \case
         Left err ->
             logWarning
                 ( "runtime: re-launching to apply "
@@ -450,10 +455,26 @@ environment config layer rejects every unknown key under that prefix. -}
 reexecMarker :: String
 reexecMarker = "__ECLUSE_RUNTIME_RTS_APPLIED"
 
+{- | The boot line a re-launched process writes about its own re-launch, from the one-shot marker and
+the @GHCRTS@ it was started with. The line is written here rather than just before the exec: a log
+write wakes the scribe thread, the RTS can start an OS thread for it while the exec is stopping the
+others, and when that thread start fails the RTS exits the process mid-exec (#1931).
+-}
+relaunchedNote :: Bool -> Maybe String -> Maybe Text
+relaunchedNote relaunched ghcrts
+    | relaunched =
+        Just
+            ( "runtime: re-launched in place with GHCRTS "
+                <> maybe "(unset)" toText ghcrts
+                <> " to apply the resolved plan (same process)"
+            )
+    | otherwise = Nothing
+
 {- Exec this binary in place with the required flags appended to @GHCRTS@, where a later flag wins
-(GHC 9.10). Same arguments and same PID, so a container supervisor sees one uninterrupted process. -}
-reexecWith :: (Text -> IO ()) -> [Text] -> IO ()
-reexecWith logInfo flags = do
+(GHC 9.10). Same arguments and same PID, so a container supervisor sees one uninterrupted process.
+Nothing is logged on the way in: see 'relaunchedNote'. -}
+reexecWith :: [Text] -> IO ()
+reexecWith flags = do
     self <- getExecutablePath
     args <- getArgs
     env <- getEnvironment
@@ -464,7 +485,6 @@ reexecWith logInfo flags = do
                 . ((reexecMarker, "1") :)
                 . filter (\(k, _) -> k /= "GHCRTS" && k /= reexecMarker)
                 $ env
-    logInfo ("runtime: re-launching with GHCRTS " <> appended <> " to apply the resolved plan (same process, exec in place)")
     executeFile self False args (Just env')
   where
     newFlags = T.intercalate " " flags
