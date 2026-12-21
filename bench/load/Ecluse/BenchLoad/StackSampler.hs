@@ -1,0 +1,121 @@
+-- SPDX-FileCopyrightText: 2026 Alexandra de Wit
+--
+-- SPDX-License-Identifier: MIT
+
+{- | Samples which code the measured proxy's threads wait on when they stop on a black hole: a shared
+value another thread is still evaluating. Every interval in the measured window, it lists the proxy's
+threads and, for each thread stopped on a black hole, writes the thread's
+number and the frames on top of its stack. The other live threads are sampled too, since a value's owner
+can be blocked on something else. @scripts/black-hole-stacks.sh@ joins a blocked thread to
+the thread its eventlog names as the value's owner, so a sample names both the code that waits and
+the code that evaluates the value.
+
+Frames carry a source location only in modules built with @-finfo-table-map@, so a run builds with
+it, as @docs/testing.md@ describes. Cloning a thread's stack stops that thread's capability for a
+moment, so a sampled run is not a throughput measurement.
+-}
+module Ecluse.BenchLoad.StackSampler (StackSampler, stackSamplerFromEnv, openSampling, closeSampling) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import GHC.Clock (getMonotonicTimeNSec)
+import GHC.Conc.Sync (BlockReason (..), ThreadStatus (..), fromThreadId, listThreads, threadStatus)
+import GHC.Stack.CloneStack (StackEntry (functionName, moduleName, srcLoc), cloneThreadStack, decode)
+import System.IO (openFile)
+import UnliftIO (tryAny)
+import UnliftIO.STM (checkSTM)
+import UnliftIO.Concurrent (forkIO, threadDelay)
+
+-- | A sampler that writes to one file, active only between 'openSampling' and 'closeSampling'.
+data StackSampler = StackSampler
+    { ssActive :: TVar Bool
+    , ssHandle :: Handle
+    , ssFrames :: IORef (Map Text Int)
+    }
+
+-- | How many frames with a source location to keep from the top of each stack.
+framesKept :: Int
+framesKept = 16
+
+{- | Start a sampler when @BENCH_PROXY_STACKS_FILE@ names its output file. @BENCH_PROXY_STACKS_INTERVAL_MS@
+sets the interval, 20 ms by default.
+-}
+stackSamplerFromEnv :: IO (Maybe StackSampler)
+stackSamplerFromEnv =
+    lookupEnv "BENCH_PROXY_STACKS_FILE" >>= \case
+        Nothing -> pure Nothing
+        Just path -> do
+            interval <- fromMaybe 20 . (readMaybe =<<) <$> lookupEnv "BENCH_PROXY_STACKS_INTERVAL_MS"
+            handle <- openFile path WriteMode
+            hSetBuffering handle (BlockBuffering Nothing)
+            sampler <- StackSampler <$> newTVarIO False <*> pure handle <*> newIORef Map.empty
+            TIO.hPutStrLn handle ("I " <> show (interval :: Int))
+            void (forkIO (loop sampler (interval * 1000)))
+            pure (Just sampler)
+
+-- | Begin sampling, and mark the window's start in the output.
+openSampling :: StackSampler -> IO ()
+openSampling sampler = do
+    now <- getMonotonicTimeNSec
+    TIO.hPutStrLn (ssHandle sampler) ("O " <> show now)
+    atomically (writeTVar (ssActive sampler) True)
+
+-- | Stop sampling, mark the window's end and flush the output.
+closeSampling :: StackSampler -> IO ()
+closeSampling sampler = do
+    atomically (writeTVar (ssActive sampler) False)
+    now <- getMonotonicTimeNSec
+    TIO.hPutStrLn (ssHandle sampler) ("C " <> show now)
+    hFlush (ssHandle sampler)
+
+loop :: StackSampler -> Int -> IO ()
+loop sampler micros = forever $ do
+    atomically (readTVar (ssActive sampler) >>= checkSTM)
+    void (tryAny (sample sampler))
+    threadDelay micros
+
+{- | One sample: a line for its time, then a line for each live thread with the ids of its top frames,
+top first. A thread that can run is @R@, and a blocked thread has the letter 'blockedKind' gives it. A frame's id is defined by a @K@ line the
+first time it appears.
+-}
+sample :: StackSampler -> IO ()
+sample sampler = do
+    now <- getMonotonicTimeNSec
+    threads <- listThreads
+    TIO.hPutStrLn (ssHandle sampler) ("S " <> show now)
+    for_ threads $ \thread ->
+        threadStatus thread >>= \case
+            ThreadBlocked reason -> record (blockedKind reason) thread
+            ThreadRunning -> record "R" thread
+            ThreadFinished -> pass
+            ThreadDied -> pass
+  where
+    -- decode lists the oldest frame first, so the frames on top of the stack are its last.
+    record kind thread = do
+        frames <- take framesKept . reverse . filter located <$> (decode =<< cloneThreadStack thread)
+        ids <- traverse (frameId sampler) frames
+        TIO.hPutStrLn (ssHandle sampler) (T.unwords (kind : show (fromThreadId thread) : map show ids))
+    located entry = not (null (srcLoc entry)) && srcLoc entry /= ":"
+
+-- | The letter a sample gives a blocked thread: @B@ for a black hole, then MVar, STM, foreign call and other.
+blockedKind :: BlockReason -> Text
+blockedKind = \case
+    BlockedOnBlackHole -> "B"
+    BlockedOnMVar -> "M"
+    BlockedOnSTM -> "T"
+    BlockedOnForeignCall -> "F"
+    BlockedOnException -> "X"
+    BlockedOnOther -> "O"
+
+frameId :: StackSampler -> StackEntry -> IO Int
+frameId sampler entry = do
+    let key = toText (moduleName entry) <> "." <> toText (functionName entry) <> " " <> toText (srcLoc entry)
+    known <- Map.lookup key <$> readIORef (ssFrames sampler)
+    case known of
+        Just ident -> pure ident
+        Nothing -> do
+            ident <- Map.size <$> readIORef (ssFrames sampler)
+            modifyIORef' (ssFrames sampler) (Map.insert key ident)
+            TIO.hPutStrLn (ssHandle sampler) ("K " <> show ident <> " " <> key)
+            pure ident

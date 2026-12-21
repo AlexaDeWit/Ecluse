@@ -27,6 +27,7 @@ import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.EventlogMarker (markEventlog)
 import Ecluse.BenchLoad.RtsProbe (requireRtsStats, snapshotAfter)
 import Ecluse.BenchLoad.RtsWindow (Collection (MajorCollection, MinorCollection), collectionName)
+import Ecluse.BenchLoad.StackSampler (StackSampler, closeSampling, openSampling, stackSamplerFromEnv)
 import Ecluse.CLI (AppCommand (RunService))
 import Ecluse.Composition (ResolveAdapter)
 import Ecluse.Composition.Types (MirrorRole (ServeAndMirror))
@@ -47,10 +48,11 @@ runServeProxy = do
     requireRtsStats "the proxy"
     controlPort <- controlPortFromEnv
     clock <- clockFromEnv
+    sampler <- stackSamplerFromEnv
     bracket (bindControl controlPort) close $ \listening -> do
         -- The start-up may re-exec this binary, so the socket must close on exec.
         withFdSocket listening setCloseOnExecIfNeeded
-        withAsync (Warp.runSettingsSocket Warp.defaultSettings listening control) $ \listener -> do
+        withAsync (Warp.runSettingsSocket Warp.defaultSettings listening (control sampler)) $ \listener -> do
             link listener
             runWith (loopbackAdapter clock) (RunService ServeAndMirror)
 
@@ -92,9 +94,11 @@ plainHttp url = loopbackRegistryUrl (maybe text ("http://" <>) (T.stripPrefix "h
   where
     text = registryUrlText url
 
--- @GET /rts?gc=major@ reports the counters after a major collection, and any other query after a minor one.
-control :: Application
-control request respond = case pathInfo request of
+{- | @GET /rts?gc=major@ reports the counters after a major collection, and any other query after a minor one.
+A stack sampler, when the run asks for one, samples between the two.
+-}
+control :: Maybe StackSampler -> Application
+control sampler request respond = case pathInfo request of
     ["rts"] -> do
         let collection =
                 if lookup "gc" (queryString request) == Just (Just (encodeUtf8 (collectionName MajorCollection)))
@@ -103,8 +107,8 @@ control request respond = case pathInfo request of
             -- An eventlog's measured window opens after the major reading's collection and closes
             -- before the minor reading's, so it holds the load alone and neither forced collection.
             marker = markEventlog ("bench-load rts " <> collectionName collection)
-        when (collection == MinorCollection) marker
+        when (collection == MinorCollection) (traverse_ closeSampling sampler >> marker)
         snapshot <- snapshotAfter collection
-        when (collection == MajorCollection) marker
+        when (collection == MajorCollection) (marker >> traverse_ openSampling sampler)
         respond (responseLBS status200 [(hContentType, "application/json")] (encode snapshot))
     _ -> respond (responseLBS status404 [] "")

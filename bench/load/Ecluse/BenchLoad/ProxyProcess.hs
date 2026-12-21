@@ -74,7 +74,7 @@ import Network.HTTP.Client (
 import Network.HTTP.Types (statusCode)
 import System.Directory (createDirectory, doesDirectoryExist, doesFileExist, listDirectory, removeDirectory)
 import System.Environment (getEnvironment, getExecutablePath)
-import System.FilePath (takeDirectory, takeFileName, (</>))
+import System.FilePath (takeDirectory, takeFileName, (-<.>), (</>))
 import System.Posix.Process (getProcessID)
 import System.Posix.Signals (sigKILL, signalProcess)
 import System.Posix.User (getRealUserID)
@@ -424,11 +424,16 @@ proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort)
         , ("GHCRTS", T.unwords (toText rtsStatsFlag : ["-A" <> show area <> "m" | Just area <- [ptAllocAreaMib tuning]] <> ptRtsOptions tuning <> eventlog))
         , upstream "PUBLIC_UPSTREAM" publicPort
         ]
+            <> stacks
     tuning = psTuning settings
     -- An eventlog per proxy, named for the scenario and pass the child runs, when a run asks for them.
     eventlog = case ptEventlogDir tuning of
         Just eventlogDir -> ["-l", "-ol" <> toText (eventlogDir </> eventlogName)]
         Nothing -> []
+    -- Black-hole stack samples beside each eventlog, when the run asks for them with BENCH_LOAD_PROXY_STACKS.
+    stacks = case ptEventlogDir tuning of
+        Just eventlogDir | isJust (lookup "BENCH_LOAD_PROXY_STACKS" base) -> [("BENCH_PROXY_STACKS_FILE", toText (eventlogDir </> (eventlogName -<.> "stacks")))]
+        _ -> []
     eventlogName = toString (T.intercalate "-" (map (T.map (\c -> if c == '/' then '_' else c) . toText) (mapMaybe (`lookup` base) ["BENCH_LOAD_CURRENT_SCENARIO", "BENCH_LOAD_CURRENT_PASS"]) <> [show controlPort])) <> ".eventlog"
     advisories feed =
         [ ("ECLUSE_ADVISORIES__URL", "s3://" <> advisoryBucket)

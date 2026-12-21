@@ -2435,6 +2435,7 @@ executable bench-load
     Ecluse.BenchLoad.RtsProbe
     Ecluse.BenchLoad.Scenarios
     Ecluse.BenchLoad.SlowReader
+    Ecluse.BenchLoad.StackSampler
     Ecluse.BenchLoad.PatternScenario
     Ecluse.BenchLoad.PrivateCopy
 
