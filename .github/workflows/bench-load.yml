@@ -133,19 +133,21 @@ jobs:
       - name: Delegate a cgroup subtree to the harness
         run: nix develop .#ci --command task performance:load-cgroup
 
-      # #1931 experiment: record every failed thread start, stack mapping and execve of the proxy
-      # binary, without slowing the boot the way strace does.
+      # #1931 experiment: every thread of the proxy binary, the RTS's own named threads
+      # (ghc_worker, ghc_ticker, ...) included, which the first trace missed.
       - name: Trace failed thread starts (#1931 experiment)
         run: |
           sudo apt-get install -y bpftrace > /dev/null
           sudo nohup bpftrace -o "$RUNNER_TEMP/1931-trace.txt" -e '
-          tracepoint:syscalls:sys_enter_mmap /comm == "bench-load"/ { @mlen[tid] = args->len; @mprot[tid] = args->prot; @mflags[tid] = args->flags; }
-          tracepoint:syscalls:sys_exit_mmap /comm == "bench-load"/ { if ((int64)args->ret < 0) { printf("%llu pid=%d tid=%d mmap len=%lu prot=%lu flags=%lu err=%lld\n", nsecs, pid, tid, @mlen[tid], @mprot[tid], @mflags[tid], (int64)args->ret); } delete(@mlen[tid]); delete(@mprot[tid]); delete(@mflags[tid]); }
-          tracepoint:syscalls:sys_enter_mprotect /comm == "bench-load"/ { @plen[tid] = args->len; @pprot[tid] = args->prot; }
-          tracepoint:syscalls:sys_exit_mprotect /comm == "bench-load"/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d mprotect len=%lu prot=%lu err=%d\n", nsecs, pid, tid, @plen[tid], @pprot[tid], args->ret); } delete(@plen[tid]); delete(@pprot[tid]); }
-          tracepoint:syscalls:sys_exit_clone /comm == "bench-load"/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d clone err=%d\n", nsecs, pid, tid, args->ret); } }
-          tracepoint:syscalls:sys_exit_clone3 /comm == "bench-load"/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d clone3 err=%d\n", nsecs, pid, tid, args->ret); } }
-          tracepoint:syscalls:sys_exit_execve /comm == "bench-load"/ { printf("%llu pid=%d execve ret=%d\n", nsecs, pid, args->ret); }
+          tracepoint:syscalls:sys_enter_mmap /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { @mlen[tid] = args->len; @mprot[tid] = args->prot; @mflags[tid] = args->flags; }
+          tracepoint:syscalls:sys_exit_mmap /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { if ((int64)args->ret < 0) { printf("%llu pid=%d tid=%d comm=%s mmap len=%lu prot=%lu flags=%lu err=%lld\n", nsecs, pid, tid, comm, @mlen[tid], @mprot[tid], @mflags[tid], (int64)args->ret); } delete(@mlen[tid]); delete(@mprot[tid]); delete(@mflags[tid]); }
+          tracepoint:syscalls:sys_enter_mprotect /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { @plen[tid] = args->len; @pprot[tid] = args->prot; }
+          tracepoint:syscalls:sys_exit_mprotect /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d comm=%s mprotect len=%lu prot=%lu err=%d\n", nsecs, pid, tid, comm, @plen[tid], @pprot[tid], args->ret); } delete(@plen[tid]); delete(@pprot[tid]); }
+          tracepoint:syscalls:sys_exit_clone /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d comm=%s clone err=%d\n", nsecs, pid, tid, comm, args->ret); } }
+          tracepoint:syscalls:sys_exit_clone3 /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { if (args->ret < 0) { printf("%llu pid=%d tid=%d comm=%s clone3 err=%d\n", nsecs, pid, tid, comm, args->ret); } }
+          tracepoint:syscalls:sys_exit_execve /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { printf("%llu pid=%d tid=%d comm=%s execve ret=%d\n", nsecs, pid, tid, comm, args->ret); }
+          tracepoint:syscalls:sys_enter_exit_group /comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0/ { printf("%llu pid=%d tid=%d comm=%s exit_group code=%d\n", nsecs, pid, tid, comm, args->error_code); }
+          tracepoint:raw_syscalls:sys_exit /(comm == "bench-load" || strncmp(comm, "ghc_", 4) == 0) && args->ret < 0/ { @failed[comm, args->id, args->ret] = count(); }
           ' > "$RUNNER_TEMP/1931-bpftrace.log" 2>&1 &
           sleep 10
           cat "$RUNNER_TEMP/1931-bpftrace.log"
@@ -161,8 +163,10 @@ jobs:
           sudo pkill -INT bpftrace || true
           sleep 3
           cat "$RUNNER_TEMP/1931-bpftrace.log" || true
-          echo "--- failures (mmap, mprotect, clone) ---"
-          grep -v execve "$RUNNER_TEMP/1931-trace.txt" || true
+          echo "--- failures (mmap, mprotect, clone) and non-zero exits ---"
+          grep -E " (mmap|mprotect|clone|clone3) | exit_group code=[^0]" "$RUNNER_TEMP/1931-trace.txt" || true
+          echo "--- failed syscalls by thread name, syscall number and errno ---"
+          grep "^@failed" "$RUNNER_TEMP/1931-trace.txt" || true
           echo "--- execve count ---"
           grep -c execve "$RUNNER_TEMP/1931-trace.txt" || true
           echo "--- full trace ---"
