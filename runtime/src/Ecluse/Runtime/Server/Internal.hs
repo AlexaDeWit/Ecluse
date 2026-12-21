@@ -291,6 +291,7 @@ runWarp logEnv listener cfg getApp = do
     -- EXPERIMENT ONLY (#1867), never for merge: an oracle arm turns warp's connection timeouts off.
     oracle <- lookupEnv "BENCH_EXPERIMENT_WARP_TIMEOUT"
     let timeoutOverride = maybe id Warp.setTimeout (readMaybe =<< oracle)
+    for_ (readMaybe @Int =<< oracle) $ \seconds -> moduleLog logEnv serverModule InfoS ("experiment: warp connection timeout set to " <> show seconds)
     withInteractiveHalt defaultInteractiveHalt (serveBound logEnv listener (timeoutOverride settings) app)
   where
     ShutdownDrainTimeout timeoutSecs = scDrainTimeout cfg

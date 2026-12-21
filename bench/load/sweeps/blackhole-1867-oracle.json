@@ -125,6 +125,21 @@
           ]
         }
       ]
+    },
+    {
+      "phase": "V",
+      "onRequest": true,
+      "jobs": [
+        {
+          "job": "V1",
+          "arms": [
+            "anchor",
+            "events",
+            "events-oracle",
+            "anchor"
+          ]
+        }
+      ]
     }
   ]
 }

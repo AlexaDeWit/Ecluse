@@ -91,8 +91,10 @@ run() {
     done
     # The eventlogs stay for the artifact when one cannot be summarised.
     if [ -d "$dir/eventlogs" ]; then
-      if bash scripts/eventlog-summary.sh "$dir/eventlogs" > "$dir/eventlog-summary.md" \
-        && bash scripts/black-hole-stacks.sh "$dir/eventlogs" >> "$dir/eventlog-summary.md"; then
+      local summarised=0
+      bash scripts/eventlog-summary.sh "$dir/eventlogs" > "$dir/eventlog-summary.md" || summarised=1
+      bash scripts/black-hole-stacks.sh "$dir/eventlogs" >> "$dir/eventlog-summary.md" || summarised=1
+      if [ "$summarised" -eq 0 ]; then
         rm -f "$dir"/eventlogs/*.eventlog
       else
         failed=1
