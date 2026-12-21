@@ -62,7 +62,7 @@ export cost, so choose it for the deployment's traffic and diagnostic needs.
   The host comes from the formed request, without its port, path, query, or credentials.
   Kinds are `listing`, `selected_read`, `artifact`, `companion`, `worker_metadata`, `worker_artifact`, and `dredger_evidence`, the Dredger's reads of current public flags on a mount opted into deletion on a public withdrawal.
   Status is the exact HTTP code, `transport_failure`, or `cancelled`.
-  The proxy and mirror workers record only public reads.
+  The proxy, the mirror workers, and an opted-in Dredger record only public reads.
   Private reads, target writes, cache hits, followers, and local cooldown refusals do not count.
   The observer records headers before body consumption, so later body failures retain that status without another count.
   Internal retries record each notified attempt. Connection failure before notification records one transport failure.

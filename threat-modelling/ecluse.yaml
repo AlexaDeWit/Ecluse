@@ -2284,13 +2284,13 @@ mitigations:
     prose: "The Cargo mount ships `deny-external-dependencies` (`DenyExternalDependencies`) at precedence 300 and admission only. It denies a public crate whose index row names a registry other than crates.io for a normal or build dependency, on listings, artifact requests and the mirror worker's check. A null registry, which names the index the row came from, either crates.io spelling and every development dependency pass, because a consumer resolves the first two through Écluse and never resolves the third. A registry that does not parse counts as another registry. The rule reads the rows the index read already holds and adds no fetch. crates.io refuses such crates at upload, so the default acts on a `publicUpstream` other than crates.io. An `AllowByIdentity` pin above 300, or `enabled: false` under `mounts.cargo.rules`, reopens the path for what it covers. The index reader knows no address for Écluse, so a row that names Écluse's own index by URL is denied too, and such a pin admits it."
     status: implemented
     threats:
-      - 45be3d42-ebb7-498a-8992-c25d6ff106fc  - id: mit-public-withdrawal-evidence
+      - 45be3d42-ebb7-498a-8992-c25d6ff106fc
+  - id: mit-public-withdrawal-evidence
     title: Only a served public flag deletes, and only where the operator opted in
-    prose: "The Dredger reads the public registry's current flags only on a mount whose `DenyIfYanked` or `DenyIfDeprecated` states `appliesTo: [admission, revocation]`, and never for a first-party name. A version is deleted only when the document the public registry served flags it. A failed read, a cooldown, a malformed document, a `404`, and a version the document no longer lists all leave the version unread, so the availability deny cannot decide and the copy stays. A failed read or cooldown logs a warning and counts as a gap in the cycle summary. Deletion caps, target consent, first-party protection, and the reassessment before each batch apply unchanged. RubyGems, whose per-gem metadata drops yanked releases, keeps refusing both rules."
+    prose: "The Dredger reads the public registry's current flags only on a mount whose `DenyIfYanked` or `DenyIfDeprecated` states `appliesTo: [admission, revocation]`, and never for a first-party name. A version is deleted only when the document the public registry served flags it. A failed read, a cooldown, a malformed document, a `404`, and a version the document no longer lists all leave the version unread. The two availability denies then stand aside for that version, so neither deletes it and the mount's other denies, advisory ones included, still decide it. A failed read or cooldown logs a warning and counts as a gap in the cycle summary. Deletion caps, target consent, first-party protection, and the reassessment before each batch apply unchanged. RubyGems, whose per-gem metadata drops yanked releases, keeps refusing both rules."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000129
-
 threats:
   - id: 0ec10e5e-0000-4000-8000-000000000101
     number: 1
@@ -2885,7 +2885,7 @@ threats:
       category: denial-of-service
     severity: medium
     status: mitigated
-    description: "On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the public registry's current flags decide deletion from the mirror and the private read endpoint. A publisher who yanks or deprecates a release, by mistake, under protest, or after an account takeover, removes the stored copies Écluse admitted earlier, and builds that pinned the version lose it. npm deprecation can cover whole packages and release lines, so one deprecation can remove many versions. A public outage or a spoofed public answer must not become a withdrawal."
+    description: "On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the public registry's current flags decide deletion from the mirror and the private read endpoint. A publisher who yanks or deprecates a release, by mistake, under protest, or after an account takeover, removes the stored copies Écluse admitted earlier, and builds that pinned the version lose it. npm deprecation can cover whole packages and release lines, so one deprecation can remove many versions. A public outage or a spoofed public answer must not become a withdrawal. A private package outside `firstParty` that shares a public name is judged on the public package's flags, so whoever registers that name publicly can yank it and delete the private copies."
     elements:
       - f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
 lastIssuedThreatNumber: 124

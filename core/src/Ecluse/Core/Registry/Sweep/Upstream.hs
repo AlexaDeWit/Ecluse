@@ -11,6 +11,7 @@ module Ecluse.Core.Registry.Sweep.Upstream (
     UpstreamEvidence (..),
     UpstreamFacts (..),
     readsUpstreamAvailability,
+    availabilityRuleNames,
     upstreamFacts,
     upstreamAvailability,
     renderUpstreamGap,
@@ -20,7 +21,7 @@ import Ecluse.Core.Fault (renderTransportFault)
 import Ecluse.Core.Package (Availability, PackageDetails (pkgAvailability), PackageInfo, PackageName)
 import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Rules.Types (Fact (Known, Unread), Rule (DenyIfDeprecated, DenyIfYanked))
+import Ecluse.Core.Rules.Types (Fact (Known, Unread), Rule (DenyIfDeprecated, DenyIfYanked), ruleName)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Version (Version)
 
@@ -31,10 +32,11 @@ newtype UpstreamEvidence = UpstreamEvidence
 
 -- | Whether a mount's revocation rules decide on availability, which only the public registry keeps current.
 readsUpstreamAvailability :: [Rule] -> Bool
-readsUpstreamAvailability = any $ \case
-    DenyIfYanked -> True
-    DenyIfDeprecated -> True
-    _ -> False
+readsUpstreamAvailability = any ((`elem` availabilityRuleNames) . ruleName)
+
+-- | The names the two availability denies prepare under, so a sweep can set them aside for one version.
+availabilityRuleNames :: [Text]
+availabilityRuleNames = map ruleName [DenyIfYanked, DenyIfDeprecated]
 
 -- | What the public registry said about one package this cycle.
 data UpstreamFacts

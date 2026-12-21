@@ -47,10 +47,10 @@ import Ecluse.Core.Registry.Sweep.Types (
     recordMetric,
     recordTally,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueRead), UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), upstreamAvailability)
-import Ecluse.Core.Rules (RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueRead), UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), availabilityRuleNames, upstreamAvailability)
+import Ecluse.Core.Rules (PreparedRule (prepName), RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
 import Ecluse.Core.Rules.Render (renderInability, renderReason)
-import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
+import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Fact (Unread), Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Metrics (SweepResult (SweepExamined, SweepGuardSkipped, SweepKept))
 import Ecluse.Core.Version (Version, renderVersion)
@@ -134,12 +134,12 @@ readUpstream ports counters mount name stored = case smUpstream mount of
             case facts of
                 UpstreamCurrent _ -> pass
                 UpstreamAbsent ->
-                    auditInfo (sweepAudit ports) (renderPackageName name <> ": the public registry has no such package, so its stored copies are kept")
+                    auditInfo (sweepAudit ports) (renderPackageName name <> ": the public registry has no such package, so the availability denies stand aside for its stored copies")
                 UpstreamUnread why -> do
                     recordGap counters unreadUpstream
                     auditWarn
                         (sweepAudit ports)
-                        (renderPackageName name <> ": the public registry gave no current flags this cycle, so the availability denies keep its stored copies: " <> why)
+                        (renderPackageName name <> ": the public registry gave no current flags this cycle, so the availability denies stand aside for its stored copies: " <> why)
             pure (Just facts)
     _ -> pure Nothing
 
@@ -158,10 +158,16 @@ selectPackage counting ports counters mount upstream ctx name stored
     served = [storedVersion s | s <- stored, storedPresence s == VersionServed]
     decideAll evidence = do
         decide <- newEvaluator ctx (smRules mount)
-        catMaybes <$> traverse (decideVersion counting ports counters decide (withUpstream upstream evidence)) served
+        withoutAvailability <- newEvaluator ctx (filter ((`notElem` availabilityRuleNames) . prepName) (smRules mount))
+        let chosen ev = case (upstream, evAvailability ev) of
+                (Just _, Unread) -> withoutAvailability ev
+                _ -> decide ev
+        catMaybes <$> traverse (decideVersion counting ports counters chosen (withUpstream upstream evidence)) served
 
 {- An opted-in mount decides availability on the public registry's flag alone. The stored flag is
-whatever was true when the copy was made, so it never stands in for a public answer that is missing. -}
+whatever was true when the copy was made, so it never stands in for a public answer that is missing.
+When the public answer is missing, the two availability denies stand aside for that version rather
+than fail closed, so a lower deny such as an advisory one still decides it. -}
 withUpstream :: Maybe UpstreamFacts -> (Version -> RuleEvidence) -> Version -> RuleEvidence
 withUpstream upstream evidence version = case upstream of
     Nothing -> evidence version

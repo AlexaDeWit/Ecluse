@@ -228,14 +228,18 @@ stored package's current document from the public upstream, once per cycle, and 
 rules on the flags it serves. Every other rule still reads the store's metadata.
 
 - Only a flag the public registry serves deletes. A failed read, a cooldown, a `404`, or a version
-  the document no longer lists leaves the copy, because a missing answer is not a withdrawal.
+  the document no longer lists is not a withdrawal: the two availability denies stand aside for
+  that version, and the mount's other rules, advisory denies included, still decide it.
 - A failed read or cooldown logs a warning and counts in the cycle's summary line, so a long public
   outage shows up as a gap rather than as quiet. A `404` logs at info.
 - A flag the public registry has cleared keeps the copy, even when the store's metadata still
   carries it.
-- First-party names are never read and never deleted.
+- First-party names are never read and never deleted. Declare every private name in `firstParty`:
+  a private package that shares its name with a public one would otherwise be judged on the public
+  package's flags, and anyone who registers that name publicly could yank it.
 - The mount walks every stored package each cycle, not only the advisory candidates, because a
-  withdrawal can land on any of them. That costs one public read per stored package per cycle on
+  withdrawal can land on any of them. Only `dredger.fullWalk` keeps a cursor, so without it a
+  restart walks the mount again from its first bucket. That costs one public read per stored package per cycle on
   top of the store's own reads. A `429` backs the reads off that host as the gate's public reads
   do, so a throttled cycle leaves the names it could not read for the next one.
 - Deletion caps, consent, and the reassessment before each batch apply as for any other rule.

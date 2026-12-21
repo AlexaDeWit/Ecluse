@@ -548,9 +548,11 @@ place. The gate and the mirror worker evaluate the whole list. The composition r
 Dredger the rules that apply at revocation, and the engine itself takes no phase. That placement is
 why a serve path cannot drop a deny by naming the wrong phase.
 
-`DenyIfYanked` and `DenyIfDeprecated` require explicit admission-only reach.
-Stored metadata does not track later public availability changes, so revocation needs a distinct evidence composition mechanism.
-Boot refuses that reach until the [upstream revocation feature](https://github.com/AlexaDeWit/Ecluse/issues/1943) supplies it.
+`DenyIfYanked` and `DenyIfDeprecated` have no default reach, and boot refuses either rule until its
+`appliesTo` is stated. Stored metadata keeps the flags a copy had when it was made, so on a mount
+that states `[admission, revocation]` the Dredger reads each stored package's current public
+document and judges these two rules on the flags it serves. When no flag can be read for a
+version, the two rules stand aside for it and the rest of the list still decides.
 
 The design question is whether the Dredger can then delete a version the gate admits. It cannot, on
 the same evidence, and two load refusals are what hold that:

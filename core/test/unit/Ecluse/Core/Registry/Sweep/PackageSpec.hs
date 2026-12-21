@@ -31,6 +31,7 @@ import Ecluse.Core.Package (
     PackageName,
     mkPackageName,
     pkgEcosystem,
+    renderPackageName,
  )
 import Ecluse.Core.Registry.CachedDocument (pypiSimpleCached)
 import Ecluse.Core.Registry.Maintenance (
@@ -158,6 +159,15 @@ upstreamSpec = describe "the public registry's current flags at revocation" $
             let others = flaggedAs flag (sampleManifest name [mkVersion (pkgEcosystem name) "9.9"])
             (_, left, _, _) <- upstreamStep atRevocation name version (Just (flaggedAs flag current)) (PublicServes others)
             left `shouldBe` [version]
+
+        for_ [("a failed public read", PublicFails), ("a package the public registry no longer has", PublicAbsent), ("a version the public registry no longer lists", PublicServes (flaggedAs flag (sampleManifest name [mkVersion (pkgEcosystem name) "9.9"])))] $ \(label, answer) ->
+            it ("lets a lower deny still decide after " <> label) $ do
+                -- The availability deny ranks first, so failing closed on the missing flag would
+                -- stop every rule below it, an advisory deny included.
+                let lower = PrecededRule 100 AdmissionAndRevocation (DenyByIdentity (renderPackageName name))
+                (rec', left, _, _) <- upstreamStep (atRevocation <> [lower]) name version (Just current) answer
+                recResults rec' `shouldReturn` [SweepExamined, SweepDeleted]
+                left `shouldBe` []
 
         it "asks the public registry nothing for a first-party name" $ do
             store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name current}
