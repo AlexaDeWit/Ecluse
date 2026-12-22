@@ -14,10 +14,10 @@ import UnliftIO.Exception (throwIO, try)
 
 import Ecluse.Core.Cve (AdvisoryRange (..), CveLookup (cveCoveredNames), CveQueryFault (CveQueryFault))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
-import Ecluse.Core.Ecosystem (Ecosystem (Npm))
+import Ecluse.Core.Ecosystem (Ecosystem (Npm, RubyGems))
 import Ecluse.Core.Fault (TransportCause (TransportTimeout), transportFault)
 import Ecluse.Core.Osv.Types (UpperBound (Unbounded))
-import Ecluse.Core.Package (PackageName, unscopedName)
+import Ecluse.Core.Package (PackageName, mkPackageName, unscopedName)
 import Ecluse.Core.Registry.Adapter (adapterProjectName)
 import Ecluse.Core.Registry.Maintenance (
     ConsentVerdict (ConsentGranted, ConsentWithheld),
@@ -26,11 +26,13 @@ import Ecluse.Core.Registry.Maintenance (
     StoreCursor (writeCursor),
     StoreFacts (factBudget, factNameAlphabet),
     StoreFault (StoreFault, faultRetry, faultTransport),
-    StoreMaintenance (classifyStore, enumerateVersions, listPackagesIn, readStoreManifest, storeCursor, verifyConsent),
+    StoreMaintenance (classifyStore, deleteVersions, enumerateVersions, listPackagesIn, readStoreManifest, storeCursor, verifyConsent),
     StoreObservation (obVerifyConsent),
     StoredVersion,
+    VersionOutcome (VersionRefused),
     meteredMaintenance,
     protocolFault,
+    storeRefusal,
     storedVersion,
  )
 import Ecluse.Core.Registry.Maintenance.Budget (
@@ -70,27 +72,28 @@ import Ecluse.Core.Registry.Sweep.Outcome (
     unreadUpstream,
  )
 import Ecluse.Core.Registry.Sweep.Types (
-    SweepMount (smConfigured, smFirstParty, smRuleDeps, smUpstream),
+    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smUpstream),
     SweepPacing (swpChunkPause, swpChunkSize, swpCyclePause, swpCycleWindow, swpDeletionCap, swpShape),
-    SweepPorts (sweepBudget, sweepDelay),
+    SweepPorts (sweepBudget, sweepDelay, sweepNow),
     SweepShape (SweepCandidates, SweepEverything),
     deletingCache,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamSilent), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamSilent, UpstreamYanked), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits), recheckedEvery, yankListEvidence)
 import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase), prepare)
 import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh))
-import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss))
-import Ecluse.Core.Version (Version)
+import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss, DenyIfYanked))
+import Ecluse.Core.Version (Version, mkVersion)
 import Ecluse.Test.Cve (countingCoveredNames, fakeCveLookup, unscoredEpssCases)
 import Ecluse.Test.Maintenance (
     FakeStore (fakeMaintenance, fakeObservation, readFakeContents, readFakeCursor),
     FakeStoreConfig (..),
     defaultFakeStoreConfig,
+    heldVersions,
     newFakeStore,
     seededStoreConfig,
     withBucket,
  )
-import Ecluse.Test.Package (npmVersion, unscopedNpm)
+import Ecluse.Test.Package (npmVersion, sampleManifest, unscopedNpm)
 import Ecluse.Test.Rules (atDefaultPrecedence, denyRule, inertRuleDeps, servingRuleDeps, shippedRemediation, staticAdvisoryDatabase)
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 import Ecluse.Test.Sweep (
@@ -449,7 +452,35 @@ upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
             let probing = (walkAnswering (const (gateSpend (recGateFor rec' pacedScope) ListingPage $> UpstreamSilent))){uwOutpaces = outpaces}
             void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [denyRule] []){smUpstream = Just (UpstreamEvidence (pure probing))}])
             take 1 <$> recBudgetWaits rec' `shouldReturn` [expected]
+    it "deletes a stored gem version only where the list marks it and the gem's document has dropped it" $ do
+        -- 13.0.4 lost one platform's file, and 12.0.0 is missing from the document with no mark.
+        let versions = map (mkVersion RubyGems) ["12.0.0", "13.0.4", "13.0.5", "13.0.6"]
+            offered = sampleManifest rake (map (mkVersion RubyGems) ["13.0.4", "13.0.6"])
+            marked = Map.singleton rake (fromList ["13.0.4", "13.0.5"])
+        store <- newFakeStore (seededStoreConfig [(rake, versions), (mkPackageName RubyGems Nothing "rack", versions)]){fakeManifests = Map.singleton rake (sampleManifest rake versions)}
+        rules <- prepare inertRuleDeps [atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPorts generation
+        let evidence = yankListEvidence (const pass) (pure (Right marked)) (const (pure (Right offered)))
+            mount = (testMount (fakeMaintenance store) rules [DenyIfYanked]){smEcosystem = RubyGems, smUpstream = Just evidence}
+        outcome <- sweepCycle testPacing (recPorts rec') [mount]
+        outcomeHalt outcome `shouldBe` Nothing
+        tallyExamined (outcomeTally outcome) `shouldBe` 4
+        heldVersions rake store `shouldReturn` map (mkVersion RubyGems) ["12.0.0", "13.0.4", "13.0.6"]
+
+    it "tries a refused delete again next cycle, with no recheck due" $ do
+        let version = npmVersion "1.0.0"
+            name = unscopedNpm "left-pad"
+        store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name (sampleManifest name [version])}
+        attempts <- newIORef (0 :: Int)
+        rules <- prepare inertRuleDeps [atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPorts generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (pure (UpstreamYanked (fromList ["1.0.0"])))))))
+        let handle = fakeMaintenance store
+            refusing = handle{deleteVersions = \_ _ selected -> modifyIORef' attempts (+ 1) $> [(v, VersionRefused (storeRefusal "BUSY" "try later")) | v <- selected]}
+        replicateM_ 3 (sweepCycle testPacing (recPorts rec') [(testMount refusing rules [DenyIfYanked]){smUpstream = Just evidence}])
+        readIORef attempts `shouldReturn` 3
   where
+    rake = mkPackageName RubyGems Nothing "rake"
     withFault config = config{fakeFault = Just (protocolFault "the store stopped answering")}
     cycleWith open = do
         store <- seededStore

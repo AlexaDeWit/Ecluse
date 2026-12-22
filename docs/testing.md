@@ -1975,10 +1975,9 @@ A row with public evidence opts the mount into deletion on a public withdrawal: 
 name with the same synthetic document the mirror holds, flags unset. Its decisions match the row
 without public evidence, so the difference is one public read and decode per stored name, which
 the cycle counts and checks. The paced row waits 48 ms before each public answer, the mean measured
-for popular npm packages over one reused connection on 21 December 2026. RubyGems opts in
-`DenyIfYanked` alone and reads one list of yanks each cycle: a synthetic `/versions` file of 200,000
-gems in 25 MB, whose markers name a few stored gems at versions no store holds. That row therefore
-runs the default cycle, and its extra cost is the list's decode and one public read per marked gem.
+for popular npm packages over one reused connection on 21 December 2026. RubyGems reads one
+list of yanks each cycle: a synthetic `/versions` file of 200,000 gems in 25 MB, whose markers name a
+few stored gems at versions no store holds. That row therefore runs the default cycle, and its extra cost is the list's decode and one public read per marked gem.
 
 Each cycle is checked against counts derived from the inventory alone: the tally, the native calls
 per store and kind, the metered requests, the quota and chunk waits asked for, the cursor writes,

@@ -48,7 +48,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     recordMetric,
     recordTally,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead), availabilityRuleNames, upstreamAvailability)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead, uwRevisit), availabilityRuleNames, upstreamAvailability)
 import Ecluse.Core.Rules (PreparedRule (prepName), RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
 import Ecluse.Core.Rules.Render (renderInability, renderReason)
 import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Fact (Unread), Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
@@ -72,6 +72,7 @@ previewPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> 
 previewPackageGroup pacing ports counters mount public ctx name locations = do
     upstream <- readUpstream ports counters mount public name (concatMap snd locations)
     selections <- traverse (previewLocation ports counters mount upstream ctx name) locations
+    revisitWithdrawn public name (concat selections)
     chargePreview pacing ports counters (nubOrdOn (renderVersion . cdVersion) (concat selections))
     pure Nothing
 
@@ -122,6 +123,7 @@ sweepPackageGroup pacing ports counters mount public name locations = do
             let store = ssObserve (smStore located)
                 targetPorts = locatedPorts mount store ports
             selected <- selectPackage counting targetPorts counters located upstream ctx name stored >>= stillEligible targetPorts counters located name
+            revisitWithdrawn public name selected
             pure [Selection (cdVersion item) (condemnationMessage ports name item) (cdAdvisoryEtag item) | item <- selected]
     deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name) locations
 
@@ -149,6 +151,12 @@ readUpstream ports counters mount public name stored = case public of
                 UpstreamUnasked -> recordGap counters unreadUpstream
             pure (Just facts)
     _ -> pure Nothing
+
+{- A delete the backend refused, or a cache copy that waits for the mirror's to go, leaves a withdrawn
+copy behind. An evidence that spaces its full walks has to see the name again before the next one. -}
+revisitWithdrawn :: Maybe UpstreamWalk -> PackageName -> [Condemned] -> IO ()
+revisitWithdrawn public name condemned =
+    when (any ((`elem` availabilityRuleNames) . cdRule) condemned) (traverse_ (`uwRevisit` name) public)
 
 selectPackage :: Bool -> SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamFacts -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
 selectPackage counting ports counters mount upstream ctx name stored

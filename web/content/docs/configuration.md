@@ -438,10 +438,10 @@ to remove one. Other revocation rules can still condemn it.
 
 `appliesTo: [admission, revocation]` opts the mount into
 [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal): the Dredger
-reads the public registry's current flags for every stored package and deletes a copy the public
-registry now flags. A copy your builds installed can then disappear because its publisher withdrew
+reads the public registry's current flags for every stored package, once a day by default, and deletes
+a copy the public registry now flags. On RubyGems it reads the registry's one list of yanks instead. A copy your builds installed can then disappear because its publisher withdrew
 it, so set this only where you want the public registry to decide what your stores keep.
-RubyGems reports no yank flag in a gem's metadata, so the RubyGems mount refuses both rules.
+Of these two rules, a RubyGems mount accepts only `DenyIfYanked`, and only at both phases.
 These flags do not detect a malicious release removed from registry metadata.
 `DenyIfKnownMalicious` reads advisory evidence independently of these flags. A publisher
 deprecates or yanks a first-party release at the publication target. Écluse answers

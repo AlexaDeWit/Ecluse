@@ -58,6 +58,10 @@ data UpstreamWalk = UpstreamWalk
     -- ^ Whether this walk visits far more names than the cycle whose measure paces it.
     , uwCompleted :: IO ()
     -- ^ Record that the walk visited every name it was asked to, from the first bucket to the last.
+    , uwRevisit :: PackageName -> IO ()
+    {- ^ Have the next walk visit this name again, because this one chose to delete a withdrawn copy
+    of it and the store can still hold that copy.
+    -}
     }
 
 -- | One public read, whose failure keeps its cause.
@@ -77,11 +81,12 @@ documentEvidence wait readDocument = UpstreamEvidence $ do
             , uwUnread = Nothing
             , uwOutpaces = False
             , uwCompleted = pass
+            , uwRevisit = const pass
             }
 
 {- | Evidence that visits every name only once an interval has passed since the last walk that did.
-A walk between those visits only the names an earlier one asked about and got no answer for. The
-record lives in the returned value, so a fresh process always starts with a full walk.
+A walk between those visits only the names an earlier one got no answer for, and those whose
+withdrawn copy it chose to delete, until a walk finds nothing left to do for them. The record lives in the returned value, so a fresh process always starts with a full walk.
 -}
 recheckedEvery :: NominalDiffTime -> IO UTCTime -> UpstreamEvidence -> IO UpstreamEvidence
 recheckedEvery interval readClock evidence = opening <$> newIORef Recheck{rcCompleted = Nothing, rcOwed = mempty, rcFull = True}
@@ -92,25 +97,32 @@ recheckedEvery interval readClock evidence = opening <$> newIORef Recheck{rcComp
         walk <- ueOpen evidence
         let due = maybe True (elapsedSince opened) (rcCompleted held)
             wanted name = due || Set.member name (rcOwed held)
-        writeIORef record held{rcFull = due}
+        -- A full walk asks about every name again, and one that halts leaves the next one full.
+        writeIORef record held{rcFull = due, rcOwed = if due then mempty else rcOwed held}
         pure
             walk
                 { uwVisits = \name -> wanted name && uwVisits walk name
-                , uwRead = \name -> if wanted name then settling record name =<< uwRead walk name else pure UpstreamSilent
+                , uwRead = \name -> if wanted name then settling record name (uwRead walk name) else pure UpstreamSilent
                 , uwOutpaces = due && not (rcFull held)
                 , uwCompleted = when due (modifyIORef' record (\now -> now{rcCompleted = Just opened})) >> uwCompleted walk
+                , uwRevisit = \name -> owe record (Set.insert name) >> uwRevisit walk name
                 }
     -- A clock set back would otherwise hold the next full walk off for as long as the correction.
     elapsedSince opened earlier = let elapsed = diffUTCTime opened earlier in elapsed < 0 || elapsed >= interval
-    settling record name facts =
-        facts <$ modifyIORef' record (\now -> now{rcOwed = (if unanswered facts then Set.insert else Set.delete) name (rcOwed now)})
+    owe record change = modifyIORef' record (\now -> now{rcOwed = change (rcOwed now)})
+    -- Owed before the read, so a read that throws leaves the name owed.
+    settling record name reading = do
+        owe record (Set.insert name)
+        facts <- reading
+        unless (unanswered facts) (owe record (Set.delete name))
+        pure facts
 
 -- What one mount's walks leave for the next.
 data Recheck = Recheck
     { rcCompleted :: Maybe UTCTime
     -- ^ When the last full walk to reach the final bucket opened.
     , rcOwed :: Set PackageName
-    -- ^ The names whose last question the registry left unanswered.
+    -- ^ The names the registry left unanswered, or whose withdrawn copy the last visit chose to delete.
     , rcFull :: Bool
     -- ^ Whether the last walk was a full one, whose measure then paces this one.
     }
@@ -138,7 +150,7 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
         Refused -> unlisted stoppedAsking
         Unasked -> unlisted stoppedAsking
   where
-    unlisted why = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just why, uwOutpaces = False, uwCompleted = pass}
+    unlisted why = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just why, uwOutpaces = False, uwCompleted = pass, uwRevisit = const pass}
     listed patience yanks =
         UpstreamWalk
             { uwVisits = (`Map.member` yanks)
@@ -148,6 +160,7 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
             , uwUnread = Nothing
             , uwOutpaces = False
             , uwCompleted = pass
+            , uwRevisit = const pass
             }
 
 {- A listed version is withdrawn once the package's current document offers none of its files. A

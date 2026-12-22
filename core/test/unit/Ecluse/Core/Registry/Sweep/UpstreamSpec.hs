@@ -11,16 +11,18 @@ import Data.Aeson (Value (Null))
 import Data.Map.Strict qualified as Map
 import Data.Time (NominalDiffTime, UTCTime (UTCTime), addUTCTime, fromGregorian)
 import Test.Hspec
+import UnliftIO.Exception (throwIO, tryAny)
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Fault (RetryAfter (RetryAfter))
 import Ecluse.Core.Package (Availability (Available, Yanked), InvalidEntryKind (InvalidVersionManifest), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName, mkInvalidEntry, mkPackageName, pkgEcosystem, renderPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, recheckedEvery, refusalWaitPerWalk, upstreamAvailability, upstreamFacts, yankListEvidence)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwRevisit, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, recheckedEvery, refusalWaitPerWalk, upstreamAvailability, upstreamFacts, yankListEvidence)
 import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), Fact (Known, Unread), FailureAlignment (FailDeny), Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked))
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest, unscopedNpm)
+import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 import Ecluse.Test.Sweep (walkAnswering)
 
 spec :: Spec
@@ -204,6 +206,26 @@ recheckSpec = describe "a recheck on an interval" $ do
             if name == leftPadName then atomicModifyIORef' answers (\case next : rest -> (rest, next); [] -> ([], UpstreamAbsent)) else pure UpstreamAbsent
         visited <- forM [0, 3600, 7200, 10800] (walkAt >=> fullWalk)
         visited `shouldBe` [["left-pad", "lodash"], ["left-pad"], ["left-pad"], []]
+
+    it "asks again next cycle about a name whose read threw" $ do
+        throwing <- newIORef True
+        walkAt <- rechecking $ \_ -> do
+            throws <- readIORef throwing
+            if throws then throwIO (TestContractEscape "the reader threw") else pure UpstreamAbsent
+        first' <- walkAt 0
+        void (tryAny (uwRead first' leftPadName))
+        writeIORef throwing False
+        void (uwRead first' (unscopedNpm "lodash"))
+        uwCompleted first'
+        (walkAt 3600 >>= fullWalk) `shouldReturn` ["left-pad"]
+
+    it "visits a name again after a walk chose to delete its copy, until one does not" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        first' <- walkAt 0
+        void (fullWalk first')
+        uwRevisit first' leftPadName
+        visited <- forM [3600, 7200] (walkAt >=> fullWalk)
+        visited `shouldBe` [["left-pad"], []]
 
     it "repeats a recheck that never reached the last bucket" $ do
         walkAt <- rechecking (const (pure UpstreamAbsent))
