@@ -79,8 +79,8 @@ import Ecluse.Core.Registry.Sweep.Types (
     deletingCache,
  )
 import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamAbsent, UpstreamSilent, UpstreamYanked), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits), recheckedEvery, yankListEvidence)
-import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase), prepare)
-import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh))
+import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase, rdAdvisoryFreshness), prepare)
+import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh, AdvisoryUndated))
 import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), PrecededRule (PrecededRule), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss, DenyIfYanked), RuleReach (AdmissionAndRevocation))
 import Ecluse.Core.Version (Version, mkVersion)
 import Ecluse.Test.Cve (countingCoveredNames, fakeCveLookup, unscoredEpssCases)
@@ -496,6 +496,22 @@ upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
             traverse (`heldVersions` store) names
         held `shouldBe` [[[version], [version]], [[], [version]]]
         reverse <$> readIORef asked `shouldReturn` names <> take 1 names
+
+    it "asks again about a withdrawn copy an expired advisory push held back" $ do
+        let version = npmVersion "1.0.0"
+            name = unscopedNpm "left-pad"
+            condemning = servingRuleDeps (DbEtag "etag-1") (fakeCveLookup [("left-pad", advisory "MAL-2026-1" Nothing)])
+            configured = [DenyIfCve (DenyIfCveParams 8.0 FailDeny), DenyIfYanked]
+        store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name (sampleManifest name [version])}
+        asked <- newIORef (0 :: Int)
+        rules <- prepare condemning [PrecededRule 400 AdmissionAndRevocation (DenyIfCve (DenyIfCveParams 8.0 FailDeny)), atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPorts generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (modifyIORef' asked (+ 1) $> UpstreamYanked (fromList ["1.0.0"]))))))
+        -- The rules decided on a fresh push, and the hand-over reads one that has since expired.
+        let expired = condemning{rdAdvisoryFreshness = pure AdvisoryUndated}
+        replicateM_ 2 (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) rules configured){smRuleDeps = expired, smUpstream = Just evidence}])
+        heldVersions name store `shouldReturn` [version]
+        readIORef asked `shouldReturn` 2
 
     it "asks about a withdrawn copy once per recheck in a dry run, which deletes nothing" $ do
         let version = npmVersion "1.0.0"

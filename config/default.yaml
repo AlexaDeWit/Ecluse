@@ -375,8 +375,8 @@ dredger:
   # Seconds between full rechecks of the public registry, on a mount that opts DenyIfYanked
   # or DenyIfDeprecated into revocation. A full recheck reads one public document for each
   # stored package. Cycles between two of them ask only about packages the registry left
-  # unanswered or whose withdrawn copy the last cycle chose to delete, so a copy withdrawn
-  # upstream can stay this much longer. A value no longer
+  # unanswered, or whose withdrawn copy the last cycle chose to delete or could not decide
+  # on, so a copy withdrawn upstream can stay this much longer. A value no longer
   # than cyclePause rechecks every package each cycle. A rubygems mount reads its registry's
   # one list of yanks every cycle instead, so this key does not apply to it.
   withdrawalCheckInterval: 86400
