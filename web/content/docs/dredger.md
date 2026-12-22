@@ -246,10 +246,14 @@ yanks [in one list](#rubygems-yanks) instead.
   Against a simulated CodeArtifact store of 10,000 npm packages it took 29 minutes, 8 of them waiting
   on public reads of 48 ms each.
 - Between two full rechecks, a cycle asks the public registry only about packages it left unanswered,
-  and about packages with a withdrawn copy the cycle before chose to delete. Both denies stand aside for every other stored copy, so a withdrawn version can stay for the
+  and about packages whose withdrawn copy the last cycle set out to delete. A dry run asks about the
+  first kind only, so later cycles of a dry run that keeps running leave out the withdrawn copies the
+  recheck reported. Both denies stand aside for every other stored copy, so a withdrawn version can stay for the
   interval plus one cycle and its pause. Advisory and identity denies still run every cycle.
 - A value no longer than `cyclePause` rechecks every package each cycle. On npm, check the
   [request arithmetic](@/docs/operations.md#registry-limits-and-guidance) first.
+- A cycle that halts part way leaves the rest of the recheck to the next cycle, which asks again only
+  about packages it has yet to finish.
 - A restart starts with a full recheck, and so does each `--once` run, because the Dredger keeps the
   time of the last one in memory.
 - A `429` pauses the walk for the delay the registry asks for, then the same package is read again.
@@ -271,12 +275,14 @@ version only when `/versions` marks it and `/info` no longer offers any of its p
 
 - The mount keeps its candidate cycle: the marked gems join the advisory and identity-deny names, and
   no other name is walked or read from the public registry.
-- `/versions` was 25 MB on 21 December 2026, uncompressed, and listed 237 yanks of 55 gems. The
+- `/versions` was 25 MB on 21 December 2026, uncompressed, and held 237 yank markers on 55 gems. The
   Dredger streams it and keeps only the marked versions.
 - rubygems.org rebuilds the file without its markers at the start of each month. A yank that no
   completed read saw in its own month leaves the stored copy in place, for example one made in the
   last cycle of a month or while the Dredger was down across the change. To remove such a copy, deny
   it with `DenyByIdentity`.
+- An `/info` with a row this build cannot read, such as an unknown platform, confirms no yank. The
+  cycle logs a warning and counts a gap for that gem, and `DenyByIdentity` can still remove a copy.
 - When `/versions` cannot be read, the cycle logs a warning, counts one gap, and deletes nothing on
   a yank.
 

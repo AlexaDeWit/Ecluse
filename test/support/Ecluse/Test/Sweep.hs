@@ -55,7 +55,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     pairedStore,
     previewCache,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts, UpstreamWalk (UpstreamWalk, uwCompleted, uwOutpaces, uwRead, uwRevisit, uwUnread, uwVisits))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts, UpstreamWalk (UpstreamWalk, uwCompleted, uwOutpaces, uwRead, uwSettled, uwUnread, uwVisits))
 import Ecluse.Core.Rules (PreparedRule)
 import Ecluse.Core.Rules.Types (Rule)
 import Ecluse.Core.Security (Limits (maxVersionCount), defaultLimits)
@@ -164,7 +164,7 @@ withPrivateCache cache mount = mount{smStore = (smStore mount){ssPrivate = cache
 
 -- | A walk's public evidence that visits every stored name and answers each from a function.
 walkAnswering :: (PackageName -> IO UpstreamFacts) -> UpstreamWalk
-walkAnswering answer = UpstreamWalk{uwVisits = const True, uwRead = answer, uwUnread = Nothing, uwOutpaces = False, uwCompleted = pass, uwRevisit = const pass}
+walkAnswering answer = UpstreamWalk{uwVisits = const True, uwRead = answer, uwUnread = Nothing, uwOutpaces = False, uwCompleted = pass, uwSettled = const pass}
 
 {- A mount's store paired with a cache that holds nothing, so a case about the mirror alone reads
 the counts and lines that store produced. It answers every other call as the mirror does. -}

@@ -18,7 +18,7 @@ import Ecluse.Core.Fault (RetryAfter (RetryAfter))
 import Ecluse.Core.Package (Availability (Available, Yanked), InvalidEntryKind (InvalidVersionManifest), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName, mkInvalidEntry, mkPackageName, pkgEcosystem, renderPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwRevisit, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, recheckedEvery, refusalWaitPerWalk, upstreamAvailability, upstreamFacts, yankListEvidence)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwSettled, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, recheckedEvery, refusalWaitPerWalk, unanswered, upstreamAvailability, upstreamFacts, yankListEvidence)
 import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), Fact (Known, Unread), FailureAlignment (FailDeny), Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked))
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest, unscopedNpm)
@@ -215,23 +215,31 @@ recheckSpec = describe "a recheck on an interval" $ do
         first' <- walkAt 0
         void (tryAny (uwRead first' leftPadName))
         writeIORef throwing False
-        void (uwRead first' (unscopedNpm "lodash"))
+        settling first' (unscopedNpm "lodash")
         uwCompleted first'
         (walkAt 3600 >>= fullWalk) `shouldReturn` ["left-pad"]
 
-    it "visits a name again after a walk chose to delete its copy, until one does not" $ do
+    it "visits a name again until a walk settles it" $ do
         walkAt <- rechecking (const (pure UpstreamAbsent))
         first' <- walkAt 0
-        void (fullWalk first')
-        uwRevisit first' leftPadName
+        void (uwRead first' leftPadName)
+        settling first' (unscopedNpm "lodash")
+        uwCompleted first'
         visited <- forM [3600, 7200] (walkAt >=> fullWalk)
         visited `shouldBe` [["left-pad"], []]
 
-    it "repeats a recheck that never reached the last bucket" $ do
+    it "continues a recheck that halted, without asking again about the names it settled" $ do
         walkAt <- rechecking (const (pure UpstreamAbsent))
         halted <- walkAt 0
-        void (uwRead halted leftPadName)
-        (walkAt 3600 >>= fullWalk) `shouldReturn` ["left-pad", "lodash"]
+        settling halted leftPadName
+        visited <- forM [3600, 7200] (walkAt >=> fullWalk)
+        visited `shouldBe` [["lodash"], []]
+
+    it "starts over once the interval has passed, though the last recheck never finished" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        halted <- walkAt 0
+        settling halted leftPadName
+        (walkAt 86400 >>= fullWalk) `shouldReturn` ["left-pad", "lodash"]
 
     it "treats a clock set back as a recheck due" $ do
         walkAt <- rechecking (const (pure UpstreamAbsent))
@@ -253,10 +261,12 @@ recheckSpec = describe "a recheck on an interval" $ do
         evidence <- recheckedEvery 86400 (readIORef clock) (UpstreamEvidence (pure (walkAnswering answer)))
         pure (\at -> writeIORef clock (addUTCTime at start) >> ueOpen evidence)
     start = UTCTime (fromGregorian 2026 12 1) 0
+    -- What a cycle does with a name whose stored copies need no deletion.
+    settling walk name = uwRead walk name >>= \facts -> unless (unanswered facts) (uwSettled walk name)
     -- What a candidate cycle does with a walk that nothing halts: the names it visited.
     fullWalk walk = do
         let visited = filter (uwVisits walk) names
-        traverse_ (uwRead walk) visited
+        traverse_ (settling walk) visited
         map renderPackageName visited <$ uwCompleted walk
 
 describeFacts :: UpstreamFacts -> String

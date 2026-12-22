@@ -479,6 +479,18 @@ upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
             refusing = handle{deleteVersions = \_ _ selected -> modifyIORef' attempts (+ 1) $> [(v, VersionRefused (storeRefusal "BUSY" "try later")) | v <- selected]}
         replicateM_ 3 (sweepCycle testPacing (recPorts rec') [(testMount refusing rules [DenyIfYanked]){smUpstream = Just evidence}])
         readIORef attempts `shouldReturn` 3
+
+    it "asks about a withdrawn copy once per recheck in a dry run, which deletes nothing" $ do
+        let version = npmVersion "1.0.0"
+            name = unscopedNpm "left-pad"
+        store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name (sampleManifest name [version])}
+        asked <- newIORef (0 :: Int)
+        rules <- prepare inertRuleDeps [atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPortsUnder previewingReport generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (modifyIORef' asked (+ 1) $> UpstreamYanked (fromList ["1.0.0"]))))))
+        outcomes <- replicateM 3 (sweepCycle testPacing (recPorts rec') [(previewMount (fakeObservation store) rules [DenyIfYanked]){smUpstream = Just evidence}])
+        map (tallyDeleted . outcomeTally) outcomes `shouldBe` [1, 0, 0]
+        readIORef asked `shouldReturn` 1
   where
     rake = mkPackageName RubyGems Nothing "rake"
     withFault config = config{fakeFault = Just (protocolFault "the store stopped answering")}

@@ -89,7 +89,7 @@ ruleBlockRenderSpec = describe "blocked-rule remedies" $ do
             `shouldBe` T.unlines ([expected name reason | (_, name, reason) <- entries] <> ["mount rubygems has no adapter wired in this build"])
     it "moves a shared yank deny on npm only into the mounts that support it" $
         renderBootError (RuleBlockedOnMount Npm DenyIfYankedType "No yank flag.")
-            `shouldBe` "mount \"npm\" carries the rule DenyIfYanked, which the npm ecosystem blocks: No yank flag. A rule in shared rules reaches every mount. Move this type from shared rules into mounts.pypi.rules, mounts.rubygems.rules or mounts.cargo.rules, or disable its configured entry with enabled: false under mounts.npm.rules (ECLUSE_MOUNTS__NPM__RULES)."
+            `shouldBe` "mount \"npm\" carries the rule DenyIfYanked, which the npm ecosystem blocks: No yank flag. A rule in shared rules reaches every mount. Move this type from shared rules into mounts.pypi.rules or mounts.cargo.rules, or disable its configured entry with enabled: false under mounts.npm.rules (ECLUSE_MOUNTS__NPM__RULES)."
 
 refuseOnThrowSpec :: Spec
 refuseOnThrowSpec =

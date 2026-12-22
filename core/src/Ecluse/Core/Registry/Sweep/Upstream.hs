@@ -22,6 +22,7 @@ module Ecluse.Core.Registry.Sweep.Upstream (
     UpstreamFacts (..),
     upstreamFacts,
     upstreamAvailability,
+    unanswered,
 
     -- * The rules that read it
     readsUpstreamAvailability,
@@ -57,10 +58,10 @@ data UpstreamWalk = UpstreamWalk
     , uwOutpaces :: Bool
     -- ^ Whether this walk visits far more names than the cycle whose measure paces it.
     , uwCompleted :: IO ()
-    -- ^ Record that the walk visited every name it was asked to, from the first bucket to the last.
-    , uwRevisit :: PackageName -> IO ()
-    {- ^ Have the next walk visit this name again, because this one chose to delete a withdrawn copy
-    of it and the store can still hold that copy.
+    -- ^ Record that the walk ran from the first bucket to the last.
+    , uwSettled :: PackageName -> IO ()
+    {- ^ Record that the walk is done with a name: the registry owes it no answer, and a run that
+    deletes has no withdrawn copy of it left.
     -}
     }
 
@@ -81,53 +82,63 @@ documentEvidence wait readDocument = UpstreamEvidence $ do
             , uwUnread = Nothing
             , uwOutpaces = False
             , uwCompleted = pass
-            , uwRevisit = const pass
+            , uwSettled = const pass
             }
 
-{- | Evidence that visits every name only once an interval has passed since the last walk that did.
-A walk between those visits only the names an earlier one got no answer for, and those whose
-withdrawn copy it chose to delete, until a walk finds nothing left to do for them. The record lives in the returned value, so a fresh process always starts with a full walk.
+{- | Evidence that asks about every name once per interval. A recheck lasts until a walk reaches the
+final bucket, so one that halts continues where names are still unsettled. Walks between two rechecks
+visit only the names asked about and not settled. The record lives in the returned value, so a fresh
+process always starts a recheck.
 -}
 recheckedEvery :: NominalDiffTime -> IO UTCTime -> UpstreamEvidence -> IO UpstreamEvidence
-recheckedEvery interval readClock evidence = opening <$> newIORef Recheck{rcCompleted = Nothing, rcOwed = mempty, rcFull = True}
+recheckedEvery interval readClock evidence =
+    opening <$> newIORef Recheck{rcBegan = Nothing, rcOpen = True, rcSettled = mempty, rcOwed = mempty, rcFresh = True}
   where
     opening record = UpstreamEvidence $ do
         opened <- readClock
-        held <- readIORef record
+        previous <- readIORef record
         walk <- ueOpen evidence
-        let due = maybe True (elapsedSince opened) (rcCompleted held)
-            wanted name = due || Set.member name (rcOwed held)
-        -- A full walk asks about every name again, and one that halts leaves the next one full.
-        writeIORef record held{rcFull = due, rcOwed = if due then mempty else rcOwed held}
+        let fresh = maybe True (elapsedSince opened) (rcBegan previous)
+            held
+                | fresh = Recheck{rcBegan = Just opened, rcOpen = True, rcSettled = mempty, rcOwed = mempty, rcFresh = True}
+                | otherwise = previous{rcFresh = False}
+            wanted name
+                | rcOpen held = Set.notMember name (rcSettled held)
+                | otherwise = Set.member name (rcOwed held)
+        writeIORef record held
         pure
             walk
                 { uwVisits = \name -> wanted name && uwVisits walk name
-                , uwRead = \name -> if wanted name then settling record name (uwRead walk name) else pure UpstreamSilent
-                , uwOutpaces = due && not (rcFull held)
-                , uwCompleted = when due (modifyIORef' record (\now -> now{rcCompleted = Just opened})) >> uwCompleted walk
-                , uwRevisit = \name -> owe record (Set.insert name) >> uwRevisit walk name
+                , uwRead = \name -> if wanted name then owe record name >> uwRead walk name else pure UpstreamSilent
+                , uwOutpaces = fresh && not (rcFresh previous)
+                , uwCompleted = modifyIORef' record (\now -> now{rcOpen = False, rcSettled = mempty}) >> uwCompleted walk
+                , uwSettled = \name -> settle record name >> uwSettled walk name
                 }
-    -- A clock set back would otherwise hold the next full walk off for as long as the correction.
+    -- A clock set back would otherwise hold the next recheck off for as long as the correction.
     elapsedSince opened earlier = let elapsed = diffUTCTime opened earlier in elapsed < 0 || elapsed >= interval
-    owe record change = modifyIORef' record (\now -> now{rcOwed = change (rcOwed now)})
     -- Owed before the read, so a read that throws leaves the name owed.
-    settling record name reading = do
-        owe record (Set.insert name)
-        facts <- reading
-        unless (unanswered facts) (owe record (Set.delete name))
-        pure facts
+    owe record name = modifyIORef' record (\now -> now{rcOwed = Set.insert name (rcOwed now)})
+    settle record name = modifyIORef' record $ \now ->
+        now
+            { rcOwed = Set.delete name (rcOwed now)
+            , rcSettled = if rcOpen now then Set.insert name (rcSettled now) else rcSettled now
+            }
 
 -- What one mount's walks leave for the next.
 data Recheck = Recheck
-    { rcCompleted :: Maybe UTCTime
-    -- ^ When the last full walk to reach the final bucket opened.
+    { rcBegan :: Maybe UTCTime
+    -- ^ When the latest recheck's first walk opened.
+    , rcOpen :: Bool
+    -- ^ Whether that recheck has still to reach the final bucket.
+    , rcSettled :: Set PackageName
+    -- ^ The names an open recheck is done with.
     , rcOwed :: Set PackageName
-    -- ^ The names the registry left unanswered, or whose withdrawn copy the last visit chose to delete.
-    , rcFull :: Bool
-    -- ^ Whether the last walk was a full one, whose measure then paces this one.
+    -- ^ The names asked about and not settled since.
+    , rcFresh :: Bool
+    -- ^ Whether the last walk began a recheck, whose measure then paces this one.
     }
 
--- Whether the registry has still to say anything about the package.
+-- | Whether the registry has still to say anything about the package.
 unanswered :: UpstreamFacts -> Bool
 unanswered = \case
     UpstreamUnread _ -> True
@@ -150,7 +161,7 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
         Refused -> unlisted stoppedAsking
         Unasked -> unlisted stoppedAsking
   where
-    unlisted why = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just why, uwOutpaces = False, uwCompleted = pass, uwRevisit = const pass}
+    unlisted why = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just why, uwOutpaces = False, uwCompleted = pass, uwSettled = const pass}
     listed patience yanks =
         UpstreamWalk
             { uwVisits = (`Map.member` yanks)
@@ -160,7 +171,7 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
             , uwUnread = Nothing
             , uwOutpaces = False
             , uwCompleted = pass
-            , uwRevisit = const pass
+            , uwSettled = const pass
             }
 
 {- A listed version is withdrawn once the package's current document offers none of its files. A

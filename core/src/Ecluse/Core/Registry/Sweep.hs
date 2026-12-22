@@ -85,7 +85,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     stTally,
     walkMarkerOf,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueOpen), UpstreamFacts (UpstreamSilent), UpstreamWalk (UpstreamWalk, uwCompleted, uwOutpaces, uwRead, uwRevisit, uwUnread, uwVisits))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueOpen), UpstreamFacts (UpstreamSilent), UpstreamWalk (UpstreamWalk, uwCompleted, uwOutpaces, uwRead, uwSettled, uwUnread, uwVisits))
 import Ecluse.Core.Registry.Sweep.Walk (
     BucketNames (BucketFaulted, BucketOverflowed, BucketRead, BucketUnsplittable),
     resumeAfter,
@@ -321,7 +321,7 @@ openUpstream ports counters mount = forM (smUpstream mount) $ \evidence -> do
             )
     pure walk
   where
-    unopened thrown = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just (displayExceptionT thrown), uwOutpaces = False, uwCompleted = pass, uwRevisit = const pass}
+    unopened thrown = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just (displayExceptionT thrown), uwOutpaces = False, uwCompleted = pass, uwSettled = const pass}
 
 {- One name of a bucket: the chunk pause falls here, before the enumeration reads, so a pause
 never lands between the two locations of a single name. -}

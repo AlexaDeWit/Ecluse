@@ -48,7 +48,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     recordMetric,
     recordTally,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead, uwRevisit), availabilityRuleNames, upstreamAvailability)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead, uwSettled), availabilityRuleNames, unanswered, upstreamAvailability)
 import Ecluse.Core.Rules (PreparedRule (prepName), RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
 import Ecluse.Core.Rules.Render (renderInability, renderReason)
 import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Fact (Unread), Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
@@ -72,7 +72,7 @@ previewPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> 
 previewPackageGroup pacing ports counters mount public ctx name locations = do
     upstream <- readUpstream ports counters mount public name (concatMap snd locations)
     selections <- traverse (previewLocation ports counters mount upstream ctx name) locations
-    revisitWithdrawn public name (concat selections)
+    settleName public upstream name
     chargePreview pacing ports counters (nubOrdOn (renderVersion . cdVersion) (concat selections))
     pure Nothing
 
@@ -118,14 +118,19 @@ sweepPackageGroup pacing ports counters mount public name locations = do
     -- One public read serves both stores and every reassessment of a batch, so a name costs the
     -- public registry one request a cycle however many times its copies are decided.
     upstream <- readUpstream ports counters mount public name (concatMap snd locations)
+    withdrawn <- newIORef False
     let select counting located stored = do
             ctx <- mkEvalContext (sweepNow ports) (sweepAdvisoryEtag ports (smEcosystem mount))
             let store = ssObserve (smStore located)
                 targetPorts = locatedPorts mount store ports
             selected <- selectPackage counting targetPorts counters located upstream ctx name stored >>= stillEligible targetPorts counters located name
-            revisitWithdrawn public name selected
+            when (any ((`elem` availabilityRuleNames) . cdRule) selected) (writeIORef withdrawn True)
             pure [Selection (cdVersion item) (condemnationMessage ports name item) (cdAdvisoryEtag item) | item <- selected]
-    deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name) locations
+    halt <- deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name) locations
+    -- The backend can refuse a delete, and a cache copy waits for the mirror's to go, so a withdrawn
+    -- copy stays unsettled until a walk finds none.
+    left <- readIORef withdrawn
+    halt <$ unless (left || isJust halt) (settleName public upstream name)
 
 {- The public registry's current flags for a name the mount would decide. A mount that did not opt
 in, a first-party name, and a name with no served copy cost the registry nothing. -}
@@ -152,11 +157,10 @@ readUpstream ports counters mount public name stored = case public of
             pure (Just facts)
     _ -> pure Nothing
 
-{- A delete the backend refused, or a cache copy that waits for the mirror's to go, leaves a withdrawn
-copy behind. An evidence that spaces its full walks has to see the name again before the next one. -}
-revisitWithdrawn :: Maybe UpstreamWalk -> PackageName -> [Condemned] -> IO ()
-revisitWithdrawn public name condemned =
-    when (any ((`elem` availabilityRuleNames) . cdRule) condemned) (traverse_ (`uwRevisit` name) public)
+{- Tell the evidence the walk is done with a name the registry answered for, or was never asked about.
+A name left unsettled is visited again next cycle rather than at the evidence's next recheck. -}
+settleName :: Maybe UpstreamWalk -> Maybe UpstreamFacts -> PackageName -> IO ()
+settleName public upstream name = unless (any unanswered upstream) (traverse_ (`uwSettled` name) public)
 
 selectPackage :: Bool -> SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamFacts -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
 selectPackage counting ports counters mount upstream ctx name stored

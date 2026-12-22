@@ -31,7 +31,7 @@ import Ecluse.Config (
 import Ecluse.Config.Resolve (mountDocRef, mountKeyRef)
 import Ecluse.Core.Credential (Secret)
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
-import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterFirstParty, adapterRuleBlocks), adapterFor)
+import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterFirstParty, adapterRevocationOnly, adapterRuleBlocks), adapterFor)
 import Ecluse.Core.Registry.FirstParty (FirstPartyDeclaration (FirstPartyDeclaration), FirstPartyNames (namesListNoun))
 import Ecluse.Core.Registry.Maintenance.Upstream (
     ExternalConnection (externalConnectionText),
@@ -400,7 +400,7 @@ firstPartyListNoun eco = case adapterFirstParty <$> adapterFor eco of
 
 -- Move a blocked shared rule into the rules of every mount whose adapter supports its type.
 sharedRuleRemedy :: RuleType -> Text
-sharedRuleRemedy ty = case [mountDocRef eco "rules" | eco <- Universe.universe, Just adapter <- [adapterFor eco], Map.notMember ty (adapterRuleBlocks adapter)] of
+sharedRuleRemedy ty = case [mountDocRef eco "rules" | eco <- Universe.universe, Just adapter <- [adapterFor eco], Map.notMember ty (adapterRuleBlocks adapter), Map.notMember ty (adapterRevocationOnly adapter)] of
     [] -> "Remove this type from shared rules"
     supporting -> "Move this type from shared rules into " <> joinAlternatives supporting
 
