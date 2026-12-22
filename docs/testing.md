@@ -1959,7 +1959,9 @@ calls of a full walk in seconds.
 | 1,000 and 10,000 names | Ten populated buckets of the ecosystem's alphabet | Default cycle | 100 names | 2 |
 | 1,000 and 10,000 names, unpaced | As above | Full walk | 20,000 names | 1 |
 | 1,000 and 10,000 names, unpaced, with public evidence, not RubyGems | As above | Full walk | 20,000 names | 1 |
+| 10,000 names, unpaced, with public evidence, RubyGems only | As above | Default cycle | 100 names | 2 |
 | 1,000 names | As above | Full walk | 20,000 names | 1 |
+| 1,000 names, with public evidence, npm only | As above | Full walk | 20,000 names | 1 |
 | 10,000 names, npm only | As above | Full walk | 20,000 names | 1 |
 
 In the larger stores, 90% of names hold 10 versions, 9% hold 100, and 1% hold 1,000. The mirror
@@ -1972,7 +1974,11 @@ A row with public evidence opts the mount into deletion on a public withdrawal: 
 `DenyIfYanked` and `DenyIfDeprecated` at both phases, and the public registry answers each stored
 name with the same synthetic document the mirror holds, flags unset. Its decisions match the row
 without public evidence, so the difference is one public read and decode per stored name, which
-the cycle counts and checks. RubyGems refuses both rules, so it has no such row.
+the cycle counts and checks. The paced row waits 48 ms before each public answer, the mean measured
+for popular npm packages over one reused connection on 21 December 2026. RubyGems opts in
+`DenyIfYanked` alone and reads one list of yanks each cycle: a synthetic `/versions` file of 200,000
+gems in 25 MB, whose markers name a few stored gems at versions no store holds. That row therefore
+runs the default cycle, and its extra cost is the list's decode and one public read per marked gem.
 
 Each cycle is checked against counts derived from the inventory alone: the tally, the native calls
 per store and kind, the metered requests, the quota and chunk waits asked for, the cursor writes,
@@ -1990,7 +1996,7 @@ out.
 | Field | Meaning |
 |---|---|
 | `paced` | Whether the row served its waits and the fixture delay |
-| `public_evidence` | Whether the mount read the public registry's current flags, one read for each stored name |
+| `public_evidence` | Whether the mount read the public registry's current flags. A row that reads one public document for each stored name, or one list and the documents it names on RubyGems |
 | `wall_seconds`, `cpu_seconds` | The whole cycle, with every wait a paced row serves. An unpaced row serves none |
 | `active_seconds` | Wall time less the quota waits, chunk pauses, and fixture delay |
 | `allocated_bytes` | Bytes allocated during the cycle, the fixture's documents and the counters included |
@@ -2004,6 +2010,7 @@ out.
 
 The group runs default cycles and unpaced full walks for inventories of 1,000 and 10,000 names in each ecosystem,
 and unpaced full walks with public evidence at both sizes for npm, PyPI, and Cargo.
+It adds RubyGems' default cycle with its yank list at 10,000 names, and npm's paced full walk with public evidence at 1,000.
 It also runs each ecosystem's small control and paced full walk of 1,000 names.
 Only npm runs the paced full walk of 10,000 names.
 To skip the group in a local run, pass
