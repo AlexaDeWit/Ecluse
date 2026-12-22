@@ -167,6 +167,13 @@ commit a mirror setting instead. This command writes it to `.bundle/config`:
 bundle config set --local mirror.https://rubygems.org https://packages.example.com/rubygems/
 ```
 
+When Bundler does not find this setting, it downloads from rubygems.org without a warning, so check the proxy's logs
+after an install. Two common setups hide it:
+
+- Many Ruby projects list `.bundle` in `.gitignore`. Add the file with `git add -f .bundle/config`.
+- The official Ruby container images set `BUNDLE_APP_CONFIG`, so Bundler ignores the project's file there. Run the same
+  command inside the image.
+
 Configure the caller's Basic credentials through Bundler's credential settings or your approved secret provider. The
 [login script](@/docs/move-a-team.md#login) does the first. Keep credentials out of the Gemfile and committed Bundler
 configuration.

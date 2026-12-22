@@ -68,4 +68,6 @@ These are checks of the configured deployment. Do not disrupt a production upstr
 
 Before enabling removal, preview it against both the mirror and private cache. Follow [Remove blocked packages](@/docs/remove.md).
 
+{{ task_link(path="@/docs/move-a-team.md", title="Move a team to Écluse", description="Credentials, lockfiles, refused packages, and a rollout one repository at a time.") }}
+
 {{ next(path="@/docs/operate.md", title="Operate and upgrade Écluse") }}

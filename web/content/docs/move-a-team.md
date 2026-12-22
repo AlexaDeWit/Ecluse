@@ -31,7 +31,7 @@ Most package managers cannot fetch a short-lived credential themselves, and an e
 
 Do not use the registry vendor's own login command. `aws codeartifact login`, for example, points the package manager at CodeArtifact and so around Écluse.
 
-This is the script for AWS CodeArtifact. Your platform team owns its copy: fill in your own values, and delete the lines for tools you do not use. It writes the settings files directly, so none of the tools has to be installed first. It needs a POSIX shell, so on Windows run it inside WSL.
+This is the script for AWS CodeArtifact. Your platform team owns its copy: fill in your own values, and delete the lines for tools you do not use. It writes the settings files directly, so none of the tools has to be installed first. It needs a POSIX shell and writes to that shell's home directory, so on Windows run both the script and the package managers inside WSL.
 
 **registry-login**
 
@@ -93,10 +93,11 @@ Cargo finds a credential by registry name, not by host. The check stops a reposi
 Pick a repository with an active build, and work on a branch.
 
 1. Commit the registry address from the [client recipes](@/docs/connect.md), and never the credential. Remove any `credential-provider` line from the project's Cargo configuration. pip has no project settings file, so use an `--index-url` line in `requirements.txt` or set the address in the CI job.
-2. Remove the [other routes](@/docs/connect.md#bypass): per-scope registries, extra Python indexes, and settings that an earlier vendor login left in each developer's home directory.
+2. Remove the [other routes](@/docs/connect.md#bypass): per-scope registries, extra Python indexes, other `source` lines in a Gemfile, `registry` keys on Cargo dependencies, and settings that an earlier vendor login left in each developer's home directory.
 3. Update the lockfile as the table below says.
 4. Have the CI job run the same login under its own role before it installs.
 5. Install one of your private packages, then the whole project, with empty client caches.
+6. Before you merge, have every developer of the repository run the login, and add the Cargo lines if they use Cargo. Without a credential, their next install fails.
 
 ### Lockfiles {#lockfiles}
 
@@ -109,9 +110,9 @@ Some lockfiles hold download addresses, and a client can follow those straight p
 | Bun | Works unchanged. | Records Écluse's address. |
 | Yarn 1 | Downloads from the public registry. In `yarn.lock`, replace `https://registry.yarnpkg.com/` and `https://registry.npmjs.org/` with `https://packages.example.com/npm/`. | Records Écluse's address. |
 | uv | `uv sync --frozen` downloads from the public registry. Run `uv lock` once. | Records Écluse's address. |
-| Poetry | `poetry install` stops, because the new source changes the lockfile's hash. Run `poetry lock` once. | Records Écluse's address. |
+| Poetry | `poetry install` stops, because the new source changes the lockfile's hash. Run `poetry lock` once. If you replace another named source, first delete its `[package.source]` blocks from `poetry.lock`. | Records Écluse's address. |
 | Cargo | Works unchanged. | Unchanged. |
-| Bundler | Works unchanged with a [mirror setting](@/docs/connect.md#rubygems). Otherwise change the source in the Gemfile and run `bundle lock`. | Unchanged with a mirror setting. Otherwise records Écluse's address. |
+| Bundler | Works unchanged with a [mirror setting](@/docs/connect.md#rubygems) that CI and container images read too. Otherwise change the source in the Gemfile and run `bundle lock`. | Unchanged with a mirror setting. Otherwise records Écluse's address. |
 
 ## Settle the refusals {#refusals}
 
@@ -128,8 +129,8 @@ Usually the answer is an older version or a [reviewed exception](@/docs/exceptio
 Once the trial repository has merged, move the others, and then the places that no repository controls:
 
 - **Developer machines:** set the address at user level too. Commands outside a project, such as `npx` and `uvx`, never read a repository's settings.
-- **CI:** run the login in each job. A job that sets `NPM_CONFIG_USERCONFIG`, as `actions/setup-node` does when you give it a `registry-url`, reads that file instead of `~/.npmrc`. A CodeArtifact token outlives a short role session by default, so pass `--duration-seconds` when a job should hold it for less time.
-- **Cargo in CI and image builds:** the login does not cover Cargo, so write the same provider lines into the job's `~/.cargo/config.toml`. When the AWS CLI is not available, set `CARGO_REGISTRIES_ECLUSE_CREDENTIAL_PROVIDER=cargo:token` and supply the token in `CARGO_REGISTRIES_ECLUSE_TOKEN`.
+- **CI:** run the login in each job. A job that sets `NPM_CONFIG_USERCONFIG`, as `actions/setup-node` does when you give it a `registry-url`, reads that file instead of `~/.npmrc`, so leave `registry-url` out. A CodeArtifact token outlives a short role session by default, so pass `--duration-seconds` when a job should hold it for less time.
+- **Cargo in CI and image builds:** the login does not cover Cargo, so write the same provider lines into the job's `$CARGO_HOME/config.toml`. That is `~/.cargo/config.toml` by default, and `/usr/local/cargo/config.toml` in the official Rust images. When the AWS CLI is not available, set `CARGO_REGISTRIES_ECLUSE_CREDENTIAL_PROVIDER=cargo:token` and supply the token in `CARGO_REGISTRIES_ECLUSE_TOKEN`.
 - **Image builds:** mount the client settings files as build secrets. A build argument stays in the image history.
 - **Dependency update bots:** a bot needs a network path to Écluse and a credential it can renew. Check both before you rely on it.
 - **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. Écluse supports Bundler but not `gem install`. List the ones you use.
@@ -153,6 +154,10 @@ Tell developers to run the login and try again before they report a refused pack
 
 ## Go back {#rollback}
 
-Revert the commit that set the address, and remove any user-level address. Where the [lockfile table](#lockfiles) says that a tool records Écluse's address, regenerate that lockfile against the registry you return to.
+Revert the commit that set the address, and remove any user-level address. Where the [lockfile table](#lockfiles) says that a tool records Écluse's address, change that lockfile back too:
+
+- **npm, Bun and Yarn 1:** replace `https://packages.example.com/npm/` in the lockfile with the old registry's address. A lockfile made from nothing can move you to newer versions.
+- **uv and Bundler:** run `uv lock` or `bundle lock`.
+- **Poetry:** delete each `[package.source]` block that names `ecluse` from `poetry.lock`, then run `poetry lock`. Otherwise Poetry stops with `Repository "ecluse" does not exist`.
 
 {{ next(path="@/docs/operate.md", title="Operate and upgrade Écluse") }}
