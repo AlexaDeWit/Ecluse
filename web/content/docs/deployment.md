@@ -372,7 +372,7 @@ Edge authentication to the proxy has two modes:
    ```ini
    # ~/.npmrc
    registry=https://ecluse.example.internal/npm/
-   //ecluse.example.internal/npm/:_authToken=${NPM_EDGE_TOKEN}
+   //ecluse.example.internal/npm/:_authToken=<the edge token>
    ```
 
    A Python client sends the same token as an HTTP Basic **password**, under any username it

@@ -2,7 +2,7 @@
 title = "Move a team to Écluse"
 description = "Move a team from public registries to Écluse one repository at a time, with credentials that developers renew in one step."
 
-weight = 28
+weight = 54
 
 [extra]
 nav_title = "Move a team"
@@ -11,11 +11,13 @@ kind = "Guide"
 reference = "/docs/deployment/#edge-authentication-and-client-credentials"
 +++
 
-Follow this guide once the proxy runs and you have [a client recipe](@/docs/connect.md) for each package manager. It moves one repository first, so you meet missing credentials, old lockfiles and refused packages before the whole team does.
+Follow this guide once the proxy runs, [its checks](@/docs/verify.md) pass, and you have [a client recipe](@/docs/connect.md) for each package manager. It moves one repository first, so you meet missing credentials, old lockfiles and refused packages before the whole team does.
 
-The credential steps apply when a mount has a private registry. On a public-only mount, skip to [the trial](#trial).
+The credential steps apply when a mount has a private registry. On a public-only mount, skip [the login](#login).
 
 ## Check the ground {#before}
+
+Check each of these before you change a repository, because the move depends on all of them:
 
 - The private read repository has no public registry behind it, directly or through another repository. Écluse trusts what it reads there.
 - Your own package names are declared [first-party](@/docs/private-packages.md#names).
@@ -29,7 +31,7 @@ Most package managers cannot fetch a short-lived credential themselves, and an e
 
 Do not use the registry vendor's own login command. `aws codeartifact login`, for example, points the package manager at CodeArtifact and so around Écluse.
 
-This is the script for AWS CodeArtifact. Your platform team owns its copy: fill in the four values, and delete the blocks for tools you do not use.
+This is the script for AWS CodeArtifact. Your platform team owns its copy: fill in your own values, and delete the lines for tools you do not use. It writes the settings files directly, so none of the tools has to be installed first. It needs a POSIX shell, so on Windows run it inside WSL.
 
 **registry-login**
 
@@ -37,38 +39,37 @@ This is the script for AWS CodeArtifact. Your platform team owns its copy: fill 
 #!/bin/sh
 set -eu
 umask 077
-cd "$HOME"   # a cloned repository's own settings must not take part
+cd "$HOME"
 host=packages.example.com
 token=$(aws codeartifact get-authorization-token --domain acme \
   --domain-owner 123456789012 --region us-east-1 \
   --query authorizationToken --output text)
-has() { command -v "$1" >/dev/null; }
+
+# put FILE START REST: replace the line that begins with START, keep the others
+put() {
+  touch "$1"
+  { awk -v start="$2" 'index($0, start) != 1' "$1"
+    printf '%s\n' "$2$3"; } > "$1.$$"
+  mv "$1.$$" "$1"
+}
 
 # pip, uv and Poetry
-touch .netrc
-{ grep -v "^machine $host " .netrc || true
-  echo "machine $host login aws password $token"; } > .netrc.new
-mv .netrc.new .netrc
+put .netrc "machine $host " "login aws password $token"
 
 # npm, pnpm, Bun and Yarn 1
-if has npm; then npm config set --location=user "//$host/npm/:_authToken=$token"; fi
+put .npmrc "//$host/npm/:_authToken=" "$token"
 
-# Bundler. Its output is hidden because it prints the old token.
-if has bundle; then
-  bundle config set --global "https://$host/rubygems/" "aws:$token" >/dev/null 2>&1
-  chmod 600 .bundle/config
-fi
+# Yarn 2 and later. It reads one npmRegistries entry, so add any other registry here.
+put .yarnrc.yml "npmRegistries: {\"//$host/npm\": " \
+  "{npmAlwaysAuth: true, npmAuthToken: \"$token\"}}"
 
-# Yarn 4. Yarn 1 would accept this line and do nothing useful with it.
-if has yarn; then case $(yarn --version) in
-  1.*) echo "Yarn 4 was not set up: this machine's yarn is version 1" >&2 ;;
-  *) yarn config set --home "npmRegistries[\"//$host/npm\"]" --json \
-       "{\"npmAlwaysAuth\":true,\"npmAuthToken\":\"$token\"}" >/dev/null
-     chmod 600 .yarnrc.yml ;;
-esac; fi
+# Bundler writes a dot in a host name as __ and a hyphen as ___
+mkdir -p .bundle
+key=$(echo "$host" | sed 's/\./__/g; s/-/___/g' | tr '[:lower:]' '[:upper:]')
+put .bundle/config "BUNDLE_$key: " "\"aws:$token\""
 ```
 
-A developer runs it once a day, because a CodeArtifact token lasts 12 hours by default. When AWS reports that their sign-in has ended, they run `aws sso login` first. The script sets credentials and no addresses, so running it moves nobody to Écluse.
+A developer runs it once a day, because a CodeArtifact token lasts 12 hours by default. When AWS reports that their sign-in has ended, they sign in again first, with `aws sso login` if you use IAM Identity Center. The script sets credentials and no addresses, so running it moves nobody to Écluse.
 
 Cargo can fetch its own token, so it needs no daily step. Each developer adds this once:
 
@@ -79,20 +80,19 @@ Cargo can fetch its own token, so it needs no daily step. Each developer adds th
 credential-provider = ["cargo:token-from-stdout", "sh", "-c", '''[ "$CARGO_REGISTRY_INDEX_URL" = "sparse+https://packages.example.com/cargo/" ] || { echo "not our registry: $CARGO_REGISTRY_INDEX_URL" >&2; exit 1; }; exec aws codeartifact get-authorization-token --domain acme --domain-owner 123456789012 --region us-east-1 --query authorizationToken --output text''']
 ```
 
-Cargo finds a credential by registry name, not by host. The check stops a repository that reuses the name `ecluse` for another address from receiving the token.
+Cargo finds a credential by registry name, not by host. The check stops a repository that reuses the name `ecluse` for another address from receiving the token. A project must not set `credential-provider` for `ecluse` as well, because Cargo stops when one file holds a string and the other a list.
 
 ### Know what the token can do {#token}
 
 - **It carries the developer's own access.** A CodeArtifact token can do whatever that AWS identity can do in the domain, including reading the private repository directly. Give developers a read-only role, and publish from CI.
-- **It stays on disk until it expires.** The script writes files that only their owner can read. If `~/.npmrc` is a link into a dotfiles repository, the token lands in that repository, so move the link first.
-- **Other users of the same machine can see it briefly.** The npm, Bundler and Yarn lines pass the token as a command argument.
+- **It stays on disk until it expires.** The script writes files that only their owner can read. Where a settings file is a link into a dotfiles repository, the script replaces the link with a plain file. It does not do that for a linked `~/.bundle` directory, so remove that link first.
 - **Do not hand it out in an environment variable that a repository's settings read.** A cloned repository can name its own registry beside that variable and receive the token.
 
 ## Try one repository {#trial}
 
 Pick a repository with an active build, and work on a branch.
 
-1. Commit the registry address from the [client recipes](@/docs/connect.md), and never the credential. pip has no project settings file, so use an `--index-url` line in `requirements.txt` or set the address in the CI job.
+1. Commit the registry address from the [client recipes](@/docs/connect.md), and never the credential. Remove any `credential-provider` line from the project's Cargo configuration. pip has no project settings file, so use an `--index-url` line in `requirements.txt` or set the address in the CI job.
 2. Remove the [other routes](@/docs/connect.md#bypass): per-scope registries, extra Python indexes, and settings that an earlier vendor login left in each developer's home directory.
 3. Update the lockfile as the table below says.
 4. Have the CI job run the same login under its own role before it installs.
@@ -104,12 +104,12 @@ Some lockfiles hold download addresses, and a client can follow those straight p
 
 | Tool | A lockfile made against the public registry | After the move |
 | --- | --- | --- |
-| npm | Works when its addresses are on `registry.npmjs.org`. For any other host, set `replace-registry-host=always` in `.npmrc`, or npm 10 downloads from that host and npm 12 refuses. | Records Écluse's address, unless `.npmrc` sets `omit-lockfile-registry-resolved=true`. |
+| npm | Works when its addresses are on `registry.npmjs.org`. For addresses on `registry.yarnpkg.com`, set `replace-registry-host=always` in `.npmrc`. For a registry that serves npm under a path, such as CodeArtifact, replace the whole address prefix with `https://packages.example.com/npm/`. Otherwise npm 10 downloads from the old host and npm 12 refuses. | Records Écluse's address, unless `.npmrc` sets `omit-lockfile-registry-resolved=true`. |
 | pnpm and Yarn 4 | Holds no registry address. | Unchanged. |
 | Bun | Works unchanged. | Records Écluse's address. |
-| Yarn 1 | Downloads from the public registry. Replace the host in `yarn.lock`. | Records Écluse's address. |
+| Yarn 1 | Downloads from the public registry. In `yarn.lock`, replace `https://registry.yarnpkg.com/` and `https://registry.npmjs.org/` with `https://packages.example.com/npm/`. | Records Écluse's address. |
 | uv | `uv sync --frozen` downloads from the public registry. Run `uv lock` once. | Records Écluse's address. |
-| Poetry | Works once `pyproject.toml` names Écluse as a source. | Records Écluse's address. |
+| Poetry | `poetry install` stops, because the new source changes the lockfile's hash. Run `poetry lock` once. | Records Écluse's address. |
 | Cargo | Works unchanged. | Unchanged. |
 | Bundler | Works unchanged with a [mirror setting](@/docs/connect.md#rubygems). Otherwise change the source in the Gemfile and run `bundle lock`. | Unchanged with a mirror setting. Otherwise records Écluse's address. |
 
@@ -125,12 +125,14 @@ Usually the answer is an older version or a [reviewed exception](@/docs/exceptio
 
 ## Bring in the rest {#rollout}
 
-- **Developer machines:** set the address at user level too. Commands outside a project, such as `npx`, `uvx` and `gem install`, never read a repository's settings.
-- **CI:** run the login in each job. A CodeArtifact token outlives a short role session by default, so pass `--duration-seconds` when a job should hold it for less time.
-- **Cargo in CI and image builds:** when the AWS CLI is not available, set `CARGO_REGISTRIES_ECLUSE_CREDENTIAL_PROVIDER=cargo:token` and supply the token in `CARGO_REGISTRIES_ECLUSE_TOKEN`.
+Once the trial repository has merged, move the others, and then the places that no repository controls:
+
+- **Developer machines:** set the address at user level too. Commands outside a project, such as `npx` and `uvx`, never read a repository's settings.
+- **CI:** run the login in each job. A job that sets `NPM_CONFIG_USERCONFIG`, as `actions/setup-node` does when you give it a `registry-url`, reads that file instead of `~/.npmrc`. A CodeArtifact token outlives a short role session by default, so pass `--duration-seconds` when a job should hold it for less time.
+- **Cargo in CI and image builds:** the login does not cover Cargo, so write the same provider lines into the job's `~/.cargo/config.toml`. When the AWS CLI is not available, set `CARGO_REGISTRIES_ECLUSE_CREDENTIAL_PROVIDER=cargo:token` and supply the token in `CARGO_REGISTRIES_ECLUSE_TOKEN`.
 - **Image builds:** mount the client settings files as build secrets. A build argument stays in the image history.
 - **Dependency update bots:** a bot needs a network path to Écluse and a credential it can renew. Check both before you rely on it.
-- **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. List the ones you use.
+- **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. Écluse supports Bundler but not `gem install`. List the ones you use.
 
 When every repository has moved, [block direct access](@/docs/deployment.md#locking-down-ci-egress) from CI to the public registries. Until you do, Écluse is a convention that any client setting can undo. The same is true of laptops for as long as they can reach those registries.
 
@@ -153,4 +155,4 @@ Tell developers to run the login and try again before they report a refused pack
 
 Revert the commit that set the address, and remove any user-level address. Where the [lockfile table](#lockfiles) says that a tool records Écluse's address, regenerate that lockfile against the registry you return to.
 
-{{ next(path="@/docs/verify.md", title="Verify your deployment") }}
+{{ next(path="@/docs/operate.md", title="Operate and upgrade Écluse") }}

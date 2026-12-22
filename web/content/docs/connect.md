@@ -36,11 +36,47 @@ own user-level settings, keyed to the proxy's address, and out of the project. T
 [login script](@/docs/move-a-team.md#login) writes it there. pnpm 10.34.2 and later ignore a credential that a
 project's `.npmrc` takes from an environment variable.
 
+**~/.npmrc**
+
+```ini
+//packages.example.com/npm/:_authToken=<the caller's token>
+```
+
+**~/.yarnrc.yml, for Yarn 2 and later**
+
+```yaml
+npmRegistries:
+  "//packages.example.com/npm":
+    npmAlwaysAuth: true
+    npmAuthToken: "<the caller's token>"
+```
+
 Check each client's active registry settings, including project and scope overrides.
 
 ## Python clients {#python}
 
-Use `https://packages.example.com/pypi/simple/` as the index URL in pip, uv, or Poetry.
+Use `https://packages.example.com/pypi/simple/` as the index URL in pip, uv, or Poetry. uv and Poetry read it from
+the project's `pyproject.toml`:
+
+**uv**
+
+```toml
+[[tool.uv.index]]
+name = "ecluse"
+url = "https://packages.example.com/pypi/simple/"
+default = true
+```
+
+Without `default = true`, uv keeps PyPI as a fallback and takes from it any package that Écluse refuses.
+
+**Poetry**
+
+```toml
+[[tool.poetry.source]]
+name = "ecluse"
+url = "https://packages.example.com/pypi/simple/"
+priority = "primary"
+```
 
 For a CodeArtifact private repository, supply HTTP Basic authentication with username `aws` and the caller's token as the password.
 
@@ -170,6 +206,6 @@ A failed private authentication check is not a reason to try the public registry
 
 Client configuration selects the proxy. The network policy enforces that choice.
 
-{{ task_link(path="@/docs/verify.md", title="Verify your deployment", description="Check these clients against the running proxy.") }}
+{{ task_link(path="@/docs/move-a-team.md", title="Move a team to Écluse", description="Credentials, lockfiles, refused packages, and a rollout one repository at a time.") }}
 
-{{ next(path="@/docs/move-a-team.md", title="Move a team to Écluse") }}
+{{ next(path="@/docs/verify.md", title="Verify your deployment") }}
