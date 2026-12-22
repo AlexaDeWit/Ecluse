@@ -45,10 +45,7 @@ project's `.npmrc` takes from an environment variable.
 **~/.yarnrc.yml, for Yarn 2 and later**
 
 ```yaml
-npmRegistries:
-  "//packages.example.com/npm":
-    npmAlwaysAuth: true
-    npmAuthToken: "<the caller's token>"
+npmRegistries: {"//packages.example.com/npm": {npmAlwaysAuth: true, npmAuthToken: "<the caller's token>"}}
 ```
 
 Check each client's active registry settings, including project and scope overrides.

@@ -59,9 +59,12 @@ put .netrc "machine $host " "login aws password $token"
 # npm, pnpm, Bun and Yarn 1
 put .npmrc "//$host/npm/:_authToken=" "$token"
 
-# Yarn 2 and later. It reads one npmRegistries entry, so add any other registry here.
+# Yarn 2 and later. The file can hold one npmRegistries entry, so add any other registry here.
 put .yarnrc.yml "npmRegistries: {\"//$host/npm\": " \
   "{npmAlwaysAuth: true, npmAuthToken: \"$token\"}}"
+if [ "$(grep -c '^npmRegistries:' .yarnrc.yml)" -gt 1 ]; then
+  echo "Yarn: delete the older npmRegistries entry from ~/.yarnrc.yml" >&2
+fi
 
 # Bundler writes a dot in a host name as __ and a hyphen as ___
 mkdir -p .bundle
@@ -95,7 +98,7 @@ Pick a repository with an active build, and work on a branch.
 1. Commit the registry address from the [client recipes](@/docs/connect.md), and never the credential. Remove any `credential-provider` line from the project's Cargo configuration. pip has no project settings file, so use an `--index-url` line in `requirements.txt` or set the address in the CI job.
 2. Remove the [other routes](@/docs/connect.md#bypass): per-scope registries, extra Python indexes, other `source` lines in a Gemfile, `registry` keys on Cargo dependencies, and settings that an earlier vendor login left in each developer's home directory.
 3. Update the lockfile as the table below says.
-4. Have the CI job run the same login under its own role before it installs.
+4. Have the CI job run the same login under its own role before it installs. If the repository builds an image, make the [image build changes](#rollout) on this branch too.
 5. Install one of your private packages, then the whole project, with empty client caches.
 6. Before you merge, have every developer of the repository run the login, and add the Cargo lines if they use Cargo. Without a credential, their next install fails.
 
@@ -131,7 +134,7 @@ Once the trial repository has merged, move the others, and then the places that 
 - **Developer machines:** set the address at user level too. Commands outside a project, such as `npx` and `uvx`, never read a repository's settings.
 - **CI:** run the login in each job. A job that sets `NPM_CONFIG_USERCONFIG`, as `actions/setup-node` does when you give it a `registry-url`, reads that file instead of `~/.npmrc`, so leave `registry-url` out. A CodeArtifact token outlives a short role session by default, so pass `--duration-seconds` when a job should hold it for less time.
 - **Cargo in CI and image builds:** the login does not cover Cargo, so write the same provider lines into the job's `$CARGO_HOME/config.toml`. That is `~/.cargo/config.toml` by default, and `/usr/local/cargo/config.toml` in the official Rust images. When the AWS CLI is not available, set `CARGO_REGISTRIES_ECLUSE_CREDENTIAL_PROVIDER=cargo:token` and supply the token in `CARGO_REGISTRIES_ECLUSE_TOKEN`.
-- **Addresses in image builds:** many Dockerfiles copy only the manifest and the lockfile before they install, such as `COPY package*.json ./`. The client then never sees the project's registry address, and it downloads from the public registry without a warning. Copy `.npmrc`, `.yarnrc.yml` or `.cargo/config.toml` in that step too, and set the [Bundler mirror](@/docs/connect.md#rubygems) inside the image.
+- **Addresses in image builds:** many Dockerfiles copy only the manifest and the lockfile before they install, such as `COPY package*.json ./`. The client then never sees the project's registry address, and unless the lockfile records Écluse's address, it downloads from the public registry without a warning. Copy `.npmrc`, `.yarnrc.yml` or `.cargo/config.toml` in that step too, and set the [Bundler mirror](@/docs/connect.md#rubygems) inside the image. If you set pip's address in the CI job, set it in the image build as well.
 - **Credentials in image builds:** mount the user-level settings files as build secrets. A build argument stays in the image history.
 - **Dependency update bots:** a bot needs a network path to Écluse and a credential it can renew. Check both before you rely on it.
 - **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. Écluse supports Bundler but not `gem install`. List the ones you use.
