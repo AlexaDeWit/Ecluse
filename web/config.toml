@@ -36,7 +36,7 @@ pages = ["understand", "security"]
 
 [[extra.docs_navigation]]
 title = "Set up"
-pages = ["setup", "try-npm", "try-pypi", "try-cargo", "try-rubygems", "plan-deployment", "configure", "connect", "verify", "advisory-setup", "mirror-setup", "private-packages"]
+pages = ["setup", "try-npm", "try-pypi", "try-cargo", "try-rubygems", "plan-deployment", "configure", "connect", "move-a-team", "verify", "advisory-setup", "mirror-setup", "private-packages"]
 
 [[extra.docs_navigation]]
 title = "Operate and troubleshoot"

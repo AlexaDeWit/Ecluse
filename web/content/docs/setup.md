@@ -25,6 +25,10 @@ reference = "/docs/deployment/"
 
 {{ task_link(path="@/docs/verify.md", title="4. Verify the deployment", description="Check installs, policy decisions, private access, and optional background work.") }}
 
+## Bring in your developers {#developers}
+
+{{ task_link(path="@/docs/move-a-team.md", title="Move a team to Écluse", description="Credentials, lockfiles, refused packages, and a rollout one repository at a time.") }}
+
 ## Add a capability {#optional}
 
 {{ task_link(path="@/docs/advisory-setup.md", title="Check security advisories", description="Configure advisory storage, publish the first database, and keep it updated.") }}

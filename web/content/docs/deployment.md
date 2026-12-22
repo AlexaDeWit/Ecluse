@@ -370,7 +370,7 @@ Edge authentication to the proxy has two modes:
    `_authToken` line keyed by the mount's host and path:
 
    ```ini
-   # .npmrc
+   # ~/.npmrc
    registry=https://ecluse.example.internal/npm/
    //ecluse.example.internal/npm/:_authToken=${NPM_EDGE_TOKEN}
    ```
@@ -451,13 +451,20 @@ Two rules hold whatever ecosystem the client speaks:
 
 For an npm-protocol client those two rules are a default registry line and a URL-keyed token line.
 The recipes here assume the open edge that the
-[recommended topology](#the-recommended-topology) sets:
+[recommended topology](#the-recommended-topology) sets. The address belongs in the project, and the
+token line in the caller's own settings:
 
 ```ini
-# .npmrc
+# .npmrc in the project
 registry=https://ecluse.example.internal/npm/
-//ecluse.example.internal/npm/:_authToken=${NPM_TOKEN}
+
+# ~/.npmrc
+//ecluse.example.internal/npm/:_authToken=<the caller's token>
 ```
+
+A project file that reads the token from an environment variable is not a safe substitute. A
+repository can name another registry beside that variable, and pnpm ignores such a line for that
+reason. [Connect your package managers](@/docs/connect.md) gives each client's form.
 
 ### Where the client credential comes from
 
@@ -467,18 +474,11 @@ short-lived one minted from an identity the caller already holds: a developer mi
 own cloud identity, and a CI job mints against a role it assumes through its platform's OIDC
 federation. Then no static registry secret sits in the job's settings.
 
-Both write the same URL-keyed line, and only the minting command differs by registry. AWS
-CodeArtifact is one example of the pattern:
-
-```bash
-export NPM_TOKEN="$(aws codeartifact get-authorization-token \
-  --domain acme --domain-owner 123456789012 --region us-east-1 \
-  --query authorizationToken --output text)"
-```
-
-Google Artifact Registry and other backends fit the same shape with their own command. Whatever
-issues it, a minted credential expires, so put the refresh in a shell hook or a job step rather than
-in a developer's memory.
+Both write the same URL-keyed settings, and only the minting command differs by registry.
+[Give developers a login](@/docs/move-a-team.md#login) has the script for AWS CodeArtifact, for a
+laptop or a CI job. Google Artifact Registry and other backends fit the same shape with their own
+command. Whatever issues it, a minted credential expires, so plan for
+[what a developer then sees](@/docs/move-a-team.md#expired).
 
 **Mint the credential and write the auth line yourself.** A registry vendor's login helper rewrites
 the client's default registry to point at that vendor, and some also write per-name bindings.
