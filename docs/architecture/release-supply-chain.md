@@ -193,7 +193,9 @@ itself once a later scan no longer reports it.
 **Dependency updates, Renovate.** [`renovate.json5`](../../.github/renovate.json5) runs one bot across the
 ecosystems the repo automates: flake inputs, GitHub Actions, and Hackage cabal dependencies.
 Renovate's `nix` manager is beta and off by default, so the config enables it explicitly. Without
-that opt-in the weekly refresh does not run at all.
+that opt-in the weekly refresh does not run at all. The Datadog example under `examples/` is out of
+scope: operators copy it and nothing here deploys it, so its Terraform provider pin moves by hand. CI
+still tests the example.
 
 A version-based update also waits seven days from its publication before Renovate proposes it
 (`minimumReleaseAge`). Renovate withholds it outright rather than raise a PR that reports itself as
