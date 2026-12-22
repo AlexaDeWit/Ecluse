@@ -34,20 +34,23 @@ import Ecluse.Core.Package.Hash (sha256Hex)
 import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterMaintenance, adapterProjectName), adapterFor)
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMaintenance (maintenanceAlphabet))
 import Ecluse.Core.Registry.Cargo.Project (cargoNameChars)
+import Ecluse.Core.Registry.JsonStream (StreamResult (streamValue), readStepsWithEnd)
 import Ecluse.Core.Registry.Maintenance (StoreFacts (factBackend, factBudget), StoreMaintenance (storeFacts), StoreManifestRead, meteredMaintenance, storeFaultOfMetadata)
 import Ecluse.Core.Registry.Maintenance.Budget (BudgetPort (budgetClose), CycleCost (ccRequests), QuotaScope, RequestGate, RequestKind (..), StoreBudget (bgScope), newBudgetMeter, tallyCounts)
 import Ecluse.Core.Registry.Maintenance.NameSpace (NameAlphabet, initialBuckets, noNameAlphabet, renderNamePrefix)
-import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo))
+import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (MetadataBoundExceeded, MetadataUndecodable))
+import Ecluse.Core.Registry.Metadata.RecordStream (finishRecordSteps)
 import Ecluse.Core.Registry.Npm.Project (npmNameLeadChars)
 import Ecluse.Core.Registry.PyPI.Project (pypiNameLeadChars)
+import Ecluse.Core.Registry.RubyGems.Yanks (yankMarkerCeiling, yankSteps)
 import Ecluse.Core.Registry.Sweep (paceAtCeiling, sweepCycle)
 import Ecluse.Core.Registry.Sweep.Outcome (CycleOutcome (outcomeTally), SweepTally (..), outcomeComplete)
 import Ecluse.Core.Registry.Sweep.Pacing (defaultCycleWindow)
 import Ecluse.Core.Registry.Sweep.Types (SweepMount (..), SweepPacing (..), SweepPorts (..), SweepShape (SweepCandidates, SweepEverything), deletingCache, pairedStore)
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), upstreamFacts)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence, documentEvidence, yankListEvidence)
 import Ecluse.Core.Rules (AdvisoryDatabase (AdvisoryDatabase, NoAdvisoryDatabase), AdvisoryGeneration (agLookup), PreparedRule (prepEval, prepName), RuleDeps (rdAdvisoryDatabase, rdCurrentAdvisoryEtag), RuleEval (PerPackage, PerVersion), prepare)
 import Ecluse.Core.Rules.Types (Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked), RuleEvidence (evName, evVersion), ruleName)
-import Ecluse.Core.Security (Limits (maxVersionCount), defaultLimits)
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), Limits (maxMetadataBytes, maxVersionCount), defaultLimits)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Record (DredgerMetricsPort (DredgerMetricsPort))
 import Ecluse.Core.Version (mkVersion, renderVersion)
@@ -57,6 +60,7 @@ import Ecluse.Test.Corpus.Advisories (SyntheticTarget (..), compileAdvisoryInput
 import Ecluse.Test.Cve (countingCoveredNames)
 import Ecluse.Test.EcosystemBench (EcosystemBench (ebEcosystem, ebRead, ebSynthetic, ebSyntheticName))
 import Ecluse.Test.OsvDb (withServedArtifact)
+import Ecluse.Test.Registry.JsonStream (heldChunks)
 import Ecluse.Test.Registry.Metadata.Fetch (captureChunks)
 import Ecluse.Test.Rules (atDefaultPrecedence)
 import Ecluse.Test.Sweep (RecordedSweep (recErrors, recPorts, recWarnings), deletingReport, recordingPortsUnder, testPacing)
@@ -164,8 +168,14 @@ scaleRows scales =
         <> [walk scale size SweepCandidates | size <- [1000, 10000], scale <- scales]
         <> [(walk scale size SweepEverything){rowPace = Unpaced} | size <- [1000, 10000], scale <- scales]
         <> [(walk scale size SweepEverything){rowPace = Unpaced, rowUpstream = True} | size <- [1000, 10000], scale <- scales, ebEcosystem (scBench scale) /= RubyGems]
+        <> [(walk scale 10000 SweepCandidates){rowPace = Unpaced, rowUpstream = True} | scale <- scales, listsYanks scale]
         <> [walk scale 1000 SweepEverything | scale <- scales]
+        <> [(walk scale 1000 SweepEverything){rowUpstream = True} | scale <- scales, ebEcosystem (scBench scale) == Npm]
         <> [walk scale 10000 SweepEverything | scale <- scales, ebEcosystem (scBench scale) == Npm]
+
+-- Whether the registry states its yanks in one list, which adds only the listed names to a cycle.
+listsYanks :: Scale -> Bool
+listsYanks scale = ebEcosystem (scBench scale) == RubyGems
 
 walk :: Scale -> Int -> SweepShape -> Row
 walk scale size shape =
@@ -252,11 +262,15 @@ expectedOf pageSize row =
         , exExamined = sum (map heldVersions copies)
         , exIdentities = foldl' (\held (name, version) -> noted name version held) (Identities 0 0) [(heldName h, fixedVersion i) | h <- copies, i <- [0 .. heldVersions h - 1]]
         , exCursorWrites = if full then rowBuckets row else []
-        , exPublicReads = if rowUpstream row then length evaluated else 0
+        , exPublicReads = publicReads
         }
   where
     full = rowShape row == SweepEverything
-    evaluated = filter (\h -> full || Set.member (heldName h) (rowCovered row)) (rowHeld row)
+    publicReads
+        | not (rowUpstream row) = 0
+        | listsYanks (rowScale row) = 1 + Set.size yankedNames
+        | otherwise = length evaluated
+    evaluated = filter (\h -> full || Set.member (heldName h) (rowCovered row) || (rowUpstream row && Set.member (heldName h) yankedNames)) (rowHeld row)
     cached = filter heldCached
     copies = evaluated <> cached evaluated
     buckets = length (rowBuckets row)
@@ -474,13 +488,41 @@ pacingOf row = testPacing{swpChunkSize = 50, swpChunkPause = 2, swpCyclePause = 
 availabilityRules :: Row -> [Rule]
 availabilityRules row = if rowUpstream row then [DenyIfYanked, DenyIfDeprecated] else []
 
+-- The stored names a synthetic yank list marks, clear of the default catalogue's: twenty small ones, two per bucket.
+yankedNames :: Set Text
+yankedNames = Set.fromList (map scaleName [5010 .. 5029])
+
+{- A registry-wide directory the size of rubygems.org's on 2026-12-21: 200,000 gems in 25 MB, with a
+yank marker for each of the marked names. No store holds the marked version, so every copy stays. -}
+yankDirectory :: [ByteString]
+yankDirectory = captureChunks (encodeUtf8 (T.unlines ("created_at: 2026-12-01T00:00:04Z" : "---" : map listed [0 .. 199999 :: Int] <> map marked (toList yankedNames))))
+  where
+    listed k = "directory" <> T.justifyRight 6 '0' (show k) <> " " <> T.intercalate "," ["1." <> show i <> ".0" | i <- [0 .. 11 :: Int]] <> " " <> digest
+    marked name = name <> " -0.0.9 " <> digest
+    digest = "0123456789abcdef0123456789abcdef"
+
 {- The public registry serves each name the same synthetic document the mirror holds, with no flag set,
 so the row's decisions match the walk without it and the difference is the read and its decode. -}
 publicEvidence :: Row -> IORef Int -> FixedPlane -> UpstreamEvidence
-publicEvidence row counter plane = UpstreamEvidence $ \name -> do
-    modifyIORef' counter (+ 1)
-    let key = renderPackageName name
-    upstreamFacts <$> ebRead (scBench (rowScale row)) name (documentOf (scBench (rowScale row)) key (Map.findWithDefault 0 key (frPackages (fpRepository plane))))
+publicEvidence row counter plane
+    | listsYanks (rowScale row) = yankListEvidence (const pass) (counted readYanks) (counted . readDocument)
+    | otherwise = documentEvidence (const pass) (counted . readDocument)
+  where
+    counted question = do
+        modifyIORef' counter (+ 1)
+        when (rowPace row == Paced) (waitSeconds publicReadDelay)
+        question
+    readDocument name =
+        let key = renderPackageName name
+         in ebRead (scBench (rowScale row)) name (documentOf (scBench (rowScale row)) key (Map.findWithDefault 0 key (frPackages (fpRepository plane))))
+    readYanks = do
+        next <- heldChunks yankDirectory
+        readStepsWithEnd id finishRecordSteps (MetadataBodyLimit (maxMetadataBytes defaultLimits)) (yankSteps yankMarkerCeiling) next
+            <&> either (Left . MetadataBoundExceeded) (first (const MetadataUndecodable) . streamValue)
+
+-- The mean of 200 sequential reads of popular npm packuments over one reused connection.
+publicReadDelay :: NominalDiffTime
+publicReadDelay = 0.048
 
 -- Both repositories sit in one account and Region, so they share one quota pool.
 scaleStore :: Ecosystem -> Maybe CodeArtifactStore
