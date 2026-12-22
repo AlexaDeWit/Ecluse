@@ -608,7 +608,16 @@
         ideInputs = [
           pkgs.haskell-language-server
           pkgs.ghcid
-          (hlib.justStaticExecutables toolHpkgs.hoogle)
+          # On aarch64-darwin, GHC keeps unused paths to these two libraries in the
+          # binary, and justStaticExecutables rejects the GHC they bring in.
+          (hlib.overrideCabal (hlib.justStaticExecutables toolHpkgs.hoogle) (old: {
+            postInstall = (old.postInstall or "") + ''
+              remove-references-to \
+                -t ${toolHpkgs.js-jquery.out} \
+                -t ${toolHpkgs.js-flot.out} \
+                "$out/bin/hoogle"
+            '';
+          }))
           (hlib.justStaticExecutables toolHpkgs.cabal-plan)
           # The Spec.hs entry points carry `-pgmF hspec-discover`, a source
           # preprocessor GHC shells out to. cabal supplies it during a build through
