@@ -55,14 +55,14 @@ import Ecluse.Core.Registry.Sweep.Outcome (
 import Ecluse.Core.Registry.Sweep.Package (previewPackageGroup, sweepPackageGroup)
 import Ecluse.Core.Registry.Sweep.Types (
     SweepExecution (SweepCounts, SweepRemoves),
-    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smStore, smUpstream),
+    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smStore),
     SweepPacing (swpDeletionCap),
     SweepPorts (sweepAdvisoryEtag, sweepNow),
     SweepState (stEvidence, stIssued),
     SweepStore (ssExecute, ssObserve),
     newSweepState,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread))
 import Ecluse.Core.Rules (PreparedRule (prepEval), RuleDeps, RuleEval (PerVersion), prepare)
 import Ecluse.Core.Rules.Freshness (
     AdvisoryFreshness (AdvisoryFresh, AdvisoryStale, AdvisoryUndated),
@@ -96,7 +96,7 @@ import Ecluse.Test.Registry.PyPI.Metadata (projectPyPIIndex)
 import Ecluse.Test.Rules (admitRule, atDefaultPrecedence, cannotVetRule, denyRule, exposure, inertRuleDeps, servingRuleDeps, shippedRemediation, withAdvisoryFreshness)
 import Ecluse.Test.Snapshot (digestOf)
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape), expectRight)
-import Ecluse.Test.Sweep (RecordedSweep (..), previewMount, previewingReport, recordingPorts, recordingPortsUnder, testMount, testPacing)
+import Ecluse.Test.Sweep (RecordedSweep (..), previewMount, previewingReport, recordingPorts, recordingPortsUnder, testMount, testPacing, walkAnswering)
 
 epoch :: UTCTime
 epoch = UTCTime (fromGregorian 2026 1 1) 0
@@ -182,9 +182,9 @@ upstreamSpec = describe "the public registry's current flags at revocation" $
             rec' <- recordingPorts generation
             counters <- newSweepState
             reads' <- newIORef (0 :: Int)
-            let evidence = UpstreamEvidence (\_ -> UpstreamCurrent (manifestInfo (flaggedAs flag current)) <$ modifyIORef' reads' (+ 1))
-                swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule atRevocation, smUpstream = Just evidence, smFirstParty = const True}
-            void (sweepPackageGroup testPacing (recPorts rec') counters swept name [(smStore swept, servedVersions [version])])
+            let evidence = walkAnswering (\_ -> UpstreamCurrent (manifestInfo (flaggedAs flag current)) <$ modifyIORef' reads' (+ 1))
+                swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule atRevocation, smFirstParty = const True}
+            void (sweepPackageGroup testPacing (recPorts rec') counters swept (Just evidence) name [(smStore swept, servedVersions [version])])
             readIORef reads' `shouldReturn` 0
             heldVersions name store `shouldReturn` [version]
   where
@@ -529,10 +529,10 @@ runStep rec' pacing mount' stored = newSweepState >>= \counters -> stepUnder rec
 -- dispatch is the one a cycle makes: a preview counts its selections and a real run hands them over.
 stepUnder :: RecordedSweep -> SweepPacing -> SweepState -> SweepMount -> [StoredVersion] -> IO (Maybe CycleHalt)
 stepUnder rec' pacing counters mount' stored = case ssExecute (smStore mount') of
-    SweepRemoves _ -> sweepPackageGroup pacing ports counters mount' leftPadName [(smStore mount', stored)]
+    SweepRemoves _ -> sweepPackageGroup pacing ports counters mount' Nothing leftPadName [(smStore mount', stored)]
     SweepCounts -> do
         ctx <- mkEvalContext (sweepNow ports) (sweepAdvisoryEtag ports Npm)
-        previewPackageGroup pacing ports counters mount' ctx leftPadName [(ssObserve (smStore mount'), stored)]
+        previewPackageGroup pacing ports counters mount' Nothing ctx leftPadName [(ssObserve (smStore mount'), stored)]
   where
     ports = recPorts rec'
 
@@ -887,13 +887,13 @@ upstreamStep policy name version stored answer = do
             PublicAbsent -> UpstreamAbsent
             PublicFails -> UpstreamUnread "the public read failed: connection reset"
             PublicThrows -> UpstreamUnread "unused"
-        evidence = UpstreamEvidence $ \_ -> do
+        evidence = walkAnswering $ \_ -> do
             modifyIORef' reads' (+ 1)
             case answer of
                 PublicThrows -> throwIO (TestFault "the metadata client threw")
                 _ -> pure facts
-        swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule applied, smUpstream = Just evidence}
-    void (sweepPackageGroup testPacing (recPorts rec') counters swept name [(smStore swept, servedVersions [version])])
+        swept = (mount store rules){smEcosystem = pkgEcosystem name, smConfigured = map prRule applied}
+    void (sweepPackageGroup testPacing (recPorts rec') counters swept (Just evidence) name [(smStore swept, servedVersions [version])])
     (rec',,,) <$> heldVersions name store <*> readIORef reads' <*> readIORef (stEvidence counters)
   where
     applied = revocationRules policy
@@ -913,7 +913,7 @@ revocationStep deps policy name version manifest = do
     rec' <- recordingPorts generation
     counters <- newSweepState
     let swept = (mount store rules){smEcosystem = pkgEcosystem name, smRuleDeps = deps, smConfigured = map prRule applied}
-    void (sweepPackageGroup testPacing (recPorts rec') counters swept name [(smStore swept, servedVersions [version])])
+    void (sweepPackageGroup testPacing (recPorts rec') counters swept Nothing name [(smStore swept, servedVersions [version])])
     left <- heldVersions name store
     pure (rec', left)
   where

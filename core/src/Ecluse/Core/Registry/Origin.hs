@@ -23,12 +23,13 @@ module Ecluse.Core.Registry.Origin (
     chargingSelectedMetadata,
     chargingNativeReads,
     controlPublicOrigin,
+    originReadControl,
 ) where
 
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Registry.Exchange (accumulatingCharge)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.Public (PublicControl)
+import Ecluse.Core.Registry.Public (PublicControl, ReadControl (Controlled, Uncontrolled))
 import Ecluse.Core.Registry.Request (BaseRequest, baseRequestUrl, mkBaseRequest)
 import Ecluse.Core.Security (Limits)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
@@ -129,3 +130,7 @@ chargingNativeReads factors pay origin = do
 -- | Control anonymous public reads, optionally assigning one kind to both metadata operations.
 controlPublicOrigin :: PublicControl -> Maybe PublicReadKind -> OriginFor Public -> OriginFor Public
 controlPublicOrigin control kind (OriginFor client) = OriginFor client{ocPublicControl = Just control, ocReadKind = kind}
+
+-- | The public admission an origin's reads pass, counted under the origin's own kind or the caller's.
+originReadControl :: PublicReadKind -> OriginClient -> ReadControl
+originReadControl kind origin = maybe Uncontrolled (\handle -> Controlled handle (fromMaybe kind (ocReadKind origin))) (ocPublicControl origin)

@@ -114,8 +114,9 @@ store's request capacity. `requestBudgetFraction` is that share, above 0 and bel
 Left unset, the share is computed for each capacity pool as the smaller of one half and
 `chunkSize / chunkPause` divided by the pool's tightest quota. On the shipped values against a
 CodeArtifact account that is `min(0.5, 25/100) = 0.25`, which allows the sweep 50 listing calls,
-200 reads, and 25 writes per second. The budget covers the store being dredged alone. The public
-upstream is never read by a sweep.
+200 reads, and 25 writes per second. The budget covers the store being dredged alone. A mount
+opted into [deletion on a public withdrawal](#deletion-on-a-public-withdrawal) also reads the public
+registry, one request at a time, outside this budget.
 
 A `codeArtifact` store needs no declaration. Its capacity is taken from the per-Region service
 quotas AWS publishes, read from that documentation rather than discovered from your account, and
@@ -224,8 +225,9 @@ after its publisher withdraws it.
 A mount that states `appliesTo: [admission, revocation]` on `DenyIfYanked` or `DenyIfDeprecated`
 opts into deleting stored copies the public registry has since withdrawn. A store's own metadata
 keeps the flags it had when Écluse copied the version, so on such a mount the Dredger reads each
-stored package's current document from the public upstream, once per cycle, and judges those two
-rules on the flags it serves. Every other rule still reads the store's metadata.
+stored package's current document from the public upstream once a day, and judges those two rules on
+the flags it serves. Every other rule still reads the store's metadata. RubyGems states its
+yanks [in one list](#rubygems-yanks) instead.
 
 - Only a flag the public registry serves deletes. A failed read, a cooldown, a `404`, or a version
   the document no longer lists is not a withdrawal: the two availability denies stand aside for
@@ -237,17 +239,52 @@ rules on the flags it serves. Every other rule still reads the store's metadata.
 - First-party names are never read and never deleted. Declare every private name in `firstParty`:
   a private package that shares its name with a public one would otherwise be judged on the public
   package's flags, and anyone who registers that name publicly could yank it.
-- The mount walks every stored package each cycle, not only the advisory candidates, because a
-  withdrawal can land on any of them. Each cycle makes one public read per stored package on top
-  of the store's own reads, so the Dredger needs egress to the mount's public metadata host.
-- A `429` backs the reads off that host as the gate's public reads do. The names read during the
-  backoff count as gaps, and the next cycle tries them again. Only `dredger.fullWalk` keeps a
-  cursor, so without it a restart walks the mount again from its first bucket.
+- `dredger.withdrawalCheckInterval` sets how often, in seconds, and defaults to 86400. When it has
+  passed, the next cycle walks every stored package, not only the advisory candidates, because a
+  withdrawal can land on any of them. That cycle makes one public read per stored package on top of
+  the store's own reads, so the Dredger needs egress to the mount's public metadata host.
+  Against a simulated CodeArtifact store of 10,000 npm packages it took 29 minutes, 8 of them waiting
+  on public reads of 48 ms each.
+- Between two full rechecks, a cycle asks the public registry only about packages it left unanswered,
+  and about packages whose withdrawn copy the last cycle set out to delete or could not decide on,
+  for example while an advisory database was missing. A dry run that keeps running does not ask again
+  about a copy it has reported, so its later cycles leave that copy out. Both denies stand aside for every other stored copy, so a withdrawn version can stay for the
+  interval plus one cycle and its pause. Advisory and identity denies still run every cycle.
+- A value no longer than `cyclePause` rechecks every package each cycle. On npm, check the
+  [request arithmetic](@/docs/operations.md#registry-limits-and-guidance) first.
+- A cycle that halts part way leaves the rest of the recheck to the next cycle, which asks again only
+  about packages it has yet to finish.
+- A restart starts with a full recheck, and so does each `--once` run, because the Dredger keeps the
+  time of the last one in memory.
+- A `429` pauses the walk for the delay the registry asks for, then the same package is read again.
+  One cycle waits at most 600 seconds in total for a mount's registry. After that, or after two
+  refusals running, it asks that registry nothing further: each later name counts as a gap, and the
+  next cycle tries it again.
 - Deletion caps, consent, and the reassessment before each batch apply as for any other rule. The
   reassessment reuses the public answer the cycle already read for that package.
 
-npm deprecation, PyPI whole-release yanks, and Cargo index yanks are supported. RubyGems omits
-yanked releases from a gem's `/info`, so its mount still refuses both rules.
+npm deprecation, PyPI whole-release yanks, Cargo index yanks, and RubyGems yanks are supported.
+
+#### RubyGems yanks
+
+RubyGems drops a yanked version from the gem's `/info` instead of flagging it, and a missing version
+alone never deletes. So a `rubygems` mount that states `appliesTo: [admission, revocation]` on
+`DenyIfYanked` reads the public `/versions` file once per cycle. That file marks each yank of the
+current month. For each stored gem it marks, the Dredger then reads `/info`, and deletes a stored
+version only when `/versions` marks it and `/info` no longer offers any of its platform gems.
+
+- The mount keeps its candidate cycle: the marked gems join the advisory and identity-deny names, and
+  no other name is walked or read from the public registry.
+- `/versions` was 25 MB on 21 December 2026, uncompressed, and held 237 yank markers on 55 gems. The
+  Dredger streams it and keeps only the marked versions.
+- rubygems.org rebuilds the file without its markers at the start of each month. A yank that no
+  completed read saw in its own month leaves the stored copy in place, for example one made in the
+  last cycle of a month or while the Dredger was down across the change. To remove such a copy, deny
+  it with `DenyByIdentity`.
+- An `/info` with a row this build cannot read, such as an unknown platform, confirms no yank. The
+  cycle logs a warning and counts a gap for that gem, and `DenyByIdentity` can still remove a copy.
+- When `/versions` cannot be read, the cycle logs a warning, counts one gap, and deletes nothing on
+  a yank.
 
 The first-party belt shields every version under a namespace your `firstParty` key names, and the
 Dredger never even reads their metadata.

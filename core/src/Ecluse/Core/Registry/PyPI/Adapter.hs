@@ -33,6 +33,7 @@ import Ecluse.Core.Registry.Adapter.Capability (
     UploadEndpointRequirement (..),
     UploadIdentityRequirement (..),
     WorkerMetadataRead (..),
+    YankSource (YankFlags),
  )
 import Ecluse.Core.Registry.Adapter.Types (AdapterServe (..), RegistryAdapter (..))
 import Ecluse.Core.Registry.FirstParty (FirstPartyDeclaration (FirstPartyDeclaration))
@@ -64,6 +65,7 @@ pypiAdapter =
                 , (DenyIfDeprecatedType, "The PyPI adapter supplies no deprecation flag.")
                 , (AllowScopeType, "A PyPI project name has no scope, so this rule can never match one.")
                 ]
+        , adapterRevocationOnly = Map.empty
         , adapterServe =
             AdapterServe
                 { serveRouter = PyPIRoute.pypiRouter
@@ -92,6 +94,7 @@ pypiAdapter =
                 { maintenanceListing = Nothing
                 , maintenanceVersionDelete = Nothing
                 , maintenanceAlphabet = mkNameAlphabet pypiNameLeadChars
+                , maintenanceYanks = YankFlags
                 }
         }
 

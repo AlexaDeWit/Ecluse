@@ -83,7 +83,7 @@ import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance, fakeObservation, rea
 import Ecluse.Test.Package (npmVersion, sampleManifest, unscopedNpm)
 import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Support (expectRight, expectRightIO)
-import Ecluse.Test.Sweep (RecordedSweep (recPorts), previewingReport, recordingPortsUnder, testPacing)
+import Ecluse.Test.Sweep (RecordedSweep (recPorts), previewingReport, recordingPortsUnder, testPacing, walkAnswering)
 
 -- | The boot's effectful planning phase, where every role spends each refusal a live environment can settle.
 spec :: Spec
@@ -668,7 +668,7 @@ expectMirrorWiring plan = case epRoleWiring plan of
 
 -- The public registry's answer for left-pad: every stored version now carries the deprecation flag.
 publiclyDeprecated :: UpstreamEvidence
-publiclyDeprecated = UpstreamEvidence $ \name ->
+publiclyDeprecated = UpstreamEvidence . pure . walkAnswering $ \name ->
     let info = manifestInfo (sampleManifest name (map npmVersion ["1.0.0", "2.0.0", "3.0.0"]))
      in pure (UpstreamCurrent info{infoVersions = fmap (\details -> details{pkgAvailability = Deprecated}) (infoVersions info)})
 

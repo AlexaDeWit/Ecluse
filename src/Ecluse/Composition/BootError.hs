@@ -31,7 +31,7 @@ import Ecluse.Config (
 import Ecluse.Config.Resolve (mountDocRef, mountKeyRef)
 import Ecluse.Core.Credential (Secret)
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
-import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterFirstParty, adapterRuleBlocks), adapterFor)
+import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterFirstParty, adapterRevocationOnly, adapterRuleBlocks), adapterFor)
 import Ecluse.Core.Registry.FirstParty (FirstPartyDeclaration (FirstPartyDeclaration), FirstPartyNames (namesListNoun))
 import Ecluse.Core.Registry.Maintenance.Upstream (
     ExternalConnection (externalConnectionText),
@@ -121,6 +121,8 @@ data BootError
       RuleBlockedOnMount Ecosystem RuleType Text
     | -- | An availability deny states no phases, and its revocation is an opt-in that must be stated.
       RuleReachUnstated Ecosystem RuleType
+    | -- | A rule that can act only on stored copies in this ecosystem does not reach them. Carries the adapter's reason.
+      RuleOnlyRevokes Ecosystem RuleType Text
     | -- | An advisory store with no mount leaves @ecluse pilot@ no ecosystem to compile for.
       PilotWithoutEcosystem
     | -- | The progress window is zero or negative. Carries the configured seconds.
@@ -181,6 +183,18 @@ renderBootError = \case
             <> " ("
             <> mountKeyRef eco "rules"
             <> "): appliesTo: [admission] refuses new installs and leaves stored copies alone, and appliesTo: [admission, revocation] also has the Dredger delete a stored copy the public registry has since withdrawn, reading the public registry for every stored package."
+    RuleOnlyRevokes eco ty reason ->
+        "mount \""
+            <> ecosystemName eco
+            <> "\" carries the rule "
+            <> renderWire ty
+            <> " without appliesTo: [admission, revocation]. "
+            <> reason
+            <> " State appliesTo: [admission, revocation] under "
+            <> mountDocRef eco "rules"
+            <> " ("
+            <> mountKeyRef eco "rules"
+            <> ") to have the Dredger delete a stored copy the public registry has since yanked, or disable the entry there with enabled: false."
     RuleBlockedOnMount eco ty reason ->
         "mount \""
             <> ecosystemName eco
@@ -386,7 +400,7 @@ firstPartyListNoun eco = case adapterFirstParty <$> adapterFor eco of
 
 -- Move a blocked shared rule into the rules of every mount whose adapter supports its type.
 sharedRuleRemedy :: RuleType -> Text
-sharedRuleRemedy ty = case [mountDocRef eco "rules" | eco <- Universe.universe, Just adapter <- [adapterFor eco], Map.notMember ty (adapterRuleBlocks adapter)] of
+sharedRuleRemedy ty = case [mountDocRef eco "rules" | eco <- Universe.universe, Just adapter <- [adapterFor eco], Map.notMember ty (adapterRuleBlocks adapter), Map.notMember ty (adapterRevocationOnly adapter)] of
     [] -> "Remove this type from shared rules"
     supporting -> "Move this type from shared rules into " <> joinAlternatives supporting
 

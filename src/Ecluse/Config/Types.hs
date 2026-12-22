@@ -444,6 +444,10 @@ data DredgerSettings = DredgerSettings
     {- ^ Versions one cycle may hand over for deletion, computed per sweepable store when unset.
     Reaching it halts the sweep for the life of the process, so a poisoned generation stops there.
     -}
+    , drgWithdrawalCheckInterval :: NominalDiffTime
+    {- ^ Seconds between full rechecks of the public registry on a mount that deletes on a public
+    withdrawal. A value no longer than the cycle pause rechecks every stored package each cycle.
+    -}
     , drgFullWalk :: Bool
     {- ^ Walk every package each cycle rather than the advisory and identity-deny candidates. It
     covers a rule-configuration change, and it writes one resumption marker to the store.

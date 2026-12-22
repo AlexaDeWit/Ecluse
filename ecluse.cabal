@@ -340,6 +340,7 @@ library ecluse-core
     Ecluse.Core.Registry.RubyGems.Project
     Ecluse.Core.Registry.RubyGems.Document
     Ecluse.Core.Registry.RubyGems.Directory
+    Ecluse.Core.Registry.RubyGems.Directory.Fetch
     Ecluse.Core.Registry.RubyGems.Directory.Internal
     Ecluse.Core.Registry.RubyGems.Credential
     Ecluse.Core.Registry.RubyGems.Adapter
@@ -352,6 +353,7 @@ library ecluse-core
     Ecluse.Core.Registry.RubyGems.Route.Response
     Ecluse.Core.Registry.RubyGems.Serving
     Ecluse.Core.Registry.RubyGems.SourceState
+    Ecluse.Core.Registry.RubyGems.Yanks
     Ecluse.Core.Registry.RubyGems.Archive
     Ecluse.Core.Registry.RubyGems.Archive.Metadata
     Ecluse.Core.Registry.RubyGems.Archive.Yaml
@@ -1344,6 +1346,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.RubyGems.CompactSpecSpec
     Ecluse.Core.Registry.RubyGems.DocumentSpec
     Ecluse.Core.Registry.RubyGems.DirectorySpec
+    Ecluse.Core.Registry.RubyGems.YanksSpec
     Ecluse.Core.Registry.RubyGems.MarshalSpec
     Ecluse.Core.Registry.RubyGems.ProjectionSpec
     Ecluse.Core.Registry.RubyGems.ReaderSpec

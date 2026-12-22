@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import UnliftIO (tryAny)
 
 import Ecluse.Core.Cve.Types (DbEtag)
-import Ecluse.Core.Package (PackageName, renderPackageName)
+import Ecluse.Core.Package (Availability (Deprecated, Yanked), PackageName, renderPackageName)
 import Ecluse.Core.Registry.Maintenance (
     StoreFault,
     StoreObservation (obReadManifest),
@@ -35,7 +35,7 @@ import Ecluse.Core.Registry.Sweep.Outcome (
  )
 import Ecluse.Core.Registry.Sweep.Types (
     SweepAudit (auditError, auditInfo, auditWarn),
-    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smRules, smStore, smUpstream),
+    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smRules, smStore),
     SweepPacing (swpDeletionCap),
     SweepPorts (sweepAdvisoryEtag, sweepAudit, sweepNow, sweepReport),
     SweepReport (reportOpening, reportRemoval),
@@ -48,10 +48,10 @@ import Ecluse.Core.Registry.Sweep.Types (
     recordMetric,
     recordTally,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueRead), UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), availabilityRuleNames, upstreamAvailability)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead, uwSettled), availabilityRuleNames, unanswered, upstreamAvailability)
 import Ecluse.Core.Rules (PreparedRule (prepName), RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
 import Ecluse.Core.Rules.Render (renderInability, renderReason)
-import Ecluse.Core.Rules.Types (Decision (Blocked), EvalContext, Fact (Unread), Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
+import Ecluse.Core.Rules.Types (Decision (Blocked, Undecidable), EvalContext, Fact (Known, Unread), Inability, Reason, Rule (DenyIfDeprecated, DenyIfYanked), RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Metrics (SweepResult (SweepExamined, SweepGuardSkipped, SweepKept))
 import Ecluse.Core.Text (displayExceptionT)
@@ -68,18 +68,18 @@ data Condemned = Condemned
     }
 
 -- | Evaluate each copy with its own evidence and count each selected version once for the mount.
-previewPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> EvalContext -> PackageName -> [(StoreObservation, [StoredVersion])] -> IO (Maybe CycleHalt)
-previewPackageGroup pacing ports counters mount ctx name locations = do
-    upstream <- readUpstream ports counters mount name (concatMap snd locations)
+previewPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamWalk -> EvalContext -> PackageName -> [(StoreObservation, [StoredVersion])] -> IO (Maybe CycleHalt)
+previewPackageGroup pacing ports counters mount public ctx name locations = do
+    upstream <- readUpstream ports counters mount public name (concatMap snd locations)
     selections <- traverse (previewLocation ports counters mount upstream ctx name) locations
+    settleName public upstream name
     chargePreview pacing ports counters (nubOrdOn (renderVersion . cdVersion) (concat selections))
     pure Nothing
 
-previewLocation :: SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamFacts -> EvalContext -> PackageName -> (StoreObservation, [StoredVersion]) -> IO [Condemned]
+previewLocation :: SweepPorts -> SweepState -> SweepMount -> Maybe PublicAnswer -> EvalContext -> PackageName -> (StoreObservation, [StoredVersion]) -> IO [Condemned]
 previewLocation ports counters mount upstream ctx name (store, versions) = do
     selected <-
-        selectPackage True located counters locatedMount upstream ctx name versions
-            >>= stillEligible located counters locatedMount name
+        selectEligible True located counters locatedMount upstream ctx name versions
     traverse_ (announce located name) selected
     traverse_ (const (recordMetric located (reportRemoval (sweepReport ports)))) selected
     announceKept located name (stillServed versions selected)
@@ -112,30 +112,55 @@ chargePreview pacing ports counters logical = do
     traverse_ (const (recordTally counters (reportRemoval (sweepReport ports)))) logical
 
 -- | The grouped executor reuses the complete evaluator with fresh context for every backend batch.
-sweepPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> PackageName -> [(SweepStore, [StoredVersion])] -> IO (Maybe CycleHalt)
-sweepPackageGroup pacing ports counters mount name locations = do
+sweepPackageGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamWalk -> PackageName -> [(SweepStore, [StoredVersion])] -> IO (Maybe CycleHalt)
+sweepPackageGroup pacing ports counters mount public name locations = do
     -- One public read serves both stores and every reassessment of a batch, so a name costs the
     -- public registry one request a cycle however many times its copies are decided.
-    upstream <- readUpstream ports counters mount name (concatMap snd locations)
+    upstream <- readUpstream ports counters mount public name (concatMap snd locations)
     let select counting located stored = do
             ctx <- mkEvalContext (sweepNow ports) (sweepAdvisoryEtag ports (smEcosystem mount))
             let store = ssObserve (smStore located)
                 targetPorts = locatedPorts mount store ports
-            selected <- selectPackage counting targetPorts counters located upstream ctx name stored >>= stillEligible targetPorts counters located name
+            selected <- selectEligible counting targetPorts counters located upstream ctx name stored
+            -- The backend can refuse a delete, and a cache copy waits for the mirror's to go, so the
+            -- name stays unsettled until a walk finds no withdrawn copy of it.
+            when (any (withdrawn located upstream . cdVersion) selected) (keepAsking upstream)
             pure [Selection (cdVersion item) (condemnationMessage ports name item) (cdAdvisoryEtag item) | item <- selected]
-    deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name) locations
+    halt <- deleteGroup pacing ports counters mount name select (\located -> recordOutcome located counters name) locations
+    halt <$ unless (isJust halt) (settleName public upstream name)
+
+-- What the public registry said about one name, and what this walk still has to do on its word.
+data PublicAnswer = PublicAnswer
+    { paFacts :: UpstreamFacts
+    , paPending :: IORef Bool
+    -- ^ Whether a withdrawn copy is left that a later cycle could still delete.
+    }
+
+keepAsking :: Maybe PublicAnswer -> IO ()
+keepAsking = traverse_ (\answer -> writeIORef (paPending answer) True)
+
+-- Whether the public registry flags the version for an availability deny the mount runs.
+withdrawn :: SweepMount -> Maybe PublicAnswer -> Version -> Bool
+withdrawn mount upstream version = case (`upstreamAvailability` version) . paFacts <$> upstream of
+    Just (Known Yanked) -> runs DenyIfYanked
+    Just (Known Deprecated) -> runs DenyIfDeprecated
+    _ -> False
+  where
+    runs rule = any ((== ruleName rule) . prepName) (smRules mount)
 
 {- The public registry's current flags for a name the mount would decide. A mount that did not opt
 in, a first-party name, and a name with no served copy cost the registry nothing. -}
-readUpstream :: SweepPorts -> SweepState -> SweepMount -> PackageName -> [StoredVersion] -> IO (Maybe UpstreamFacts)
-readUpstream ports counters mount name stored = case smUpstream mount of
-    Just evidence
+readUpstream :: SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamWalk -> PackageName -> [StoredVersion] -> IO (Maybe PublicAnswer)
+readUpstream ports counters mount public name stored = case public of
+    Just walk
         | not (smFirstParty mount name)
         , any ((== VersionServed) . storedPresence) stored -> do
             -- A read that throws is one more unread answer, so it costs the name its flag, not the cycle.
-            facts <- either (UpstreamUnread . ("the public read failed: " <>) . displayExceptionT) id <$> tryAny (ueRead evidence name)
+            facts <- either (UpstreamUnread . ("the public read failed: " <>) . displayExceptionT) id <$> tryAny (uwRead walk name)
             case facts of
                 UpstreamCurrent _ -> pass
+                UpstreamYanked _ -> pass
+                UpstreamSilent -> pass
                 UpstreamAbsent ->
                     auditInfo (sweepAudit ports) (renderPackageName name <> ": the public registry has no such package, so the availability denies stand aside for its stored copies")
                 UpstreamUnread why -> do
@@ -143,10 +168,29 @@ readUpstream ports counters mount name stored = case smUpstream mount of
                     auditWarn
                         (sweepAudit ports)
                         (renderPackageName name <> ": the public registry gave no current flags this cycle, so the availability denies stand aside for its stored copies: " <> why)
-            pure (Just facts)
+                -- The refusal that ended the asking warned once, so each later name only counts.
+                UpstreamUnasked -> recordGap counters unreadUpstream
+            Just . PublicAnswer facts <$> newIORef False
     _ -> pure Nothing
 
-selectPackage :: Bool -> SweepPorts -> SweepState -> SweepMount -> Maybe UpstreamFacts -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
+{- Tell the evidence the walk is done with a name the registry answered for, or was never asked about.
+A name left unsettled is visited again next cycle rather than at the evidence's next recheck. -}
+settleName :: Maybe UpstreamWalk -> Maybe PublicAnswer -> PackageName -> IO ()
+settleName public upstream name = do
+    pending <- maybe (pure False) (readIORef . paPending) upstream
+    unless (pending || any (unanswered . paFacts) upstream) (traverse_ (`uwSettled` name) public)
+
+{- What the rules condemn and the evidence still allows. A withdrawn copy held back here goes once
+the evidence recovers, so its name stays unsettled. -}
+selectEligible :: Bool -> SweepPorts -> SweepState -> SweepMount -> Maybe PublicAnswer -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
+selectEligible counting ports counters mount upstream ctx name stored = do
+    condemned <- selectPackage counting ports counters mount upstream ctx name stored
+    eligible <- stillEligible ports counters mount name condemned
+    let withheld = filter (`notElem` map cdVersion eligible) (map cdVersion condemned)
+    when (any (withdrawn mount upstream) withheld) (keepAsking upstream)
+    pure eligible
+
+selectPackage :: Bool -> SweepPorts -> SweepState -> SweepMount -> Maybe PublicAnswer -> EvalContext -> PackageName -> [StoredVersion] -> IO [Condemned]
 selectPackage counting ports counters mount upstream ctx name stored
     | smFirstParty mount name = [] <$ when counting (traverse_ (const (record ports counters SweepGuardSkipped)) served)
     | null served = pure []
@@ -162,19 +206,25 @@ selectPackage counting ports counters mount upstream ctx name stored
     decideAll evidence = do
         decide <- newEvaluator ctx (smRules mount)
         withoutAvailability <- traverse (const (newEvaluator ctx (filter ((`notElem` availabilityRuleNames) . prepName) (smRules mount)))) upstream
-        let chosen ev = case (withoutAvailability, evAvailability ev) of
-                (Just standAside, Unread) -> standAside ev
-                _ -> decide ev
+        let chosen ev = do
+                decision <- case (withoutAvailability, evAvailability ev) of
+                    (Just standAside, Unread) -> standAside ev
+                    _ -> decide ev
+                -- An earlier rule that could not vet can decide next cycle, and the flag still stands.
+                case decision of
+                    Undecidable{} | withdrawn mount upstream (evVersion ev) -> keepAsking upstream
+                    _ -> pass
+                pure decision
         catMaybes <$> traverse (decideVersion counting ports counters chosen (withUpstream upstream evidence)) served
 
 {- An opted-in mount decides availability on the public registry's flag alone. The stored flag is
 whatever was true when the copy was made, so it never stands in for a public answer that is missing.
 When the public answer is missing, the two availability denies stand aside for that version rather
 than fail closed, so a lower deny such as an advisory one still decides it. -}
-withUpstream :: Maybe UpstreamFacts -> (Version -> RuleEvidence) -> Version -> RuleEvidence
+withUpstream :: Maybe PublicAnswer -> (Version -> RuleEvidence) -> Version -> RuleEvidence
 withUpstream upstream evidence version = case upstream of
     Nothing -> evidence version
-    Just facts -> (evidence version){evAvailability = upstreamAvailability facts version}
+    Just answer -> (evidence version){evAvailability = upstreamAvailability (paFacts answer) version}
 
 -- The listing establishes exact identity even when the manifest keys an equivalent spelling.
 evidenceIn :: PackageName -> Manifest -> Version -> RuleEvidence

@@ -35,6 +35,8 @@ data RegistryAdapter = RegistryAdapter
     -- ^ The registry key must agree with it, so no record can register under a foreign ecosystem.
     , adapterRuleBlocks :: Map RuleType Text
     -- ^ Rule types this ecosystem refuses at boot, each with its reason.
+    , adapterRevocationOnly :: Map RuleType Text
+    -- ^ Rule types that can act only on stored copies here, refused at boot unless they reach revocation.
     , adapterServe :: AdapterServe
     -- ^ The web-facing serve surface: the route grammar and response contracts.
     , adapterMetadata :: AdapterMetadata

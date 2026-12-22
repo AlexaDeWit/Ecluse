@@ -260,7 +260,7 @@ A directory failure does not remove unrelated backend capabilities, such as publ
 Names, raw versions, and platform labels retain their native identity.
 Dependencies, version constraints, required Ruby and RubyGems versions, checksums, and supported source fields remain available.
 Malformed records and conflicting coordinates cannot supply an admitted version.
-Native builds remain allowed. RubyGems blocks active `DenyInstallTimeExecution`, `DenyIfYanked`, `DenyExternalDependencies`, `DenyIfDeprecated`, and `AllowScope` rules at boot.
+Native builds remain allowed. RubyGems blocks active `DenyInstallTimeExecution`, `DenyExternalDependencies`, `DenyIfDeprecated`, and `AllowScope` rules at boot, and `DenyIfYanked` unless it applies at revocation.
 Unknown installation metadata does not prove that an archive executes no code.
 The age rule uses the newest archive upload time of the raw version. Missing or invalid time stays unknown.
 OSV `RubyGems` advisories use the existing freshness, malicious-package, and exact-fix rules.

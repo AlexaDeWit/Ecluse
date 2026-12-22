@@ -11,6 +11,7 @@ module Ecluse.Core.Registry.RubyGems.Directory.Internal (
     directoryNameCeiling,
     directoryStepsWithin,
     applyChanges,
+    decodeRow,
 ) where
 
 import Data.Aeson (Value (Null))
@@ -84,6 +85,7 @@ packRows rows = GemDirectory (BS.concat [name <> " " <> versions <> " \n" | (nam
 droppedRow :: Int -> InvalidEntry
 droppedRow ordinal = mkInvalidEntry InvalidVersionListing (show (RecordEntry ordinal)) Null "malformed RubyGems directory row"
 
+-- | A row's gem name and its comma-separated version changes, or 'Nothing' for a malformed row.
 decodeRow :: ByteString -> Maybe (ByteString, ByteString)
 decodeRow bytes = do
     firstSpace <- BS.elemIndex 32 bytes

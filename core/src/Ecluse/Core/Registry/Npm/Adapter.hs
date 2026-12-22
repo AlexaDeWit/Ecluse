@@ -49,6 +49,7 @@ npmAdapter =
     RegistryAdapter
         { adapterEcosystem = Npm
         , adapterRuleBlocks = Map.singleton DenyIfYankedType "npm reports no yank flag. Removed releases disappear from its metadata."
+        , adapterRevocationOnly = Map.empty
         , adapterServe =
             AdapterServe
                 { serveRouter = NpmRoute.npmRouter

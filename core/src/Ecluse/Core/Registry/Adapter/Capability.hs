@@ -30,6 +30,7 @@ module Ecluse.Core.Registry.Adapter.Capability (
 
     -- * Store maintenance
     AdapterMaintenance (..),
+    YankSource (..),
     StoreListing (..),
     VersionDelete (..),
 ) where
@@ -55,6 +56,7 @@ import Ecluse.Core.Registry.CachedDocument (CachedDoc)
 import Ecluse.Core.Registry.Json.Walk (Step)
 import Ecluse.Core.Registry.Maintenance (StoreRefusal)
 import Ecluse.Core.Registry.Maintenance.NameSpace (NameAlphabet)
+import Ecluse.Core.Registry.Metadata (MetadataError)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead)
 import Ecluse.Core.Registry.Origin (OriginClient)
 import Ecluse.Core.Registry.Publish (PublishCodec (pcMirrorCompanion))
@@ -63,6 +65,7 @@ import Ecluse.Core.Registry.ServedDocument (RenderRefused)
 import Ecluse.Core.Security (Limits)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors)
 import Ecluse.Core.Snapshot (Snapshot)
+import Ecluse.Core.Telemetry.Span (TracingPort)
 import Ecluse.Core.Version (Version)
 
 -- | Canonicalise a raw name under one ecosystem's grammar: the one parser every caller reaches a 'PackageName' through.
@@ -188,7 +191,16 @@ data AdapterMaintenance = AdapterMaintenance
     -- ^ How the protocol deletes one version, where it can.
     , maintenanceAlphabet :: NameAlphabet
     -- ^ The characters a name may begin with: the buckets a full walk covers one at a time.
+    , maintenanceYanks :: YankSource
+    -- ^ Where the public registry states a yank, for a mount that deletes on one.
     }
+
+-- | Where an ecosystem's public registry states that a version was yanked.
+data YankSource
+    = -- | In the package's own metadata document, as a flag on the version.
+      YankFlags
+    | -- | In one list for the whole registry, because the package's own document drops the version.
+      YankListing (TracingPort -> OriginClient -> IO (Either MetadataError (Map PackageName (Set Text))))
 
 -- | The protocol's own listing of a store. A public registry may refuse it, and the caller reports a non-@200@.
 data StoreListing = StoreListing

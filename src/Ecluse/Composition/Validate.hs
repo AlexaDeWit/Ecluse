@@ -38,6 +38,7 @@ import Ecluse.Composition.BootError (
         PublicationTargetWithoutPublish,
         PublishStaticCredentialNeedsEdge,
         RuleBlockedOnMount,
+        RuleOnlyRevokes,
         RuleReachUnstated,
         UploadConfigurationRequired
     ),
@@ -78,7 +79,7 @@ import Ecluse.Config (
 import Ecluse.Config.Target (storePresentation)
 import Ecluse.Core.Credential (ClientCredential (ClientCredential), Secret)
 import Ecluse.Core.Ecosystem (Ecosystem)
-import Ecluse.Core.Registry.Adapter (RegistryAdapter, adapterFor, adapterPublish, adapterRuleBlocks)
+import Ecluse.Core.Registry.Adapter (RegistryAdapter, adapterFor, adapterPublish, adapterRevocationOnly, adapterRuleBlocks)
 import Ecluse.Core.Registry.Adapter.Capability (
     AdapterPublish (publishIdentity, publishMirrorRequirements),
     MirrorRequirements (mirrorStateRequirement),
@@ -93,7 +94,7 @@ import Ecluse.Core.Rules.Types (
     FailureAlignment (FailNoDecision),
     PrecededRule (prRule, ruleReach),
     Rule (AllowIfRemediatesCve),
-    RuleReach (ReachUnstated),
+    RuleReach (AdmissionAndRevocation, ReachUnstated),
     ruleType,
  )
 import Ecluse.Core.Security (
@@ -259,8 +260,9 @@ vetRuleBlocks resolveAdapter config = traverse_ vetMountRules (activeMounts conf
             let ty = ruleType (prRule preceded)
             case Map.lookup ty (adapterRuleBlocks adapter) of
                 Just reason -> Just (RuleBlockedOnMount eco ty reason)
-                Nothing ->
-                    RuleReachUnstated eco ty <$ guard (ruleReach preceded == ReachUnstated)
+                Nothing -> case Map.lookup ty (adapterRevocationOnly adapter) of
+                    Just reason -> RuleOnlyRevokes eco ty reason <$ guard (ruleReach preceded /= AdmissionAndRevocation)
+                    Nothing -> RuleReachUnstated eco ty <$ guard (ruleReach preceded == ReachUnstated)
 
 {- A declared capacity that matches no store paces nothing. It advises rather than refuses,
 because an endpoint renamed under a running Dredger would otherwise stop the role outright. -}

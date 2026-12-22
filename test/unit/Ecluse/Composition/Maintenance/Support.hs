@@ -13,7 +13,7 @@ import Ecluse.Composition.Vet (runVet)
 import Ecluse.Config (AppConfig (cfgMounts), Config (configApp, configMounts), DeletionConsent (DeletionWithheld), MountMap, PrivateEndpoint (PrivateEndpoint, preConsent, preTarget, preToken), StoreBackend, StoreTag (TagCodeArtifact), Target (Target))
 import Ecluse.Core.Ecosystem (Ecosystem)
 import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterMaintenance), adapterFor)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterMaintenance (AdapterMaintenance, maintenanceAlphabet, maintenanceListing, maintenanceVersionDelete))
+import Ecluse.Core.Registry.Adapter.Capability (AdapterMaintenance (AdapterMaintenance, maintenanceAlphabet, maintenanceListing, maintenanceVersionDelete, maintenanceYanks), YankSource (YankFlags))
 import Ecluse.Core.Registry.Maintenance.NameSpace (noNameAlphabet)
 import Ecluse.Test.Package (unsafeRegistryUrl)
 
@@ -44,6 +44,7 @@ withoutMaintenance eco =
                     { maintenanceListing = Nothing
                     , maintenanceVersionDelete = Nothing
                     , maintenanceAlphabet = noNameAlphabet
+                    , maintenanceYanks = YankFlags
                     }
             }
 

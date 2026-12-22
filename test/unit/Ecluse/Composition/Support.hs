@@ -71,7 +71,7 @@ import Data.Time (UTCTime (UTCTime), fromGregorian)
 import System.Exit (ExitCode)
 import UnliftIO (timeout, try)
 
-import Ecluse.Composition.BootError (BootError (MirrorTargetOnMountEndpoint, RuleBlockedOnMount, StoreMaintenanceUnavailable), StoreMaintenanceReason (NoControlPlane, PrivateCacheUnavailable))
+import Ecluse.Composition.BootError (BootError (MirrorTargetOnMountEndpoint, RuleBlockedOnMount, RuleOnlyRevokes, StoreMaintenanceUnavailable), StoreMaintenanceReason (NoControlPlane, PrivateCacheUnavailable))
 import Ecluse.Composition.Credential (BuildCredentials, CredentialProviders, initCredentialProviders, initTargetCredentialProviders)
 import Ecluse.Composition.Maintenance.Plan (ClearedBackend (cbUrl))
 import Ecluse.Composition.Plan (
@@ -183,9 +183,9 @@ rubyScopeRefusal = RuleBlockedOnMount RubyGems AllowScopeType "RubyGems package 
 rubyDeprecationRefusal :: BootError
 rubyDeprecationRefusal = RuleBlockedOnMount RubyGems DenyIfDeprecatedType "RubyGems metadata supplies no supported deprecation flag."
 
--- | A yank deny refuses the Ruby mount, whose metadata drops a yanked version instead of flagging it.
+-- | A yank deny that does not reach revocation refuses the Ruby mount, whose metadata drops a yanked version instead of flagging it.
 rubyYankRefusal :: BootError
-rubyYankRefusal = RuleBlockedOnMount RubyGems DenyIfYankedType "RubyGems reports no yank flag in a gem's metadata. Yanked versions disappear from it."
+rubyYankRefusal = RuleOnlyRevokes RubyGems DenyIfYankedType "RubyGems drops a yanked version from a gem's metadata, so admission already refuses it and this rule acts only on stored copies."
 
 -- | A dependency-source deny refuses the Ruby mount, whose dependencies name no source.
 rubyDependencyRefusal :: BootError

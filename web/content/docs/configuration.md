@@ -384,7 +384,7 @@ one:
 |---|---|---|---|
 | `DenyByIdentity` | No | Denies a package or `package@version`. This is the revoke. | `identity` |
 | `DenyIfDeprecated` | No | Denies a version carrying the npm deprecation flag, including whole packages and release lines. | None |
-| `DenyIfYanked` | No | Denies a yanked Cargo version or a PyPI release whose every file is yanked. | None |
+| `DenyIfYanked` | No | Denies a yanked Cargo version or a PyPI release whose every file is yanked. On RubyGems it acts only on [stored copies](@/docs/dredger.md#deletion-on-a-public-withdrawal). | None |
 | `DenyInstallTimeExecution` | npm only | `deny-scripts` denies npm install scripts at admission. Stored copies stay. | None |
 | `DenyExternalDependencies` | npm and Cargo | `deny-external-dependencies` denies a public npm version whose `dependencies`, `optionalDependencies` or `peerDependencies` name a git source, a remote tarball URL or an unsupported scheme such as `jsr:`, at admission. On Cargo it denies a public crate whose normal or build dependency names a registry other than crates.io. Stored copies stay. | None |
 | `DenyIfKnownMalicious` | With `advisories.url` | Denies affected versions named by an active primary `MAL-` advisory. Named `deny-known-malicious`, precedence 300, both phases. | `onUnavailable` |
@@ -426,8 +426,9 @@ mounts:
 
 Deprecation also marks obsolete packages and entire release lines. Enabling `DenyIfDeprecated`
 can refuse all versions that a dependency range selects, not only isolated withdrawn releases.
-The yank rule is the only yank setting for PyPI and Cargo. There is no separate configuration key.
-npm and RubyGems report no yank flag, so boot refuses the rule on those mounts.
+The yank rule is the only yank setting. There is no separate configuration key.
+npm reports no yank flag, so boot refuses the rule there. RubyGems drops a yanked version from the
+gem's metadata, so boot accepts the rule there only with `appliesTo: [admission, revocation]`.
 PyPI mirroring copies every supported wheel and source distribution admitted for a version.
 
 With `appliesTo: [admission]`, these rules check the flags in the metadata read at admission time
@@ -437,10 +438,10 @@ to remove one. Other revocation rules can still condemn it.
 
 `appliesTo: [admission, revocation]` opts the mount into
 [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal): the Dredger
-reads the public registry's current flags for every stored package and deletes a copy the public
-registry now flags. A copy your builds installed can then disappear because its publisher withdrew
+reads the public registry's current flags for every stored package, once a day by default, and deletes
+a copy the public registry now flags. On RubyGems it reads the registry's one list of yanks instead. A copy your builds installed can then disappear because its publisher withdrew
 it, so set this only where you want the public registry to decide what your stores keep.
-RubyGems reports no yank flag in a gem's metadata, so the RubyGems mount refuses both rules.
+Of these two rules, a RubyGems mount accepts only `DenyIfYanked`, and only at both phases.
 These flags do not detect a malicious release removed from registry metadata.
 `DenyIfKnownMalicious` reads advisory evidence independently of these flags. A publisher
 deprecates or yanks a first-party release at the publication target. Écluse answers
@@ -517,10 +518,15 @@ The following types are blocked:
 | cargo | `AllowScope` | Cargo package names have no scope. |
 | cargo | `DenyIfDeprecated` | Cargo's sparse index supplies no deprecation flag. |
 | rubygems | `DenyInstallTimeExecution` | RubyGems native builds are normal installation behaviour. This rule is unsupported for the ecosystem. |
-| rubygems | `DenyIfYanked` | RubyGems reports no yank flag in a gem's metadata. Yanked versions disappear from it. |
 | rubygems | `DenyExternalDependencies` | A RubyGems dependency names only a gem and its requirements, never a source, so this rule can never match one. |
 | rubygems | `DenyIfDeprecated` | RubyGems metadata supplies no supported deprecation flag. |
 | rubygems | `AllowScope` | RubyGems package names have no scope. |
+
+One type is accepted on a rubygems mount only when it states `appliesTo: [admission, revocation]`:
+
+| Ecosystem | Type | Reason |
+|---|---|---|
+| rubygems | `DenyIfYanked` | RubyGems drops a yanked version from a gem's metadata, so admission already refuses it and this rule acts only on stored copies. |
 
 Move `DenyInstallTimeExecution`, `DenyExternalDependencies`, `AllowScope`, or `DenyIfDeprecated` from shared `rules` into `mounts.npm.rules`:
 

@@ -14,10 +14,10 @@ import UnliftIO.Exception (throwIO, try)
 
 import Ecluse.Core.Cve (AdvisoryRange (..), CveLookup (cveCoveredNames), CveQueryFault (CveQueryFault))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
-import Ecluse.Core.Ecosystem (Ecosystem (Npm))
+import Ecluse.Core.Ecosystem (Ecosystem (Npm, RubyGems))
 import Ecluse.Core.Fault (TransportCause (TransportTimeout), transportFault)
 import Ecluse.Core.Osv.Types (UpperBound (Unbounded))
-import Ecluse.Core.Package (PackageName, unscopedName)
+import Ecluse.Core.Package (PackageName, mkPackageName, unscopedName)
 import Ecluse.Core.Registry.Adapter (adapterProjectName)
 import Ecluse.Core.Registry.Maintenance (
     ConsentVerdict (ConsentGranted, ConsentWithheld),
@@ -26,14 +26,17 @@ import Ecluse.Core.Registry.Maintenance (
     StoreCursor (writeCursor),
     StoreFacts (factBudget, factNameAlphabet),
     StoreFault (StoreFault, faultRetry, faultTransport),
-    StoreMaintenance (classifyStore, enumerateVersions, listPackagesIn, readStoreManifest, storeCursor, verifyConsent),
+    StoreMaintenance (classifyStore, deleteVersions, enumerateVersions, listPackagesIn, readStoreManifest, storeCursor, verifyConsent),
     StoreObservation (obVerifyConsent),
     StoredVersion,
+    VersionOutcome (VersionRefused),
     meteredMaintenance,
     protocolFault,
+    storeRefusal,
     storedVersion,
  )
 import Ecluse.Core.Registry.Maintenance.Budget (
+    BudgetPort (budgetPaced),
     QuotaDimension (StoreRequests),
     QuotaOrigin (QuotaDeclared),
     QuotaScope,
@@ -42,6 +45,7 @@ import Ecluse.Core.Registry.Maintenance.Budget (
     RequestTally,
     StoreBudget (bgCosts, bgOrigin, bgQuotas, bgScope),
     mkQuotaScope,
+    paceOf,
     requestKinds,
     tallyCounts,
     undeclaredBudget,
@@ -50,6 +54,7 @@ import Ecluse.Core.Registry.Maintenance.NameSpace (
     NamePrefix,
     inBucket,
     mkNameAlphabet,
+    parseNamePrefix,
     renderNamePrefix,
  )
 import Ecluse.Core.Registry.Npm.Adapter (npmAdapter)
@@ -64,29 +69,33 @@ import Ecluse.Core.Registry.Sweep.Outcome (
     TargetPrerequisites (tpClassification, tpConsent),
     outcomeComplete,
     prerequisitesMet,
+    unreadUpstream,
  )
 import Ecluse.Core.Registry.Sweep.Types (
-    SweepMount (smConfigured, smFirstParty, smRuleDeps),
+    SweepMount (smConfigured, smEcosystem, smFirstParty, smRuleDeps, smUpstream),
     SweepPacing (swpChunkPause, swpChunkSize, swpCyclePause, swpCycleWindow, swpDeletionCap, swpShape),
-    SweepPorts (sweepDelay),
+    SweepPorts (sweepBudget, sweepDelay, sweepNow),
     SweepShape (SweepCandidates, SweepEverything),
     deletingCache,
  )
-import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase), prepare)
-import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh))
-import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss))
-import Ecluse.Core.Version (Version)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamAbsent, UpstreamSilent, UpstreamYanked), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits), recheckedEvery, yankListEvidence)
+import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase, rdAdvisoryFreshness), prepare)
+import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh, AdvisoryUndated))
+import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), PrecededRule (PrecededRule), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss, DenyIfYanked), RuleReach (AdmissionAndRevocation))
+import Ecluse.Core.Version (Version, mkVersion)
 import Ecluse.Test.Cve (countingCoveredNames, fakeCveLookup, unscoredEpssCases)
 import Ecluse.Test.Maintenance (
     FakeStore (fakeMaintenance, fakeObservation, readFakeContents, readFakeCursor),
     FakeStoreConfig (..),
     defaultFakeStoreConfig,
+    heldVersions,
     newFakeStore,
     seededStoreConfig,
     withBucket,
  )
-import Ecluse.Test.Package (npmVersion, unscopedNpm)
+import Ecluse.Test.Package (npmVersion, sampleManifest, unscopedNpm)
 import Ecluse.Test.Rules (atDefaultPrecedence, denyRule, inertRuleDeps, servingRuleDeps, shippedRemediation, staticAdvisoryDatabase)
+import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 import Ecluse.Test.Sweep (
     RecordedSweep (..),
     previewMount,
@@ -95,6 +104,7 @@ import Ecluse.Test.Sweep (
     recordingPortsUnder,
     testMount,
     testPacing,
+    walkAnswering,
     withPrivateCache,
  )
 
@@ -104,6 +114,7 @@ spec = do
     previewSpec
     retrySpec
     candidateCycleSpec
+    upstreamWalkSpec
     fullWalkSpec
     budgetSpec
     epssSpec
@@ -253,8 +264,6 @@ previewSpec = describe "a preview cycle" $ do
         warnings `shouldSatisfy` any (T.isInfixOf "deletion consent could not be read")
   where
     walkPacing = testPacing{swpShape = SweepEverything}
-
-    -- Both seeded names lead with l, so one bucket holds them and the other is walked empty.
     bucketedConfig = seededConfig{fakeFacts = (fakeFacts seededConfig){factNameAlphabet = mkNameAlphabet "lx"}}
 
     unread = \case
@@ -392,6 +401,138 @@ candidateCycleSpec = describe "the candidate cycle" $ do
         errors <- recErrors rec'
         errors `shouldSatisfy` any (T.isInfixOf "mirror sweep cycle halted")
 
+-- What an opted-in mount's public evidence adds to a candidate cycle, and what a silent registry costs it.
+upstreamWalkSpec :: Spec
+upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
+    it "visits every stored name when each package's own document is the evidence" $ do
+        (_, outcome) <- cycleWith (pure (walkAnswering (const (pure UpstreamSilent))))
+        tallyExamined (outcomeTally outcome) `shouldBe` 2
+
+    it "visits only the names the registry's list carries when it keeps one" $ do
+        (_, outcome) <- cycleWith (pure (walkAnswering (const (pure UpstreamSilent))){uwVisits = (== unscopedNpm "left-pad")})
+        tallyExamined (outcomeTally outcome) `shouldBe` 1
+
+    it "opens the evidence once per cycle, however many buckets it walks" $ do
+        opened <- newIORef (0 :: Int)
+        void (cycleWith (walkAnswering (const (pure UpstreamSilent)) <$ modifyIORef' opened (+ 1)))
+        readIORef opened `shouldReturn` 1
+
+    for_ [("could not be read", pure (walkAnswering (const (pure UpstreamSilent))){uwVisits = const False, uwUnread = Just "HTTP 503"}), ("threw", throwIO (TestContractEscape "the reader threw"))] $ \(label, open) ->
+        it ("completes the cycle with one gap and one warning when the list " <> label) $ do
+            (rec', outcome) <- cycleWith open
+            outcomeHalt outcome `shouldBe` Nothing
+            outcomeEvidence outcome `shouldBe` unreadUpstream
+            length <$> recWarnings rec' `shouldReturn` 1
+
+    for_ [("a cycle that reached the last bucket", id, 1), ("no cycle that halted", withFault, 0 :: Int)] $ \(label, config, expected) ->
+        it ("reports complete " <> label) $ do
+            completed <- newIORef 0
+            store <- newFakeStore (config seededConfig)
+            rec' <- recordingPorts generation
+            let walk = (walkAnswering (const (pure UpstreamSilent))){uwCompleted = modifyIORef' completed (+ 1)}
+            void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence (pure walk))}])
+            readIORef completed `shouldReturn` expected
+
+    it "reports no walk complete that a stored marker resumed part way" $ do
+        completed <- newIORef (0 :: Int)
+        store <- newFakeStore (bucketedBy "lx")
+        for_ (storeCursor (fakeMaintenance store)) $ \cursor ->
+            traverse_ (writeCursor cursor) (parseNamePrefix (mkNameAlphabet "lx") "l")
+        rec' <- recordingPorts generation
+        let walk = (walkAnswering (const (pure UpstreamSilent))){uwCompleted = modifyIORef' completed (+ 1)}
+            mount = (testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence (pure walk))}
+        counts <- replicateM 2 (sweepCycle testPacing{swpShape = SweepEverything} (recPorts rec') [mount] >> readIORef completed)
+        counts `shouldBe` [0, 1]
+
+    for_ [(True, 0.2), (False, 30)] $ \(outpaces, expected) ->
+        it ("runs at " <> (if outpaces then "the ceiling" else "the measured pace") <> " when the walk " <> (if outpaces then "outpaces" else "matches") <> " the last measure") $ do
+            store <- newFakeStore seededConfig{fakeFacts = pacedFacts}
+            rec' <- recordingPorts generation
+            budgetPaced (sweepBudget (recPorts rec')) (Map.singleton pacedScope (paceOf (Map.singleton ListingPage 30)))
+            let probing = (walkAnswering (const (gateSpend (recGateFor rec' pacedScope) ListingPage $> UpstreamSilent))){uwOutpaces = outpaces}
+            void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [denyRule] []){smUpstream = Just (UpstreamEvidence (pure probing))}])
+            take 1 <$> recBudgetWaits rec' `shouldReturn` [expected]
+    it "deletes a stored gem version only where the list marks it and the gem's document has dropped it" $ do
+        -- 13.0.4 lost one platform's file, and 12.0.0 is missing from the document with no mark.
+        let versions = map (mkVersion RubyGems) ["12.0.0", "13.0.4", "13.0.5", "13.0.6"]
+            offered = sampleManifest rake (map (mkVersion RubyGems) ["13.0.4", "13.0.6"])
+            marked = Map.singleton rake (fromList ["13.0.4", "13.0.5"])
+        store <- newFakeStore (seededStoreConfig [(rake, versions), (mkPackageName RubyGems Nothing "rack", versions)]){fakeManifests = Map.singleton rake (sampleManifest rake versions)}
+        rules <- prepare inertRuleDeps [atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPorts generation
+        let evidence = yankListEvidence (const pass) (pure (Right marked)) (const (pure (Right offered)))
+            mount = (testMount (fakeMaintenance store) rules [DenyIfYanked]){smEcosystem = RubyGems, smUpstream = Just evidence}
+        outcome <- sweepCycle testPacing (recPorts rec') [mount]
+        outcomeHalt outcome `shouldBe` Nothing
+        tallyExamined (outcomeTally outcome) `shouldBe` 4
+        heldVersions rake store `shouldReturn` map (mkVersion RubyGems) ["12.0.0", "13.0.4", "13.0.6"]
+
+    it "tries a refused delete again next cycle, with no recheck due" $ do
+        let version = npmVersion "1.0.0"
+            name = unscopedNpm "left-pad"
+        store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name (sampleManifest name [version])}
+        attempts <- newIORef (0 :: Int)
+        rules <- prepare inertRuleDeps [atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPorts generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (pure (UpstreamYanked (fromList ["1.0.0"])))))))
+        let handle = fakeMaintenance store
+            refusing = handle{deleteVersions = \_ _ selected -> modifyIORef' attempts (+ 1) $> [(v, VersionRefused (storeRefusal "BUSY" "try later")) | v <- selected]}
+        replicateM_ 3 (sweepCycle testPacing (recPorts rec') [(testMount refusing rules [DenyIfYanked]){smUpstream = Just evidence}])
+        readIORef attempts `shouldReturn` 3
+
+    it "deletes a withdrawn copy once a rule ahead of the yank deny can vet it, with no recheck due" $ do
+        let version = npmVersion "1.0.0"
+            names = map unscopedNpm ["left-pad", "lodash"]
+            answer name = if name == unscopedNpm "left-pad" then UpstreamYanked (fromList ["1.0.0"]) else UpstreamAbsent
+            configured = [DenyIfCve (DenyIfCveParams 8.0 FailDeny), DenyIfYanked]
+            loaded = servingRuleDeps (DbEtag "etag-1") (fakeCveLookup [])
+        store <- newFakeStore (seededStoreConfig [(name, [version]) | name <- names]){fakeManifests = Map.fromList [(name, sampleManifest name [version]) | name <- names]}
+        asked <- newIORef []
+        rec' <- recordingPorts generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (\name -> modifyIORef' asked (name :) $> answer name))))
+        held <- forM [inertRuleDeps, loaded] $ \deps -> do
+            rules <- prepare deps [PrecededRule 400 AdmissionAndRevocation (DenyIfCve (DenyIfCveParams 8.0 FailDeny)), atDefaultPrecedence DenyIfYanked]
+            void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) rules configured){smRuleDeps = deps, smUpstream = Just evidence}])
+            traverse (`heldVersions` store) names
+        held `shouldBe` [[[version], [version]], [[], [version]]]
+        reverse <$> readIORef asked `shouldReturn` names <> take 1 names
+
+    it "asks again about a withdrawn copy an expired advisory push held back" $ do
+        let version = npmVersion "1.0.0"
+            name = unscopedNpm "left-pad"
+            condemning = servingRuleDeps (DbEtag "etag-1") (fakeCveLookup [("left-pad", advisory "MAL-2026-1" Nothing)])
+            configured = [DenyIfCve (DenyIfCveParams 8.0 FailDeny), DenyIfYanked]
+        store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name (sampleManifest name [version])}
+        asked <- newIORef (0 :: Int)
+        rules <- prepare condemning [PrecededRule 400 AdmissionAndRevocation (DenyIfCve (DenyIfCveParams 8.0 FailDeny)), atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPorts generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (modifyIORef' asked (+ 1) $> UpstreamYanked (fromList ["1.0.0"]))))))
+        -- The rules decided on a fresh push, and the hand-over reads one that has since expired.
+        let expired = condemning{rdAdvisoryFreshness = pure AdvisoryUndated}
+        replicateM_ 2 (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) rules configured){smRuleDeps = expired, smUpstream = Just evidence}])
+        heldVersions name store `shouldReturn` [version]
+        readIORef asked `shouldReturn` 2
+
+    it "asks about a withdrawn copy once per recheck in a dry run, which deletes nothing" $ do
+        let version = npmVersion "1.0.0"
+            name = unscopedNpm "left-pad"
+        store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name (sampleManifest name [version])}
+        asked <- newIORef (0 :: Int)
+        rules <- prepare inertRuleDeps [atDefaultPrecedence DenyIfYanked]
+        rec' <- recordingPortsUnder previewingReport generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (modifyIORef' asked (+ 1) $> UpstreamYanked (fromList ["1.0.0"]))))))
+        outcomes <- replicateM 3 (sweepCycle testPacing (recPorts rec') [(previewMount (fakeObservation store) rules [DenyIfYanked]){smUpstream = Just evidence}])
+        map (tallyDeleted . outcomeTally) outcomes `shouldBe` [1, 0, 0]
+        readIORef asked `shouldReturn` 1
+  where
+    rake = mkPackageName RubyGems Nothing "rake"
+    withFault config = config{fakeFault = Just (protocolFault "the store stopped answering")}
+    cycleWith open = do
+        store <- seededStore
+        rec' <- recordingPorts generation
+        outcome <- sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence open)}]
+        pure (rec', outcome)
+
 -- The opt-in shape carries every name instead, which is what covers a rule-configuration change,
 -- and it records each completed bucket so a restart re-does at most one.
 fullWalkSpec :: Spec
@@ -434,8 +575,9 @@ fullWalkSpec = describe "the full walk" $ do
         Just HaltStoreFault{} -> True
         _ -> False
 
-    -- Both seeded names lead with l, so one bucket holds them and the other is walked empty.
-    bucketedBy chars = seededConfig{fakeFacts = (fakeFacts seededConfig){factNameAlphabet = mkNameAlphabet chars}}
+-- Both seeded names lead with l, so one bucket holds them and any other is walked empty.
+bucketedBy :: [Char] -> FakeStoreConfig
+bucketedBy chars = seededConfig{fakeFacts = (fakeFacts seededConfig){factNameAlphabet = mkNameAlphabet chars}}
 
 -- The handle over a cursor that records what the walk wrote to it, so a case reads the buckets in
 -- the order they completed rather than only the one left behind.

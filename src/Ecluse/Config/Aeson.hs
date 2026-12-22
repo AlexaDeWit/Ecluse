@@ -244,6 +244,7 @@ dredgerDecoder =
         <*> optionalKey "requestBudgetFraction" parseUnitFraction
         <*> nestedKey "quotaOverrides" parseQuotaOverrides
         <*> optionalKey "deletionCap" parsePositiveInt
+        <*> requiredKey "withdrawalCheckInterval" parseDelaySeconds
         <*> plainKey "fullWalk"
 
 -- The key is the store URL the entry describes, kept as written so the boot can match it against

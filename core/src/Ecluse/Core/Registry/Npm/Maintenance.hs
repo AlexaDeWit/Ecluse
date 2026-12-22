@@ -34,6 +34,7 @@ import Ecluse.Core.Registry.Adapter.Capability (
     AdapterMaintenance (..),
     StoreListing (..),
     VersionDelete (..),
+    YankSource (YankFlags),
  )
 import Ecluse.Core.Registry.Maintenance (StoreRefusal, storeRefusal)
 import Ecluse.Core.Registry.Maintenance.NameSpace (mkNameAlphabet)
@@ -72,6 +73,7 @@ npmMaintenance =
                     , deleteRequests = versionDeleteRequestsFor
                     }
         , maintenanceAlphabet = mkNameAlphabet npmNameLeadChars
+        , maintenanceYanks = YankFlags
         }
 
 -- | Read the store listing. The caller classifies any response other than @200@.

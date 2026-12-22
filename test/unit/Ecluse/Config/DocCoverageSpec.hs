@@ -17,7 +17,7 @@ import Test.Hspec
 import Data.Map.Strict qualified as Map
 import Ecluse.Config (loadConfig, renderConfigError)
 import Ecluse.Core.Ecosystem (ecosystemName)
-import Ecluse.Core.Registry.Adapter (adapterFor, adapterRuleBlocks)
+import Ecluse.Core.Registry.Adapter (adapterFor, adapterRevocationOnly, adapterRuleBlocks)
 import Ecluse.Core.Wire (renderWire)
 
 -- Each operator-facing spelling outside a mount's tagged endpoints, with a value it must load: each needs its default.yaml key.
@@ -75,6 +75,7 @@ documentedEnvVars =
     , ("ECLUSE_DREDGER__TARGET_CYCLE_WINDOW", "5000")
     , ("ECLUSE_DREDGER__REQUEST_BUDGET_FRACTION", "0.1")
     , ("ECLUSE_DREDGER__DELETION_CAP", "500")
+    , ("ECLUSE_DREDGER__WITHDRAWAL_CHECK_INTERVAL", "43200")
     , ("ECLUSE_DREDGER__FULL_WALK", "true")
     , ("ECLUSE_RULES", "{\"min-age\":{\"ageSeconds\":100}}")
     , ("ECLUSE_MOUNTS__NPM__RULES", "{\"deny-scripts\":{\"enabled\":false}}")
@@ -202,7 +203,7 @@ spec = describe "the configuration reference covers the accepted variables" $ do
                 [ (ecosystemName eco, renderWire ty, reason)
                 | eco <- universe
                 , Just adapter <- [adapterFor eco]
-                , (ty, reason) <- Map.toList (adapterRuleBlocks adapter)
+                , (ty, reason) <- Map.toList (adapterRuleBlocks adapter <> adapterRevocationOnly adapter)
                 ]
         for_ blocks $ \(ecosystem, ty, reason) ->
             for_ [manual, yaml] $ \reference ->

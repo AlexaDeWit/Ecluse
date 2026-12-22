@@ -11,7 +11,7 @@ import Data.Map.Strict qualified as Map
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
 import Ecluse.Core.Registry (UrlFormationError (UnparseableUrl))
-import Ecluse.Core.Registry.Adapter.Capability (AdapterArtifact (..), AdapterMaintenance (..), AdapterMetadata (..), PrivateArtifactAddressing (AdmittedIndexedArtifactLocation))
+import Ecluse.Core.Registry.Adapter.Capability (AdapterArtifact (..), AdapterMaintenance (..), AdapterMetadata (..), PrivateArtifactAddressing (AdmittedIndexedArtifactLocation), YankSource (YankFlags))
 import Ecluse.Core.Registry.Adapter.Types (AdapterServe (..), RegistryAdapter (..))
 import Ecluse.Core.Registry.Cargo.Credential (cargoCredential)
 import Ecluse.Core.Registry.Cargo.FirstParty (cargoFirstPartyNames)
@@ -37,6 +37,7 @@ cargoAdapter factors =
                 , (DenyIfDeprecatedType, "Cargo's sparse index supplies no deprecation flag.")
                 , (AllowScopeType, "Cargo package names have no scope.")
                 ]
+        , adapterRevocationOnly = Map.empty
         , adapterServe =
             AdapterServe
                 { serveRouter = cargoRouter
@@ -65,5 +66,6 @@ cargoAdapter factors =
                 { maintenanceListing = Nothing
                 , maintenanceVersionDelete = Nothing
                 , maintenanceAlphabet = mkNameAlphabet cargoNameChars
+                , maintenanceYanks = YankFlags
                 }
         }

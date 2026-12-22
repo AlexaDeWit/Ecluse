@@ -314,8 +314,10 @@ observability:
 # read only by `ecluse dredger`. Every other role carries these keys unread. Each cycle
 # intersects both stores' package listings with the names the advisory database covers
 # and the names an identity-deny rule pins, except on a mount that opts DenyIfYanked or
-# DenyIfDeprecated into revocation, which walks every stored name. It then reads each of
-# those packages' metadata back from the store holding it. It deletes a version only on a named decisive deny by a
+# DenyIfDeprecated into revocation, which walks every stored name once each
+# withdrawalCheckInterval. A rubygems mount adds only
+# the gems its public registry lists as yanked. It then reads each of those packages' metadata
+# back from the store holding it. It deletes a version only on a named decisive deny by a
 # rule that applies at revocation (see `appliesTo` under rules).
 # Deletion is permanent, so the pacing and the cap below bound what one cycle can do.
 dredger:
@@ -370,6 +372,14 @@ dredger:
   # store in turn and one pinned total would starve the later mounts. Set it to override
   # that, after a dry run has reported the count a real sweep would reach.
   # deletionCap: 100
+  # Seconds between full rechecks of the public registry, on a mount that opts DenyIfYanked
+  # or DenyIfDeprecated into revocation. A full recheck reads one public document for each
+  # stored package. Cycles between two of them ask only about packages the registry left
+  # unanswered, or whose withdrawn copy the last cycle chose to delete or could not decide
+  # on, so a copy withdrawn upstream can stay this much longer. A value no longer
+  # than cyclePause rechecks every package each cycle. A rubygems mount reads its registry's
+  # one list of yanks every cycle instead, so this key does not apply to it.
+  withdrawalCheckInterval: 86400
   # Walk every package in the store each cycle instead of the advisory and identity-deny
   # candidates. Turn it on after a rule change, which is the one cause a candidate cycle
   # cannot see, and turn it off once a walk has completed. A full walk replaces the
@@ -513,7 +523,7 @@ mounts:
       # It also refuses deprecated whole packages and release lines. Empty notices are not deprecations.
       # Requires an explicit appliesTo. [admission] checks flags at admission only and keeps stored
       # copies. [admission, revocation] also has the Dredger delete a stored copy the public registry
-      # now marks deprecated, reading the public registry for every stored package each cycle.
+      # now marks deprecated, reading every stored package's public document each dredger.withdrawalCheckInterval.
       # deny-deprecated:
       #   type: DenyIfDeprecated
       #   appliesTo: [admission]
@@ -563,7 +573,8 @@ mounts:
     # A release is yanked only when every file is yanked. Mixed releases remain admitted.
     # Requires an explicit appliesTo. [admission] checks flags at admission only and keeps stored copies.
     # [admission, revocation] also has the Dredger delete a stored release the public registry now
-    # reports fully yanked, reading the public registry for every stored package each cycle. No separate yank key exists.
+    # reports fully yanked, reading every stored package's public document each
+    # dredger.withdrawalCheckInterval. No separate yank key exists.
     # rules:
     #   deny-yanked:
     #     type: DenyIfYanked
@@ -631,7 +642,7 @@ mounts:
       # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
       # It refuses a version whose index row is yanked. Requires an explicit appliesTo.
       # [admission, revocation] also has the Dredger delete a stored version the public index now
-      # marks yanked, reading the public index for every stored crate each cycle.
+      # marks yanked, reading every stored crate's public index file each dredger.withdrawalCheckInterval.
       # deny-yanked:
       #   type: DenyIfYanked
       #   appliesTo: [admission]
@@ -644,17 +655,26 @@ mounts:
   # Mirroring requires mirrorState.url and retains every supported platform artifact,
   # original compact specifications and source facts. Preserve that state across restarts.
   # DenyInstallTimeExecution: RubyGems native builds are normal installation behaviour. This rule is unsupported for the ecosystem.
-  # DenyIfYanked: RubyGems reports no yank flag in a gem's metadata. Yanked versions disappear from it.
   # DenyExternalDependencies: A RubyGems dependency names only a gem and its requirements, never a source, so this rule can never match one.
   # DenyIfDeprecated: RubyGems metadata supplies no supported deprecation flag.
   # AllowScope: RubyGems package names have no scope.
-  # Active entries refuse boot, including rules inherited from the shared policy.
+  # Active entries of those types refuse boot, including rules inherited from the shared policy.
+  # DenyIfYanked: RubyGems drops a yanked version from a gem's metadata, so admission already refuses it and this rule acts only on stored copies.
+  # It refuses boot here unless it states appliesTo: [admission, revocation].
   # Move each type from shared rules into the rules of a mount that supports it, or disable
   # its configured entry with enabled: false under mounts.rubygems.rules (ECLUSE_MOUNTS__RUBYGEMS__RULES).
   # No client yank relay is supported. Dredger needs physical deletion capability.
   # With advisories.url set, this mount reads rubygems-osv-schema5.db under that prefix.
   # Publish it with ecluse pilot compile --ecosystem rubygems --out DIR --upload.
   rubygems:
+    # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
+    # The Dredger deletes a stored version once the public registry's /versions file lists it as
+    # yanked and the gem's /info no longer offers it. rubygems.org clears that list at the start of
+    # each month, so a yank no cycle saw in its own month leaves the stored copy in place.
+    # rules:
+    #   deny-yanked:
+    #     type: DenyIfYanked
+    #     appliesTo: [admission, revocation]
     # Exact names preserve case, dots, hyphens and underscores. A prefix ends
     # with ., - or _ followed by *. Declaring ownership requires privateUpstream.
     # firstParty: "acme-tools,acme-*"

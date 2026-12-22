@@ -416,6 +416,11 @@ ruleBlocksSpec = describe "vetBoot -- ecosystem rule blocks" $ do
                 >>= (`shouldMatchList` [npmYankBlock, rubyYankRefusal])
             refusalsFor role (overrideEnv "ECLUSE_MOUNTS__RUBYGEMS__RULES" yankedRule rubyBeside)
                 `shouldReturn` [rubyYankRefusal]
+        it "refuses a RubyGems yank deny with no stated reach, and accepts one that reaches revocation" $ do
+            refusalsFor role (overrideEnv "ECLUSE_MOUNTS__RUBYGEMS__RULES" "{\"yanked\":{\"type\":\"DenyIfYanked\"}}" rubyBeside)
+                `shouldReturn` [rubyYankRefusal]
+            refusalsFor role (overrideEnv "ECLUSE_MOUNTS__RUBYGEMS__RULES" "{\"yanked\":{\"type\":\"DenyIfYanked\",\"appliesTo\":[\"admission\",\"revocation\"]}}" rubyBeside)
+                `shouldReturn` []
         it "clears the same-key suppression in the PyPI patch" $
             refusalsFor
                 role

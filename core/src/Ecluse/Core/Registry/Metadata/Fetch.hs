@@ -24,8 +24,7 @@ import Ecluse.Core.Registry.JsonStream (StreamResult (streamBytes, streamValue))
 import Ecluse.Core.Registry.Metadata (Manifest (..), MetadataError, VersionRead, metadataResponse)
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (Body (Body), DocumentWalk, EcosystemRead (..), ManifestFetch, ReadTerms (..))
-import Ecluse.Core.Registry.Origin (OriginClient (ocBaseRequest, ocChargeFullRead, ocClient, ocLimits, ocPublicControl, ocReadKind, ocToken), originBaseUrl)
-import Ecluse.Core.Registry.Public (ReadControl (..))
+import Ecluse.Core.Registry.Origin (OriginClient (ocBaseRequest, ocChargeFullRead, ocClient, ocLimits, ocToken), originBaseUrl, originReadControl)
 import Ecluse.Core.Registry.Request (sealRequest)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError, Limits (maxMetadataBytes, progressFloor))
 import Ecluse.Core.Telemetry.Span (TracingPort (spanMetadataDecode, spanMetadataFetch))
@@ -101,8 +100,6 @@ originBody kind eco origin name =
         ( \consume ->
             formThen
                 FetchUrlUnformable
-                (withSuccessBodyUsing control (ocClient origin) (progressFloor (ocLimits origin)) consume)
+                (withSuccessBodyUsing (originReadControl kind origin) (ocClient origin) (progressFloor (ocLimits origin)) consume)
                 (sealRequest <$> erRequest eco (ocBaseRequest origin) (ocToken origin) name)
         )
-  where
-    control = maybe Uncontrolled (\handle -> Controlled handle (fromMaybe kind (ocReadKind origin))) (ocPublicControl origin)

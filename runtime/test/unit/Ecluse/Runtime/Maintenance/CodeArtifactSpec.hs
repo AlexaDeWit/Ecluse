@@ -266,6 +266,7 @@ deleteCases store = describe "the handle's chunked delete" $ do
                                     (recPorts rec')
                                     counters
                                     swept
+                                    Nothing
                                     lodashName
                                     [(smStore swept, [StoredVersion v VersionServed Nothing | v <- versions])]
                             {- The fault abandons the last chunk before its recheck, so the cap charges
@@ -300,6 +301,7 @@ deleteCases store = describe "the handle's chunked delete" $ do
             (recPorts rec')
             counters
             swept
+            Nothing
             lodashName
             [(smStore swept, [StoredVersion v VersionServed Nothing | v <- versions])]
             `shouldReturn` Just (HaltDeletionCap 101 101 Nothing)
