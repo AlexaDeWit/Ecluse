@@ -225,8 +225,8 @@ after its publisher withdraws it.
 A mount that states `appliesTo: [admission, revocation]` on `DenyIfYanked` or `DenyIfDeprecated`
 opts into deleting stored copies the public registry has since withdrawn. A store's own metadata
 keeps the flags it had when Écluse copied the version, so on such a mount the Dredger reads each
-stored package's current document from the public upstream, once per cycle, and judges those two
-rules on the flags it serves. Every other rule still reads the store's metadata. RubyGems states its
+stored package's current document from the public upstream once a day, and judges those two rules on
+the flags it serves. Every other rule still reads the store's metadata. RubyGems states its
 yanks [in one list](#rubygems-yanks) instead.
 
 - Only a flag the public registry serves deletes. A failed read, a cooldown, a `404`, or a version
@@ -239,14 +239,21 @@ yanks [in one list](#rubygems-yanks) instead.
 - First-party names are never read and never deleted. Declare every private name in `firstParty`:
   a private package that shares its name with a public one would otherwise be judged on the public
   package's flags, and anyone who registers that name publicly could yank it.
-- The mount walks every stored package each cycle, not only the advisory candidates, because a
-  withdrawal can land on any of them. Each cycle makes one public read per stored package on top
-  of the store's own reads, so the Dredger needs egress to the mount's public metadata host.
+- `dredger.withdrawalCheckInterval` sets how often, in seconds, and defaults to 86400. When it has
+  passed, the next cycle walks every stored package, not only the advisory candidates, because a
+  withdrawal can land on any of them. That cycle makes one public read per stored package on top of
+  the store's own reads, so the Dredger needs egress to the mount's public metadata host.
+- Between two full rechecks, a cycle asks the public registry only about packages it left unanswered.
+  Both denies stand aside for every other stored copy, so a withdrawn version can stay for the
+  interval plus one cycle and its pause. Advisory and identity denies still run every cycle.
+- A value no longer than `cyclePause` rechecks every package each cycle. On npm, check the
+  [request arithmetic](@/docs/operations.md#registry-limits-and-guidance) first.
+- A restart starts with a full recheck, and so does each `--once` run, because the Dredger keeps the
+  time of the last one in memory.
 - A `429` pauses the walk for the delay the registry asks for, then the same package is read again.
   One cycle waits at most 600 seconds in total for a mount's registry. After that, or after two
   refusals running, it asks that registry nothing further: each later name counts as a gap, and the
-  next cycle tries it again. Only `dredger.fullWalk` keeps a cursor, so without it a restart walks
-  the mount again from its first bucket.
+  next cycle tries it again.
 - Deletion caps, consent, and the reassessment before each batch apply as for any other rule. The
   reassessment reuses the public answer the cycle already read for that package.
 

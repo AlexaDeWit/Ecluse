@@ -71,7 +71,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     SweepMount (smConfigured, smEcosystem, smProjectName, smRuleDeps, smStore, smUpstream),
     SweepPacing (swpChunkPause, swpChunkSize, swpShape),
     SweepPorts (sweepAudit, sweepBudget, sweepDelay, sweepNow),
-    SweepShape (SweepEverything),
+    SweepShape (SweepCandidates, SweepEverything),
     SweepState,
     SweepStore (ssExecute, ssObserve, ssVersionLimit),
     countingAt,
@@ -85,7 +85,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     stTally,
     walkMarkerOf,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueOpen), UpstreamFacts (UpstreamSilent), UpstreamWalk (UpstreamWalk, uwRead, uwUnread, uwVisits))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueOpen), UpstreamFacts (UpstreamSilent), UpstreamWalk (UpstreamWalk, uwCompleted, uwOutpaces, uwRead, uwUnread, uwVisits))
 import Ecluse.Core.Registry.Sweep.Walk (
     BucketNames (BucketFaulted, BucketOverflowed, BucketRead, BucketUnsplittable),
     resumeAfter,
@@ -102,7 +102,7 @@ sweepCycle :: SweepPacing -> SweepPorts -> [SweepMount] -> IO CycleOutcome
 sweepCycle pacing ports mounts = do
     budgetOpen (sweepBudget ports)
     counters <- newSweepState
-    halt <- stepUntilHalt (sweepMount pacing ports counters) mounts
+    halt <- stepUntilHalt (sweepMount pacing ports counters (paceAtCeiling pacing ports mounts)) mounts
     outcome <-
         CycleOutcome halt
             <$> readIORef (stTally counters)
@@ -183,15 +183,15 @@ firstHalt = stepUntilHalt id
 
 {- One mount: its two standing permissions, then a walk over it. Both are read at every cycle
 start, because an operator revokes either and a store can be recreated as a different kind. -}
-sweepMount :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> IO (Maybe CycleHalt)
-sweepMount pacing ports counters mount = case ssExecute (smStore mount) of
+sweepMount :: SweepPacing -> SweepPorts -> SweepState -> IO () -> SweepMount -> IO (Maybe CycleHalt)
+sweepMount pacing ports counters toCeiling mount = case ssExecute (smStore mount) of
     SweepRemoves _ -> firstHalt (map (clearedToDelete pacing ports) targets <> [walk])
     SweepCounts -> do
         traverse_ (notePrerequisites pacing ports counters) targets
         walk
   where
     targets = [mount, atPrivateCache mount]
-    walk = walkStore pacing ports counters mount
+    walk = walkStore pacing ports counters toCeiling mount
 
 -- The same mount seen at its private cache, whose permissions and inventory are its own.
 atPrivateCache :: SweepMount -> SweepMount
@@ -240,10 +240,10 @@ notePrerequisites pacing ports counters mount = do
 
 {- Walk this mount's two stores as one inventory, in the shape the configuration selected. A
 full walk is a superset of a candidate cycle, so nothing runs beside it. -}
-walkStore :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> IO (Maybe CycleHalt)
-walkStore pacing ports counters mount = do
+walkStore :: SweepPacing -> SweepPorts -> SweepState -> IO () -> SweepMount -> IO (Maybe CycleHalt)
+walkStore pacing ports counters toCeiling mount = do
     reportAdvisoryHalf ports counters mount
-    walkGroup pacing ports counters mount (privateStore (smStore mount))
+    walkGroup pacing ports counters toCeiling mount (privateStore (smStore mount))
 
 {- What every step of one mount's paired walk closes over: the two stores, the pacing and ports
 the steps run under, and the name a halt reports both backends under. -}
@@ -260,10 +260,12 @@ data GroupWalk = GroupWalk
     -- ^ The public registry's evidence, on a mount that opted into deletion on a withdrawal.
     }
 
-walkGroup :: SweepPacing -> SweepPorts -> SweepState -> SweepMount -> SweepStore -> IO (Maybe CycleHalt)
-walkGroup pacing ports counters mount cache = do
+walkGroup :: SweepPacing -> SweepPorts -> SweepState -> IO () -> SweepMount -> SweepStore -> IO (Maybe CycleHalt)
+walkGroup pacing ports counters toCeiling mount cache = do
     memo <- newIORef Nothing
     public <- openUpstream ports counters mount
+    -- A pace stretched to fill the window with a small cycle would hold this walk back for days.
+    when (swpShape pacing == SweepCandidates && any uwOutpaces public) toCeiling
     let walk =
             GroupWalk
                 { gwPacing = pacing
@@ -278,7 +280,11 @@ walkGroup pacing ports counters mount cache = do
     resume <- if resumable then readWalkCursor pacing ports mount else pure (Right Nothing)
     case resume of
         Left halt -> pure (Just halt)
-        Right cursor -> go walk cursor (resumeAfter cursor (walkBuckets alphabet))
+        Right cursor -> do
+            halt <- go walk cursor (resumeAfter cursor (walkBuckets alphabet))
+            -- A resumed walk skipped the buckets an earlier process read, so it completes nothing.
+            when (isNothing halt && isNothing cursor) (traverse_ uwCompleted public)
+            pure halt
   where
     alphabet = groupAlphabet (observed mount) (ssObserve cache)
     resumable = swpShape pacing == SweepEverything && alphabet == alphabetOf mount
@@ -315,7 +321,7 @@ openUpstream ports counters mount = forM (smUpstream mount) $ \evidence -> do
             )
     pure walk
   where
-    unopened thrown = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just (displayExceptionT thrown)}
+    unopened thrown = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just (displayExceptionT thrown), uwOutpaces = False, uwCompleted = pass}
 
 {- One name of a bucket: the chunk pause falls here, before the enumeration reads, so a pause
 never lands between the two locations of a single name. -}

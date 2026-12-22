@@ -9,6 +9,7 @@ module Ecluse.Core.Registry.Sweep.UpstreamSpec (spec) where
 
 import Data.Aeson (Value (Null))
 import Data.Map.Strict qualified as Map
+import Data.Time (NominalDiffTime, UTCTime (UTCTime), addUTCTime, fromGregorian)
 import Test.Hspec
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
@@ -16,10 +17,11 @@ import Ecluse.Core.Fault (RetryAfter (RetryAfter))
 import Ecluse.Core.Package (Availability (Available, Yanked), InvalidEntryKind (InvalidVersionManifest), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName, mkInvalidEntry, mkPackageName, pkgEcosystem, renderPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueOpen), UpstreamFacts (..), UpstreamWalk (uwRead, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, refusalWaitPerWalk, upstreamAvailability, upstreamFacts, yankListEvidence)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, recheckedEvery, refusalWaitPerWalk, upstreamAvailability, upstreamFacts, yankListEvidence)
 import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), Fact (Known, Unread), FailureAlignment (FailDeny), Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked))
 import Ecluse.Core.Version (mkVersion)
-import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest)
+import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest, unscopedNpm)
+import Ecluse.Test.Sweep (walkAnswering)
 
 spec :: Spec
 spec = do
@@ -56,6 +58,7 @@ spec = do
 
     refusalSpec
     yankListSpec
+    recheckSpec
 
     describe "readsUpstreamAvailability" $ do
         it "opens the public read for either availability deny" $ do
@@ -180,6 +183,59 @@ yankListSpec = describe "a registry's own list of yanks" $ do
         (document, askedDocuments) <- scripted documents
         walk <- ueOpen (yankListEvidence (const pass) (list "list") (document . renderPackageName))
         pure (walk, (<>) <$> askedList <*> askedDocuments)
+
+-- One document per stored package is too much to read every cycle, so a mount rereads them on an interval.
+recheckSpec :: Spec
+recheckSpec = describe "a recheck on an interval" $ do
+    it "asks about every name once the interval has passed, and about none before it" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        visited <- forM [0, 3600, 86399, 86400] (walkAt >=> fullWalk)
+        visited `shouldBe` [["left-pad", "lodash"], [], [], ["left-pad", "lodash"]]
+
+    it "says nothing about a name another rule visits while no recheck is due" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        void (walkAt 0 >>= fullWalk)
+        walk <- walkAt 3600
+        describeFacts <$> uwRead walk leftPadName `shouldReturn` "silence"
+
+    it "asks again next cycle about a name the registry left unanswered, until it answers" $ do
+        answers <- newIORef [UpstreamUnread "connection reset", UpstreamUnasked, UpstreamAbsent]
+        walkAt <- rechecking $ \name ->
+            if name == leftPadName then atomicModifyIORef' answers (\case next : rest -> (rest, next); [] -> ([], UpstreamAbsent)) else pure UpstreamAbsent
+        visited <- forM [0, 3600, 7200, 10800] (walkAt >=> fullWalk)
+        visited `shouldBe` [["left-pad", "lodash"], ["left-pad"], ["left-pad"], []]
+
+    it "repeats a recheck that never reached the last bucket" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        halted <- walkAt 0
+        void (uwRead halted leftPadName)
+        (walkAt 3600 >>= fullWalk) `shouldReturn` ["left-pad", "lodash"]
+
+    it "treats a clock set back as a recheck due" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        void (walkAt 86400 >>= fullWalk)
+        (walkAt 0 >>= fullWalk) `shouldReturn` ["left-pad", "lodash"]
+
+    it "outpaces the last cycle's measure only where a small cycle came before a recheck" $ do
+        walkAt <- rechecking (const (pure UpstreamAbsent))
+        outpaced <- forM [0, 86400, 90000, 172800] $ \at -> do
+            walk <- walkAt at
+            uwOutpaces walk <$ fullWalk walk
+        outpaced `shouldBe` [False, False, False, True]
+  where
+    names = [leftPadName, unscopedNpm "lodash"]
+    -- Evidence rechecked daily, opened at a given number of seconds past a fixed start.
+    rechecking :: (PackageName -> IO UpstreamFacts) -> IO (NominalDiffTime -> IO UpstreamWalk)
+    rechecking answer = do
+        clock <- newIORef start
+        evidence <- recheckedEvery 86400 (readIORef clock) (UpstreamEvidence (pure (walkAnswering answer)))
+        pure (\at -> writeIORef clock (addUTCTime at start) >> ueOpen evidence)
+    start = UTCTime (fromGregorian 2026 12 1) 0
+    -- What a candidate cycle does with a walk that nothing halts: the names it visited.
+    fullWalk walk = do
+        let visited = filter (uwVisits walk) names
+        traverse_ (uwRead walk) visited
+        map renderPackageName visited <$ uwCompleted walk
 
 describeFacts :: UpstreamFacts -> String
 describeFacts = \case

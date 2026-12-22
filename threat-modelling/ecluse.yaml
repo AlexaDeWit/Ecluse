@@ -1341,7 +1341,7 @@ elements:
   - kind: process
     id: f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
     name: Dredger
-    description: The pruning role, run as `ecluse dredger`. It exposes health probes and uses the shared rules engine with its own boot configuration. It evaluates the mount's rules that apply at revocation, and reads no rule limited to admission. On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, it reads each stored package's current public document once per cycle and judges those two rules on the flags it serves. A RubyGems mount reads the public `/versions` list of yanks instead, then the document of each stored gem it names. It deletes named-denied versions from the mirror store B and their retained copies in the private read endpoint C, using DeletePackageVersions and never DisposePackageVersions.
+    description: The pruning role, run as `ecluse dredger`. It exposes health probes and uses the shared rules engine with its own boot configuration. It evaluates the mount's rules that apply at revocation, and reads no rule limited to admission. On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, it reads each stored package's current public document once each `dredger.withdrawalCheckInterval` and judges those two rules on the flags it serves. A RubyGems mount reads the public `/versions` list of yanks instead, then the document of each stored gem it names. It deletes named-denied versions from the mirror store B and their retained copies in the private read endpoint C, using DeletePackageVersions and never DisposePackageVersions.
     outOfScope: false
     reasonOutOfScope: ""
   - kind: flow
@@ -1533,7 +1533,7 @@ elements:
     name: |-
       Current public flags
       (opted-in mounts)
-    description: On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the Dredger reads each stored package's public metadata document anonymously over HTTPS, once per cycle, with the same TLS, egress, size and deadline bounds as the gate's public reads. It takes only the yank and deprecation flags from it. A RubyGems mount reads the public `/versions` file and takes only its yank markers, then the document of each stored gem they name. A failed, throttled, missing or malformed answer gives no flag.
+    description: On a mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation, the Dredger reads each stored package's public metadata document anonymously over HTTPS, once each `dredger.withdrawalCheckInterval`, with the same TLS, egress, size and deadline bounds as the gate's public reads. It takes only the yank and deprecation flags from it. A RubyGems mount reads the public `/versions` file and takes only its yank markers, then the document of each stored gem they name. A failed, throttled, missing or malformed answer gives no flag.
     outOfScope: false
     reasonOutOfScope: ""
     protocol: HTTPS

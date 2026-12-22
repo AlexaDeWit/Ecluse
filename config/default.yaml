@@ -314,7 +314,8 @@ observability:
 # read only by `ecluse dredger`. Every other role carries these keys unread. Each cycle
 # intersects both stores' package listings with the names the advisory database covers
 # and the names an identity-deny rule pins, except on a mount that opts DenyIfYanked or
-# DenyIfDeprecated into revocation, which walks every stored name. A rubygems mount adds only
+# DenyIfDeprecated into revocation, which walks every stored name once each
+# withdrawalCheckInterval. A rubygems mount adds only
 # the gems its public registry lists as yanked. It then reads each of those packages' metadata
 # back from the store holding it. It deletes a version only on a named decisive deny by a
 # rule that applies at revocation (see `appliesTo` under rules).
@@ -371,6 +372,13 @@ dredger:
   # store in turn and one pinned total would starve the later mounts. Set it to override
   # that, after a dry run has reported the count a real sweep would reach.
   # deletionCap: 100
+  # Seconds between full rechecks of the public registry, on a mount that opts DenyIfYanked
+  # or DenyIfDeprecated into revocation. A full recheck reads one public document for each
+  # stored package. Cycles between two of them ask only about packages the registry left
+  # unanswered, so a copy withdrawn upstream can stay this much longer. A value no longer
+  # than cyclePause rechecks every package each cycle. A rubygems mount reads its registry's
+  # one list of yanks every cycle instead, so this key does not apply to it.
+  withdrawalCheckInterval: 86400
   # Walk every package in the store each cycle instead of the advisory and identity-deny
   # candidates. Turn it on after a rule change, which is the one cause a candidate cycle
   # cannot see, and turn it off once a walk has completed. A full walk replaces the
@@ -514,7 +522,7 @@ mounts:
       # It also refuses deprecated whole packages and release lines. Empty notices are not deprecations.
       # Requires an explicit appliesTo. [admission] checks flags at admission only and keeps stored
       # copies. [admission, revocation] also has the Dredger delete a stored copy the public registry
-      # now marks deprecated, reading the public registry for every stored package each cycle.
+      # now marks deprecated, reading every stored package's public document each dredger.withdrawalCheckInterval.
       # deny-deprecated:
       #   type: DenyIfDeprecated
       #   appliesTo: [admission]
@@ -564,7 +572,8 @@ mounts:
     # A release is yanked only when every file is yanked. Mixed releases remain admitted.
     # Requires an explicit appliesTo. [admission] checks flags at admission only and keeps stored copies.
     # [admission, revocation] also has the Dredger delete a stored release the public registry now
-    # reports fully yanked, reading the public registry for every stored package each cycle. No separate yank key exists.
+    # reports fully yanked, reading every stored package's public document each
+    # dredger.withdrawalCheckInterval. No separate yank key exists.
     # rules:
     #   deny-yanked:
     #     type: DenyIfYanked
@@ -632,7 +641,7 @@ mounts:
       # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
       # It refuses a version whose index row is yanked. Requires an explicit appliesTo.
       # [admission, revocation] also has the Dredger delete a stored version the public index now
-      # marks yanked, reading the public index for every stored crate each cycle.
+      # marks yanked, reading every stored crate's public index file each dredger.withdrawalCheckInterval.
       # deny-yanked:
       #   type: DenyIfYanked
       #   appliesTo: [admission]

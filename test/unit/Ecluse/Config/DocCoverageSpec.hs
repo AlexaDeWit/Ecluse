@@ -75,6 +75,7 @@ documentedEnvVars =
     , ("ECLUSE_DREDGER__TARGET_CYCLE_WINDOW", "5000")
     , ("ECLUSE_DREDGER__REQUEST_BUDGET_FRACTION", "0.1")
     , ("ECLUSE_DREDGER__DELETION_CAP", "500")
+    , ("ECLUSE_DREDGER__WITHDRAWAL_CHECK_INTERVAL", "43200")
     , ("ECLUSE_DREDGER__FULL_WALK", "true")
     , ("ECLUSE_RULES", "{\"min-age\":{\"ageSeconds\":100}}")
     , ("ECLUSE_MOUNTS__NPM__RULES", "{\"deny-scripts\":{\"enabled\":false}}")

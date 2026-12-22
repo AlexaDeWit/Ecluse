@@ -13,6 +13,7 @@ module Ecluse.Core.Registry.Sweep.Upstream (
     UpstreamWalk (..),
     documentEvidence,
     yankListEvidence,
+    recheckedEvery,
     refusalWaitPerWalk,
     PublicRead,
     YankList,
@@ -29,7 +30,7 @@ module Ecluse.Core.Registry.Sweep.Upstream (
 
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Time (NominalDiffTime)
+import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 
 import Ecluse.Core.Fault (RetryAfter (RetryAfter), renderTransportFault)
 import Ecluse.Core.Fault.RetryAfter (upstreamRetryCap)
@@ -53,6 +54,10 @@ data UpstreamWalk = UpstreamWalk
     -- ^ What the registry says about one package. The walk asks at most once per name.
     , uwUnread :: Maybe Text
     -- ^ Why the registry gave this walk no evidence at all, as an operator reads it.
+    , uwOutpaces :: Bool
+    -- ^ Whether this walk visits far more names than the cycle whose measure paces it.
+    , uwCompleted :: IO ()
+    -- ^ Record that the walk visited every name it was asked to, from the first bucket to the last.
     }
 
 -- | One public read, whose failure keeps its cause.
@@ -70,7 +75,55 @@ documentEvidence wait readDocument = UpstreamEvidence $ do
             { uwVisits = const True
             , uwRead = fmap (answeredFacts upstreamFacts) . asking patience . readDocument
             , uwUnread = Nothing
+            , uwOutpaces = False
+            , uwCompleted = pass
             }
+
+{- | Evidence that visits every name only once an interval has passed since the last walk that did.
+A walk between those visits only the names an earlier one asked about and got no answer for. The
+record lives in the returned value, so a fresh process always starts with a full walk.
+-}
+recheckedEvery :: NominalDiffTime -> IO UTCTime -> UpstreamEvidence -> IO UpstreamEvidence
+recheckedEvery interval readClock evidence = opening <$> newIORef Recheck{rcCompleted = Nothing, rcOwed = mempty, rcFull = True}
+  where
+    opening record = UpstreamEvidence $ do
+        opened <- readClock
+        held <- readIORef record
+        walk <- ueOpen evidence
+        let due = maybe True (elapsedSince opened) (rcCompleted held)
+            wanted name = due || Set.member name (rcOwed held)
+        writeIORef record held{rcFull = due}
+        pure
+            walk
+                { uwVisits = \name -> wanted name && uwVisits walk name
+                , uwRead = \name -> if wanted name then settling record name =<< uwRead walk name else pure UpstreamSilent
+                , uwOutpaces = due && not (rcFull held)
+                , uwCompleted = when due (modifyIORef' record (\now -> now{rcCompleted = Just opened})) >> uwCompleted walk
+                }
+    -- A clock set back would otherwise hold the next full walk off for as long as the correction.
+    elapsedSince opened earlier = let elapsed = diffUTCTime opened earlier in elapsed < 0 || elapsed >= interval
+    settling record name facts =
+        facts <$ modifyIORef' record (\now -> now{rcOwed = (if unanswered facts then Set.insert else Set.delete) name (rcOwed now)})
+
+-- What one mount's walks leave for the next.
+data Recheck = Recheck
+    { rcCompleted :: Maybe UTCTime
+    -- ^ When the last full walk to reach the final bucket opened.
+    , rcOwed :: Set PackageName
+    -- ^ The names whose last question the registry left unanswered.
+    , rcFull :: Bool
+    -- ^ Whether the last walk was a full one, whose measure then paces this one.
+    }
+
+-- Whether the registry has still to say anything about the package.
+unanswered :: UpstreamFacts -> Bool
+unanswered = \case
+    UpstreamUnread _ -> True
+    UpstreamUnasked -> True
+    UpstreamCurrent _ -> False
+    UpstreamYanked _ -> False
+    UpstreamSilent -> False
+    UpstreamAbsent -> False
 
 {- | Evidence from one public list of yanks, read when the walk opens. Only a listed name costs a
 further read, of its own document, because the list names one platform's file and a version can
@@ -85,7 +138,7 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
         Refused -> unlisted stoppedAsking
         Unasked -> unlisted stoppedAsking
   where
-    unlisted why = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just why}
+    unlisted why = UpstreamWalk{uwVisits = const False, uwRead = const (pure UpstreamSilent), uwUnread = Just why, uwOutpaces = False, uwCompleted = pass}
     listed patience yanks =
         UpstreamWalk
             { uwVisits = (`Map.member` yanks)
@@ -93,6 +146,8 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
                 Nothing -> pure UpstreamSilent
                 Just versions -> answeredFacts (confirmYanks versions) <$> asking patience (readDocument name)
             , uwUnread = Nothing
+            , uwOutpaces = False
+            , uwCompleted = pass
             }
 
 {- A listed version is withdrawn once the package's current document offers none of its files. A
@@ -168,7 +223,7 @@ data UpstreamFacts
       UpstreamCurrent PackageInfo
     | -- | The versions the registry's list names as yanked and its document confirms, in raw spelling.
       UpstreamYanked (Set Text)
-    | -- | The registry's yank list does not name the package, which leaves nothing to decide.
+    | -- | The walk had no question for the registry here: its yank list omits the package, or a recheck is not due.
       UpstreamSilent
     | -- | The registry answered 404 for the package. Absence is not a yank, so it decides nothing.
       UpstreamAbsent

@@ -12,7 +12,7 @@ module Ecluse.Composition.Upstream (
     upstreamEvidenceFor,
 ) where
 
-import Data.Time (NominalDiffTime)
+import Data.Time (NominalDiffTime, getCurrentTime)
 import Katip (LogEnv)
 
 import Ecluse.Composition.Sizing (newPooledManager)
@@ -28,7 +28,7 @@ import Ecluse.Core.Registry.Metadata (MetadataClient (fetchFullManifest))
 import Ecluse.Core.Registry.Origin (anonymousOrigin, controlPublicOrigin, originClientOf)
 import Ecluse.Core.Registry.Public (PublicControl, newPublicControl)
 import Ecluse.Core.Registry.Request (mkBaseRequest)
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence, documentEvidence, readsUpstreamAvailability, yankListEvidence)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence, documentEvidence, readsUpstreamAvailability, recheckedEvery, yankListEvidence)
 import Ecluse.Core.Rules.Types (PrecededRule (prRule), revocationRules)
 import Ecluse.Core.Security.Limits (Limits)
 import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, uncachedPublicMetadataClient)
@@ -47,14 +47,16 @@ data UpstreamReads = UpstreamReads
     , urLimits :: Limits
     , urWait :: NominalDiffTime -> IO ()
     -- ^ How a read waits out a refusal, injected so a spec waits for nothing.
+    , urRecheck :: NominalDiffTime
+    -- ^ How long a full recheck of the registry's documents lasts before the next one is due.
     }
 
 {- | The shared half of the Dredger's public reads. The request counters reach the instruments the
 role installs once it starts, and a cooldown the public registry asks for is logged as a serving
 role logs one.
 -}
-newUpstreamReads :: LogEnv -> TracingPort -> Deadlines -> (NominalDiffTime -> IO ()) -> ByteString -> DeferredMetrics -> Limits -> IO UpstreamReads
-newUpstreamReads logEnv tracing deadlines wait userAgent deferred limits = do
+newUpstreamReads :: LogEnv -> TracingPort -> Deadlines -> (NominalDiffTime -> IO ()) -> NominalDiffTime -> ByteString -> DeferredMetrics -> Limits -> IO UpstreamReads
+newUpstreamReads logEnv tracing deadlines wait recheck userAgent deferred limits = do
     manager <- newPooledManager upstreamConnections (identityManagerSettings userAgent typedTlsManagerSettings)
     control <- newPublicControl (mpUpstreamRequest metrics) (reportCooldown logEnv)
     pure
@@ -65,6 +67,7 @@ newUpstreamReads logEnv tracing deadlines wait userAgent deferred limits = do
             , urTracing = tracing
             , urLimits = limits
             , urWait = wait
+            , urRecheck = recheck
             }
   where
     metrics = deferredUpstreamMetrics deferred
@@ -74,14 +77,16 @@ upstreamConnections :: Int
 upstreamConnections = 2
 
 {- | The mount's public evidence, or 'Nothing' when no availability deny reaches revocation there. A
-mount that did not opt in never asks the public registry anything.
+mount that did not opt in never asks the public registry anything. One list costs one read, so only
+the per-package documents wait out the recheck interval.
 -}
-upstreamEvidenceFor :: UpstreamReads -> VettedMount -> Maybe UpstreamEvidence
-upstreamEvidenceFor shared vetted = do
-    guard (readsUpstreamAvailability (map prRule (revocationRules (mountPolicy mount))))
-    pure $ case maintenanceYanks (adapterMaintenance (vmAdapter vetted)) of
-        YankFlags -> documentEvidence (urWait shared) (fetchFullManifest client)
-        YankListing readList -> yankListEvidence (urWait shared) (readList (urTracing shared) (originClientOf origin)) (fetchFullManifest client)
+upstreamEvidenceFor :: UpstreamReads -> VettedMount -> IO (Maybe UpstreamEvidence)
+upstreamEvidenceFor shared vetted
+    | not (readsUpstreamAvailability (map prRule (revocationRules (mountPolicy mount)))) = pure Nothing
+    | otherwise =
+        Just <$> case maintenanceYanks (adapterMaintenance (vmAdapter vetted)) of
+            YankFlags -> recheckedEvery (urRecheck shared) getCurrentTime (documentEvidence (urWait shared) (fetchFullManifest client))
+            YankListing readList -> pure (yankListEvidence (urWait shared) (readList (urTracing shared) (originClientOf origin)) (fetchFullManifest client))
   where
     mount = vmMount vetted
     origin =

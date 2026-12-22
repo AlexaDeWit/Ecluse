@@ -1015,6 +1015,8 @@ The npm and PyPI positions were checked on 2026-10-18, and the crates.io and rub
 | crates.io | The [data access page](https://crates.io/data-access) says the sparse index at `index.crates.io` requires no rate limits, and no rate limits apply to `static.crates.io` at present. Écluse reads both. The crates.io API, which Écluse does not use, allows at most one request per second with an identifying `User-Agent`. |
 | rubygems.org | The [rate limits guide](https://guides.rubygems.org/rubygems-org-rate-limits/) sets a load-balancer guideline of 10 requests per second for the API and website, by client IP unless stated. Some endpoints can be cached by the CDN and allow higher rates. The guide does not name the Compact Index `/versions` and `/info` endpoints Écluse reads. |
 
+An opted-in Dredger adds its own reads, counted as `dredger_evidence`. On an npm, PyPI, or Cargo mount that [deletes on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal), each full recheck makes one public request per stored package. At the default daily interval, 10,000 stored npm packages cost about 300,000 requests a month. Rechecking them every cycle, about twelve times a day at the default pacing, would cost about 3.6 million, most of the volume npm calls unreasonable. A RubyGems mount makes one `/versions` request each cycle and one more for each stored gem it marks.
+
 npm's organisation-wide wording includes deployments and direct npm traffic across different egress addresses. Monthly totals alone do not describe the load from bursts.
 
 ## Appendix: runtime-sizing arithmetic

@@ -34,6 +34,7 @@ import Ecluse.Core.Registry.Maintenance (
     storedVersion,
  )
 import Ecluse.Core.Registry.Maintenance.Budget (
+    BudgetPort (budgetPaced),
     QuotaDimension (StoreRequests),
     QuotaOrigin (QuotaDeclared),
     QuotaScope,
@@ -42,6 +43,7 @@ import Ecluse.Core.Registry.Maintenance.Budget (
     RequestTally,
     StoreBudget (bgCosts, bgOrigin, bgQuotas, bgScope),
     mkQuotaScope,
+    paceOf,
     requestKinds,
     tallyCounts,
     undeclaredBudget,
@@ -50,6 +52,7 @@ import Ecluse.Core.Registry.Maintenance.NameSpace (
     NamePrefix,
     inBucket,
     mkNameAlphabet,
+    parseNamePrefix,
     renderNamePrefix,
  )
 import Ecluse.Core.Registry.Npm.Adapter (npmAdapter)
@@ -69,11 +72,11 @@ import Ecluse.Core.Registry.Sweep.Outcome (
 import Ecluse.Core.Registry.Sweep.Types (
     SweepMount (smConfigured, smFirstParty, smRuleDeps, smUpstream),
     SweepPacing (swpChunkPause, swpChunkSize, swpCyclePause, swpCycleWindow, swpDeletionCap, swpShape),
-    SweepPorts (sweepDelay),
+    SweepPorts (sweepBudget, sweepDelay),
     SweepShape (SweepCandidates, SweepEverything),
     deletingCache,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamSilent), UpstreamWalk (uwUnread, uwVisits))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamSilent), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits))
 import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase), prepare)
 import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh))
 import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss))
@@ -258,8 +261,6 @@ previewSpec = describe "a preview cycle" $ do
         warnings `shouldSatisfy` any (T.isInfixOf "deletion consent could not be read")
   where
     walkPacing = testPacing{swpShape = SweepEverything}
-
-    -- Both seeded names lead with l, so one bucket holds them and the other is walked empty.
     bucketedConfig = seededConfig{fakeFacts = (fakeFacts seededConfig){factNameAlphabet = mkNameAlphabet "lx"}}
 
     unread = \case
@@ -397,8 +398,6 @@ candidateCycleSpec = describe "the candidate cycle" $ do
         errors <- recErrors rec'
         errors `shouldSatisfy` any (T.isInfixOf "mirror sweep cycle halted")
 
--- The opt-in shape carries every name instead, which is what covers a rule-configuration change,
--- and it records each completed bucket so a restart re-does at most one.
 -- What an opted-in mount's public evidence adds to a candidate cycle, and what a silent registry costs it.
 upstreamWalkSpec :: Spec
 upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
@@ -421,13 +420,45 @@ upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
             outcomeHalt outcome `shouldBe` Nothing
             outcomeEvidence outcome `shouldBe` unreadUpstream
             length <$> recWarnings rec' `shouldReturn` 1
+
+    for_ [("a cycle that reached the last bucket", id, 1), ("no cycle that halted", withFault, 0 :: Int)] $ \(label, config, expected) ->
+        it ("reports complete " <> label) $ do
+            completed <- newIORef 0
+            store <- newFakeStore (config seededConfig)
+            rec' <- recordingPorts generation
+            let walk = (walkAnswering (const (pure UpstreamSilent))){uwCompleted = modifyIORef' completed (+ 1)}
+            void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence (pure walk))}])
+            readIORef completed `shouldReturn` expected
+
+    it "reports no walk complete that a stored marker resumed part way" $ do
+        completed <- newIORef (0 :: Int)
+        store <- newFakeStore (bucketedBy "lx")
+        for_ (storeCursor (fakeMaintenance store)) $ \cursor ->
+            traverse_ (writeCursor cursor) (parseNamePrefix (mkNameAlphabet "lx") "l")
+        rec' <- recordingPorts generation
+        let walk = (walkAnswering (const (pure UpstreamSilent))){uwCompleted = modifyIORef' completed (+ 1)}
+            mount = (testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence (pure walk))}
+        counts <- replicateM 2 (sweepCycle testPacing{swpShape = SweepEverything} (recPorts rec') [mount] >> readIORef completed)
+        counts `shouldBe` [0, 1]
+
+    for_ [(True, 0.2), (False, 30)] $ \(outpaces, expected) ->
+        it ("runs at " <> (if outpaces then "the ceiling" else "the measured pace") <> " when the walk " <> (if outpaces then "outpaces" else "matches") <> " the last measure") $ do
+            store <- newFakeStore seededConfig{fakeFacts = pacedFacts}
+            rec' <- recordingPorts generation
+            budgetPaced (sweepBudget (recPorts rec')) (Map.singleton pacedScope (paceOf (Map.singleton ListingPage 30)))
+            let probing = (walkAnswering (const (gateSpend (recGateFor rec' pacedScope) ListingPage $> UpstreamSilent))){uwOutpaces = outpaces}
+            void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [denyRule] []){smUpstream = Just (UpstreamEvidence (pure probing))}])
+            take 1 <$> recBudgetWaits rec' `shouldReturn` [expected]
   where
+    withFault config = config{fakeFault = Just (protocolFault "the store stopped answering")}
     cycleWith open = do
         store <- seededStore
         rec' <- recordingPorts generation
         outcome <- sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence open)}]
         pure (rec', outcome)
 
+-- The opt-in shape carries every name instead, which is what covers a rule-configuration change,
+-- and it records each completed bucket so a restart re-does at most one.
 fullWalkSpec :: Spec
 fullWalkSpec = describe "the full walk" $ do
     it "decides every name in the store, candidate or not" $ do
@@ -468,8 +499,9 @@ fullWalkSpec = describe "the full walk" $ do
         Just HaltStoreFault{} -> True
         _ -> False
 
-    -- Both seeded names lead with l, so one bucket holds them and the other is walked empty.
-    bucketedBy chars = seededConfig{fakeFacts = (fakeFacts seededConfig){factNameAlphabet = mkNameAlphabet chars}}
+-- Both seeded names lead with l, so one bucket holds them and any other is walked empty.
+bucketedBy :: [Char] -> FakeStoreConfig
+bucketedBy chars = seededConfig{fakeFacts = (fakeFacts seededConfig){factNameAlphabet = mkNameAlphabet chars}}
 
 -- The handle over a cursor that records what the walk wrote to it, so a case reads the buckets in
 -- the order they completed rather than only the one left behind.

@@ -40,7 +40,7 @@ spec = describe "the Dredger's public reads" $ do
     it "opens no public read for an availability deny limited to admission" $ do
         mount <- npmMount "[\"admission\"]"
         reads' <- readsFor
-        isJust (upstreamEvidenceFor reads' mount) `shouldBe` False
+        isJust <$> upstreamEvidenceFor reads' mount `shouldReturn` False
 
     it "reads the current flag anonymously for an opted-in mount, once per package" $
         withRoutedStubIO registry $ \stub -> do
@@ -131,7 +131,7 @@ readsFor = do
     logEnv <- newTestLogEnv
     deadlines <- newDeadlines
     deferred <- newDeferredMetrics getCurrentTime
-    newUpstreamReads logEnv passthroughTracingPort deadlines (const pass) "ecluse-test" deferred defaultLimits
+    newUpstreamReads logEnv passthroughTracingPort deadlines (const pass) 86400 "ecluse-test" deferred defaultLimits
 
 -- An opted-in npm mount whose public upstream is the stub.
 evidenceAgainst :: Stub -> IO UpstreamEvidence
@@ -143,4 +143,4 @@ evidenceOver mount stub = do
     reads' <- readsFor
     let registries = mountRegistries (vmMount mount)
         pointed = mount{vmMount = (vmMount mount){mountRegistries = registries{regPublicUpstream = loopbackRegistryUrl (stubBaseUrl stub)}}}
-    maybe (fail "expected an opted-in mount to open public reads") pure (upstreamEvidenceFor reads' pointed)
+    maybe (fail "expected an opted-in mount to open public reads") pure =<< upstreamEvidenceFor reads' pointed

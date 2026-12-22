@@ -58,7 +58,7 @@ import Ecluse.Composition.Validate (
     ValidatedPlan (vpMirrorStores, vpMounts, vpPrivateCaches, vpSettings),
     VettedMount (vmAdapter, vmConfig, vmEcosystem, vmMount),
  )
-import Ecluse.Config (AppConfig (cfgAdvisories, cfgDredger, cfgEgress), DredgerSettings (drgChunkPause, drgChunkSize, drgQuotaOverrides), EgressSettings (egrOperatorContact), Mount (mountPolicy), MountConfig (mntFirstParty, mntPrivateUpstream), PrivateEndpoint, StoreTag, mountAdvisoryAge, mountDatabaseRequirement, mountEpssRequirement)
+import Ecluse.Config (AppConfig (cfgAdvisories, cfgDredger, cfgEgress), DredgerSettings (drgChunkPause, drgChunkSize, drgQuotaOverrides, drgWithdrawalCheckInterval), EgressSettings (egrOperatorContact), Mount (mountPolicy), MountConfig (mntFirstParty, mntPrivateUpstream), PrivateEndpoint, StoreTag, mountAdvisoryAge, mountDatabaseRequirement, mountEpssRequirement)
 import Ecluse.Core.BuildIdentity (renderUserAgent)
 import Ecluse.Core.Clock (waitSeconds)
 import Ecluse.Core.Credential.Refresh (CredentialReporters (CredentialReporters, crBreakerReporter, crRefreshReporter))
@@ -257,7 +257,7 @@ planPrunerWiring logEnv tracing deadlines buildCredentials buildStore bootPlan =
                 (deferredBreakerReporter deferredMetrics EffectfulRule)
                 (katipOutageReporter logEnv)
         heldCaches = fromRight mempty caches
-    upstream <- newUpstreamReads logEnv tracing deadlines waitSeconds renderedAgent deferredMetrics (bpLimits bootPlan)
+    upstream <- newUpstreamReads logEnv tracing deadlines waitSeconds (drgWithdrawalCheckInterval dredger) renderedAgent deferredMetrics (bpLimits bootPlan)
     policies <- Map.fromList <$> traverse (sweepPolicyFor ruleDepsFor upstream) (vpMounts validated)
     (advisories, probed) <- probeHeldCaches heldCaches
     pure . (advisories,) . validationToEither $
@@ -323,6 +323,7 @@ serve path prepares its, and the shared first-party predicate. A mount declaring
 sweepPolicyFor :: (Ecosystem -> RuleDeps) -> UpstreamReads -> VettedMount -> IO (Ecosystem, SweepPolicy)
 sweepPolicyFor ruleDepsFor upstream vetted = do
     prepared <- prepare deps configured
+    public <- upstreamEvidenceFor upstream vetted
     pure
         ( eco
         , SweepPolicy
@@ -331,7 +332,7 @@ sweepPolicyFor ruleDepsFor upstream vetted = do
             , spDeps = deps
             , spProject = project
             , spFirstParty = firstParty
-            , spUpstream = upstreamEvidenceFor upstream vetted
+            , spUpstream = public
             }
         )
   where
