@@ -170,9 +170,10 @@ bundle config set --local mirror.https://rubygems.org https://packages.example.c
 When Bundler does not find this setting, it downloads from rubygems.org without a warning, so check the proxy's logs
 after an install. Two common setups hide it:
 
-- Many Ruby projects list `.bundle` in `.gitignore`. Add the file with `git add -f .bundle/config`.
-- The official Ruby container images set `BUNDLE_APP_CONFIG`, so Bundler ignores the project's file there. Run the same
-  command inside the image.
+- Many Ruby projects list `.bundle` in `.gitignore`. Check that `.bundle/config` holds no credential or personal
+  setting, then add it with `git add -f .bundle/config`.
+- Container builds often copy only the Gemfile and its lockfile, and the official Ruby images set `BUNDLE_APP_CONFIG`,
+  which makes Bundler ignore the project's file. Run the same command inside the image, before `bundle install`.
 
 Configure the caller's Basic credentials through Bundler's credential settings or your approved secret provider. The
 [login script](@/docs/move-a-team.md#login) does the first. Keep credentials out of the Gemfile and committed Bundler

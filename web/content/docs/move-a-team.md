@@ -131,7 +131,8 @@ Once the trial repository has merged, move the others, and then the places that 
 - **Developer machines:** set the address at user level too. Commands outside a project, such as `npx` and `uvx`, never read a repository's settings.
 - **CI:** run the login in each job. A job that sets `NPM_CONFIG_USERCONFIG`, as `actions/setup-node` does when you give it a `registry-url`, reads that file instead of `~/.npmrc`, so leave `registry-url` out. A CodeArtifact token outlives a short role session by default, so pass `--duration-seconds` when a job should hold it for less time.
 - **Cargo in CI and image builds:** the login does not cover Cargo, so write the same provider lines into the job's `$CARGO_HOME/config.toml`. That is `~/.cargo/config.toml` by default, and `/usr/local/cargo/config.toml` in the official Rust images. When the AWS CLI is not available, set `CARGO_REGISTRIES_ECLUSE_CREDENTIAL_PROVIDER=cargo:token` and supply the token in `CARGO_REGISTRIES_ECLUSE_TOKEN`.
-- **Image builds:** mount the client settings files as build secrets. A build argument stays in the image history.
+- **Addresses in image builds:** many Dockerfiles copy only the manifest and the lockfile before they install, such as `COPY package*.json ./`. The client then never sees the project's registry address, and it downloads from the public registry without a warning. Copy `.npmrc`, `.yarnrc.yml` or `.cargo/config.toml` in that step too, and set the [Bundler mirror](@/docs/connect.md#rubygems) inside the image.
+- **Credentials in image builds:** mount the user-level settings files as build secrets. A build argument stays in the image history.
 - **Dependency update bots:** a bot needs a network path to Écluse and a credential it can renew. Check both before you rely on it.
 - **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. Écluse supports Bundler but not `gem install`. List the ones you use.
 
@@ -156,7 +157,7 @@ Tell developers to run the login and try again before they report a refused pack
 
 Revert the commit that set the address, and remove any user-level address. Where the [lockfile table](#lockfiles) says that a tool records Écluse's address, change that lockfile back too:
 
-- **npm, Bun and Yarn 1:** replace `https://packages.example.com/npm/` in the lockfile with the old registry's address. A lockfile made from nothing can move you to newer versions.
+- **npm, Bun and Yarn 1:** replace `https://packages.example.com/npm/` in the lockfile with the address each package came from before: the public registry, or your private registry for your own packages. A lockfile made from nothing can move you to newer versions.
 - **uv and Bundler:** run `uv lock` or `bundle lock`.
 - **Poetry:** delete each `[package.source]` block that names `ecluse` from `poetry.lock`, then run `poetry lock`. Otherwise Poetry stops with `Repository "ecluse" does not exist`.
 
