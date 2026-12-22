@@ -78,10 +78,10 @@ import Ecluse.Core.Registry.Sweep.Types (
     SweepShape (SweepCandidates, SweepEverything),
     deletingCache,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamSilent, UpstreamYanked), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits), recheckedEvery, yankListEvidence)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamAbsent, UpstreamSilent, UpstreamYanked), UpstreamWalk (uwCompleted, uwOutpaces, uwUnread, uwVisits), recheckedEvery, yankListEvidence)
 import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase), prepare)
 import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh))
-import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss, DenyIfYanked))
+import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), PrecededRule (PrecededRule), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss, DenyIfYanked), RuleReach (AdmissionAndRevocation))
 import Ecluse.Core.Version (Version, mkVersion)
 import Ecluse.Test.Cve (countingCoveredNames, fakeCveLookup, unscoredEpssCases)
 import Ecluse.Test.Maintenance (
@@ -479,6 +479,23 @@ upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
             refusing = handle{deleteVersions = \_ _ selected -> modifyIORef' attempts (+ 1) $> [(v, VersionRefused (storeRefusal "BUSY" "try later")) | v <- selected]}
         replicateM_ 3 (sweepCycle testPacing (recPorts rec') [(testMount refusing rules [DenyIfYanked]){smUpstream = Just evidence}])
         readIORef attempts `shouldReturn` 3
+
+    it "deletes a withdrawn copy once a rule ahead of the yank deny can vet it, with no recheck due" $ do
+        let version = npmVersion "1.0.0"
+            names = map unscopedNpm ["left-pad", "lodash"]
+            answer name = if name == unscopedNpm "left-pad" then UpstreamYanked (fromList ["1.0.0"]) else UpstreamAbsent
+            configured = [DenyIfCve (DenyIfCveParams 8.0 FailDeny), DenyIfYanked]
+            loaded = servingRuleDeps (DbEtag "etag-1") (fakeCveLookup [])
+        store <- newFakeStore (seededStoreConfig [(name, [version]) | name <- names]){fakeManifests = Map.fromList [(name, sampleManifest name [version]) | name <- names]}
+        asked <- newIORef []
+        rec' <- recordingPorts generation
+        evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (\name -> modifyIORef' asked (name :) $> answer name))))
+        held <- forM [inertRuleDeps, loaded] $ \deps -> do
+            rules <- prepare deps [PrecededRule 400 AdmissionAndRevocation (DenyIfCve (DenyIfCveParams 8.0 FailDeny)), atDefaultPrecedence DenyIfYanked]
+            void (sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) rules configured){smRuleDeps = deps, smUpstream = Just evidence}])
+            traverse (`heldVersions` store) names
+        held `shouldBe` [[[version], [version]], [[], [version]]]
+        reverse <$> readIORef asked `shouldReturn` names <> take 1 names
 
     it "asks about a withdrawn copy once per recheck in a dry run, which deletes nothing" $ do
         let version = npmVersion "1.0.0"

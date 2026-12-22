@@ -1995,7 +1995,7 @@ out.
 | Field | Meaning |
 |---|---|
 | `paced` | Whether the row served its waits and the fixture delay |
-| `public_evidence` | Whether the mount read the public registry's current flags. A row that reads one public document for each stored name, or one list and the documents it names on RubyGems |
+| `public_evidence` | Whether the mount read the public registry's current flags. Such a row reads one public document for each stored name, or on RubyGems one list and the documents it names |
 | `wall_seconds`, `cpu_seconds` | The whole cycle, with every wait a paced row serves. An unpaced row serves none |
 | `active_seconds` | Wall time less the quota waits, chunk pauses, and fixture delay |
 | `allocated_bytes` | Bytes allocated during the cycle, the fixture's documents and the counters included |

@@ -246,9 +246,9 @@ yanks [in one list](#rubygems-yanks) instead.
   Against a simulated CodeArtifact store of 10,000 npm packages it took 29 minutes, 8 of them waiting
   on public reads of 48 ms each.
 - Between two full rechecks, a cycle asks the public registry only about packages it left unanswered,
-  and about packages whose withdrawn copy the last cycle set out to delete. A dry run asks about the
-  first kind only, so later cycles of a dry run that keeps running leave out the withdrawn copies the
-  recheck reported. Both denies stand aside for every other stored copy, so a withdrawn version can stay for the
+  and about packages whose withdrawn copy the last cycle set out to delete or could not decide on,
+  for example while an advisory database was missing. A dry run that keeps running does not ask again
+  about a copy it has reported, so its later cycles leave that copy out. Both denies stand aside for every other stored copy, so a withdrawn version can stay for the
   interval plus one cycle and its pause. Advisory and identity denies still run every cycle.
 - A value no longer than `cyclePause` rechecks every package each cycle. On npm, check the
   [request arithmetic](@/docs/operations.md#registry-limits-and-guidance) first.

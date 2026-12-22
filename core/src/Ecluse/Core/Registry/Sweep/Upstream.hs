@@ -60,8 +60,8 @@ data UpstreamWalk = UpstreamWalk
     , uwCompleted :: IO ()
     -- ^ Record that the walk ran from the first bucket to the last.
     , uwSettled :: PackageName -> IO ()
-    {- ^ Record that the walk is done with a name: the registry owes it no answer, and a run that
-    deletes has no withdrawn copy of it left.
+    {- ^ Record that the walk is done with a name: the registry owes it no answer, and no
+    withdrawn copy of it is left that a later cycle could still act on.
     -}
     }
 
