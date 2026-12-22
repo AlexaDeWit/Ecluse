@@ -134,7 +134,7 @@ survivesSweep deps rule firstParty rawName = do
     counters <- newSweepState
     let handle = fakeMaintenance store
         mount = (testMount handle rules [rule]){smFirstParty = const firstParty}
-    sweepPackageGroup testPacing (recPorts recorded) counters mount name [(smStore mount, stored)] `shouldReturn` Nothing
+    sweepPackageGroup testPacing (recPorts recorded) counters mount Nothing name [(smStore mount, stored)] `shouldReturn` Nothing
     contents <- readFakeContents store
     pure (maybe False (not . null) (Map.lookup name contents))
 

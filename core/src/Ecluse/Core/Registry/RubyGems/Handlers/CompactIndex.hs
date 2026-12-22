@@ -8,27 +8,21 @@ import Crypto.Hash (Digest, SHA256, hash)
 import Data.ByteArray.Encoding (Base (Base64), convertToBase)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
-import Network.HTTP.Client (brRead, responseBody, responseHeaders, responseStatus)
-import Network.HTTP.Types (statusCode)
 import Network.Wai (Request, ResponseReceived)
 import UnliftIO (evaluate, withRunInIO)
 
 import Ecluse.Core.Credential (ClientCredential)
-import Ecluse.Core.Fault.RetryAfter (responseRetryAfter)
 import Ecluse.Core.Package (PackageName)
-import Ecluse.Core.Registry (BodyOutcome (SuccessBody, UnreadStatus), FetchFault (FetchBoundExceeded, FetchUrlUnformable))
+import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded))
 import Ecluse.Core.Registry.CachedDocument (rubyGemsCached)
-import Ecluse.Core.Registry.Exchange (formThen, runExchangeUsing)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.JsonStream (StreamResult (streamValue), readStepsWithEnd)
-import Ecluse.Core.Registry.Metadata (MetadataError (..), metadataResponse)
-import Ecluse.Core.Registry.Metadata.RecordStream (finishRecordSteps)
+import Ecluse.Core.Registry.Metadata (MetadataError (..))
 import Ecluse.Core.Registry.Public (ReadControl (..))
-import Ecluse.Core.Registry.Request (BaseRequest, baseRequestUrl, sealRequest)
+import Ecluse.Core.Registry.Request (BaseRequest, baseRequestUrl)
 import Ecluse.Core.Registry.RubyGems.Directory
+import Ecluse.Core.Registry.RubyGems.Directory.Fetch (fetchDirectoryWith)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..))
 import Ecluse.Core.Registry.RubyGems.Handlers.Budget (newNativeDocumentBudget, newNativeReadBudget, withNativeRequest)
-import Ecluse.Core.Registry.RubyGems.Request (gemDirectoryRequestUnder)
 import Ecluse.Core.Registry.RubyGems.Route.Response (RubyResponse, rubyReplies)
 import Ecluse.Core.Registry.RubyGems.Serving (serialiseRubyGemsDocument)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge), Limits (..))
@@ -45,7 +39,7 @@ import Ecluse.Core.Server.Pipeline.Shared (flightOf, forwardedCredential, retryA
 import Ecluse.Core.Server.Response (Refusal, mkRefusal)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
-import Ecluse.Core.Telemetry.Span (TracingPort (spanDirectoryDecode, spanDirectoryFetch))
+import Ecluse.Core.Telemetry.Span (TracingPort)
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind (Listing))
 
 -- | Share admission and a whole-request deadline across discovery and response assembly, recording one serve decision.
@@ -173,20 +167,8 @@ data MalformedRows = DropMalformedRows | RejectMalformedRows
 fetchDirectory :: (Handler () -> IO ()) -> TracingPort -> (Int -> IO ()) -> Limits -> DirectorySource -> IO (Either MetadataError GemDirectory)
 fetchDirectory runInIO tracing pay limits (DirectorySource policy client control base credential) = do
     workspace <- newChargeRegion pay
-    result <-
-        metadataResponse
-            <$> spanDirectoryFetch
-                tracing
-                ( formThen
-                    FetchUrlUnformable
-                    ( \upstream -> runExchangeUsing control client (progressFloor limits) upstream $ \response ->
-                        if statusCode (responseStatus response) == 200
-                            then fmap (SuccessBody 200) <$> spanDirectoryDecode tracing (readStepsWithEnd id finishRecordSteps (MetadataBodyLimit (maxMetadataBytes limits)) (directorySteps workspace) (brRead (responseBody response)))
-                            else Right . UnreadStatus (statusCode (responseStatus response)) <$> responseRetryAfter (responseHeaders response)
-                    )
-                    (sealRequest <$> gemDirectoryRequestUnder base credential)
-                )
-    let parsed = result >>= first (const MetadataUndecodable) . streamValue >>= keptUnder policy
+    result <- fetchDirectoryWith tracing control client limits base credential (directorySteps workspace)
+    let parsed = result >>= keptUnder policy
         origin = registryUrlText (baseRequestUrl base)
     case parsed of
         Left fault -> runInIO (logDirectoryFailure origin fault)

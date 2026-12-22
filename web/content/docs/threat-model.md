@@ -108,7 +108,7 @@ Related threats: [tampered databases](#threat-18), [cold-start availability](#th
 
 Dredger applies revocation rules to actual inventories in B and C. Each target needs its own consent and authority.
 First-party names stay protected, and A is not a deletion target. Repeated scans reconcile copies left after failures or older writes.
-A mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation also has Dredger read each stored package's current public flags.
+A mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation also has Dredger read the public registry's current flags, or on RubyGems its list of yanks.
 
 {{ diagram(name="revocation-cleanup", alt="Dredger reads advisories and each target's inventory and consent, and on an opted-in mount the public registry's current flags. It deletes named-denied versions from B, then eligible retained copies from C, under the deletion cap. Publication store A remains outside deletion.") }}
 

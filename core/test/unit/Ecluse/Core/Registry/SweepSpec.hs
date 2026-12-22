@@ -64,14 +64,16 @@ import Ecluse.Core.Registry.Sweep.Outcome (
     TargetPrerequisites (tpClassification, tpConsent),
     outcomeComplete,
     prerequisitesMet,
+    unreadUpstream,
  )
 import Ecluse.Core.Registry.Sweep.Types (
-    SweepMount (smConfigured, smFirstParty, smRuleDeps),
+    SweepMount (smConfigured, smFirstParty, smRuleDeps, smUpstream),
     SweepPacing (swpChunkPause, swpChunkSize, swpCyclePause, swpCycleWindow, swpDeletionCap, swpShape),
     SweepPorts (sweepDelay),
     SweepShape (SweepCandidates, SweepEverything),
     deletingCache,
  )
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), UpstreamFacts (UpstreamSilent), UpstreamWalk (uwUnread, uwVisits))
 import Ecluse.Core.Rules (RuleDeps (rdAdvisoryDatabase), prepare)
 import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryFresh))
 import Ecluse.Core.Rules.Types (DenyIfCveParams (..), DenyIfEpssParams (..), FailureAlignment (FailDeny, FailNoDecision), Rule (DenyByIdentity, DenyIfCve, DenyIfEpss))
@@ -87,6 +89,7 @@ import Ecluse.Test.Maintenance (
  )
 import Ecluse.Test.Package (npmVersion, unscopedNpm)
 import Ecluse.Test.Rules (atDefaultPrecedence, denyRule, inertRuleDeps, servingRuleDeps, shippedRemediation, staticAdvisoryDatabase)
+import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 import Ecluse.Test.Sweep (
     RecordedSweep (..),
     previewMount,
@@ -95,6 +98,7 @@ import Ecluse.Test.Sweep (
     recordingPortsUnder,
     testMount,
     testPacing,
+    walkAnswering,
     withPrivateCache,
  )
 
@@ -104,6 +108,7 @@ spec = do
     previewSpec
     retrySpec
     candidateCycleSpec
+    upstreamWalkSpec
     fullWalkSpec
     budgetSpec
     epssSpec
@@ -394,6 +399,35 @@ candidateCycleSpec = describe "the candidate cycle" $ do
 
 -- The opt-in shape carries every name instead, which is what covers a rule-configuration change,
 -- and it records each completed bucket so a restart re-does at most one.
+-- What an opted-in mount's public evidence adds to a candidate cycle, and what a silent registry costs it.
+upstreamWalkSpec :: Spec
+upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
+    it "visits every stored name when each package's own document is the evidence" $ do
+        (_, outcome) <- cycleWith (pure (walkAnswering (const (pure UpstreamSilent))))
+        tallyExamined (outcomeTally outcome) `shouldBe` 2
+
+    it "visits only the names the registry's list carries when it keeps one" $ do
+        (_, outcome) <- cycleWith (pure (walkAnswering (const (pure UpstreamSilent))){uwVisits = (== unscopedNpm "left-pad")})
+        tallyExamined (outcomeTally outcome) `shouldBe` 1
+
+    it "opens the evidence once per cycle, however many buckets it walks" $ do
+        opened <- newIORef (0 :: Int)
+        void (cycleWith (walkAnswering (const (pure UpstreamSilent)) <$ modifyIORef' opened (+ 1)))
+        readIORef opened `shouldReturn` 1
+
+    for_ [("could not be read", pure (walkAnswering (const (pure UpstreamSilent))){uwVisits = const False, uwUnread = Just "HTTP 503"}), ("threw", throwIO (TestContractEscape "the reader threw"))] $ \(label, open) ->
+        it ("completes the cycle with one gap and one warning when the list " <> label) $ do
+            (rec', outcome) <- cycleWith open
+            outcomeHalt outcome `shouldBe` Nothing
+            outcomeEvidence outcome `shouldBe` unreadUpstream
+            length <$> recWarnings rec' `shouldReturn` 1
+  where
+    cycleWith open = do
+        store <- seededStore
+        rec' <- recordingPorts generation
+        outcome <- sweepCycle testPacing (recPorts rec') [(testMount (fakeMaintenance store) [] []){smUpstream = Just (UpstreamEvidence open)}]
+        pure (rec', outcome)
+
 fullWalkSpec :: Spec
 fullWalkSpec = describe "the full walk" $ do
     it "decides every name in the store, candidate or not" $ do

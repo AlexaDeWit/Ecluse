@@ -239,7 +239,7 @@ namespaceTransitionSpec = describe "declaring a namespace after public ingestion
             protectedMount = (testMount maintenance rules [DenyByIdentity "@acme/thing"]){smFirstParty = declared}
         recorded <- recordingPorts Nothing
         counters <- newSweepState
-        sweepPackageGroup testPacing (recPorts recorded) counters protectedMount transitionName [(smStore protectedMount, retained)] `shouldReturn` Nothing
+        sweepPackageGroup testPacing (recPorts recorded) counters protectedMount Nothing transitionName [(smStore protectedMount, retained)] `shouldReturn` Nothing
         recResults recorded `shouldReturn` [SweepGuardSkipped, SweepGuardSkipped]
         readFakeContents store `shouldReturn` inventory
         withProxyEnvQueueDeps queue privateUp publicUp Nothing afterDeclaration $ \app env _port -> do

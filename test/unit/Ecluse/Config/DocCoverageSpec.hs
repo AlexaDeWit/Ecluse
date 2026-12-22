@@ -17,7 +17,7 @@ import Test.Hspec
 import Data.Map.Strict qualified as Map
 import Ecluse.Config (loadConfig, renderConfigError)
 import Ecluse.Core.Ecosystem (ecosystemName)
-import Ecluse.Core.Registry.Adapter (adapterFor, adapterRuleBlocks)
+import Ecluse.Core.Registry.Adapter (adapterFor, adapterRevocationOnly, adapterRuleBlocks)
 import Ecluse.Core.Wire (renderWire)
 
 -- Each operator-facing spelling outside a mount's tagged endpoints, with a value it must load: each needs its default.yaml key.
@@ -202,7 +202,7 @@ spec = describe "the configuration reference covers the accepted variables" $ do
                 [ (ecosystemName eco, renderWire ty, reason)
                 | eco <- universe
                 , Just adapter <- [adapterFor eco]
-                , (ty, reason) <- Map.toList (adapterRuleBlocks adapter)
+                , (ty, reason) <- Map.toList (adapterRuleBlocks adapter <> adapterRevocationOnly adapter)
                 ]
         for_ blocks $ \(ecosystem, ty, reason) ->
             for_ [manual, yaml] $ \reference ->

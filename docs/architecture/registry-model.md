@@ -609,8 +609,11 @@ Full and selected reads count every nonblank row before projection against the v
 
 RubyGems supplies no supported deprecation flag or scope. Native builds are normal installation behaviour.
 Compact Index `/info` omits a yanked version instead of flagging it, so public reads and the mirror worker never see a yanked gem.
-The global `/versions` removal marker is the only yank fact, and no serve, mirror or Dredger path reads it.
-The adapter blocks `DenyIfYanked`, `DenyIfDeprecated`, `AllowScope`, `DenyInstallTimeExecution`, and `DenyExternalDependencies` through typed rule capabilities.
+The global `/versions` removal marker is the only yank fact, and no serve or mirror path reads it.
+A mount that opts `DenyIfYanked` into revocation has the Dredger read that file once per cycle and add the marked gems to its candidates.
+A marker names one platform's file and can outlive a new push, so the Dredger deletes a version only when the gem's current `/info` also offers none of its files.
+rubygems.org rebuilds `/versions` monthly without earlier markers, so the evidence can miss a yank but never invent one.
+The adapter blocks `DenyIfDeprecated`, `AllowScope`, `DenyInstallTimeExecution`, and `DenyExternalDependencies` through typed rule capabilities, and accepts `DenyIfYanked` only where it reaches revocation.
 No policy-only archive fetch or execution-evidence cache follows from unknown installation metadata.
 Bounded archive interpretation remains necessary for publication and mirroring.
 

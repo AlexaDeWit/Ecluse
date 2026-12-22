@@ -3,8 +3,8 @@
 -- SPDX-License-Identifier: MIT
 
 {- | The Dredger's reads of the public registry, built only for a mount whose availability denies
-opted into revocation. Each is one anonymous full read per stored package, under the same public
-cooldown the serving roles honour, on a small pool of its own.
+opted into revocation. They are anonymous and sequential, under the same public cooldown the
+serving roles honour, on a small pool of their own.
 -}
 module Ecluse.Composition.Upstream (
     UpstreamReads,
@@ -12,6 +12,7 @@ module Ecluse.Composition.Upstream (
     upstreamEvidenceFor,
 ) where
 
+import Data.Time (NominalDiffTime)
 import Katip (LogEnv)
 
 import Ecluse.Composition.Sizing (newPooledManager)
@@ -20,14 +21,14 @@ import Ecluse.Config (Mount (mountPolicy, mountRegistries), MountRegistries (reg
 import Ecluse.Core.BuildIdentity (identityManagerSettings)
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Fault.Http (typedTlsManagerSettings)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataRead))
-import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterMetadata))
+import Ecluse.Core.Registry.Adapter.Capability (AdapterMaintenance (maintenanceYanks), AdapterMetadata (metadataRead), YankSource (YankFlags, YankListing))
+import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterMaintenance, adapterMetadata))
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ExchangeClient), untracedExchange)
 import Ecluse.Core.Registry.Metadata (MetadataClient (fetchFullManifest))
-import Ecluse.Core.Registry.Origin (anonymousOrigin, controlPublicOrigin)
+import Ecluse.Core.Registry.Origin (anonymousOrigin, controlPublicOrigin, originClientOf)
 import Ecluse.Core.Registry.Public (PublicControl, newPublicControl)
 import Ecluse.Core.Registry.Request (mkBaseRequest)
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence), readsUpstreamAvailability, upstreamFacts)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence, documentEvidence, readsUpstreamAvailability, yankListEvidence)
 import Ecluse.Core.Rules.Types (PrecededRule (prRule), revocationRules)
 import Ecluse.Core.Security.Limits (Limits)
 import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, uncachedPublicMetadataClient)
@@ -44,14 +45,16 @@ data UpstreamReads = UpstreamReads
     , urMetrics :: MetricsPort
     , urTracing :: TracingPort
     , urLimits :: Limits
+    , urWait :: NominalDiffTime -> IO ()
+    -- ^ How a read waits out a refusal, injected so a spec waits for nothing.
     }
 
 {- | The shared half of the Dredger's public reads. The request counters reach the instruments the
 role installs once it starts, and a cooldown the public registry asks for is logged as a serving
 role logs one.
 -}
-newUpstreamReads :: LogEnv -> TracingPort -> Deadlines -> ByteString -> DeferredMetrics -> Limits -> IO UpstreamReads
-newUpstreamReads logEnv tracing deadlines userAgent deferred limits = do
+newUpstreamReads :: LogEnv -> TracingPort -> Deadlines -> (NominalDiffTime -> IO ()) -> ByteString -> DeferredMetrics -> Limits -> IO UpstreamReads
+newUpstreamReads logEnv tracing deadlines wait userAgent deferred limits = do
     manager <- newPooledManager upstreamConnections (identityManagerSettings userAgent typedTlsManagerSettings)
     control <- newPublicControl (mpUpstreamRequest metrics) (reportCooldown logEnv)
     pure
@@ -61,6 +64,7 @@ newUpstreamReads logEnv tracing deadlines userAgent deferred limits = do
             , urMetrics = metrics
             , urTracing = tracing
             , urLimits = limits
+            , urWait = wait
             }
   where
     metrics = deferredUpstreamMetrics deferred
@@ -69,13 +73,15 @@ newUpstreamReads logEnv tracing deadlines userAgent deferred limits = do
 upstreamConnections :: Int
 upstreamConnections = 2
 
-{- | The mount's public reads, or 'Nothing' when no availability deny reaches revocation there. A
+{- | The mount's public evidence, or 'Nothing' when no availability deny reaches revocation there. A
 mount that did not opt in never asks the public registry anything.
 -}
 upstreamEvidenceFor :: UpstreamReads -> VettedMount -> Maybe UpstreamEvidence
 upstreamEvidenceFor shared vetted = do
     guard (readsUpstreamAvailability (map prRule (revocationRules (mountPolicy mount))))
-    pure (UpstreamEvidence (fmap upstreamFacts . fetchFullManifest client))
+    pure $ case maintenanceYanks (adapterMaintenance (vmAdapter vetted)) of
+        YankFlags -> documentEvidence (urWait shared) (fetchFullManifest client)
+        YankListing readList -> yankListEvidence (urWait shared) (readList (urTracing shared) (originClientOf origin)) (fetchFullManifest client)
   where
     mount = vmMount vetted
     origin =

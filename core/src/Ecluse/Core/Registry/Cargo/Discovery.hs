@@ -36,8 +36,7 @@ import Ecluse.Core.Registry.Cargo.Request (cargoArtifactHosts, cargoConfigReques
 import Ecluse.Core.Registry.Cargo.Wire (CargoRecordError (..), decodeCargoRecord)
 import Ecluse.Core.Registry.Exchange (boundedIncrementalRead, formThen, withSuccessBodyUsing)
 import Ecluse.Core.Registry.Metadata (MetadataError (MetadataBoundExceeded, MetadataUndecodable), metadataResponse)
-import Ecluse.Core.Registry.Origin (OriginClient (..), originBaseUrl)
-import Ecluse.Core.Registry.Public (ReadControl (..))
+import Ecluse.Core.Registry.Origin (OriginClient (..), originBaseUrl, originReadControl)
 import Ecluse.Core.Registry.Request (CredentialMapping, presentedRequest)
 import Ecluse.Core.Security (AllowedHostPorts, BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge), Limits (maxMetadataBytes, maxNestingDepth, progressFloor), ecosystemArtifactAuthorities)
 import Ecluse.Core.Server.Path (Filename, encodeComponent, mkFilename)
@@ -74,8 +73,7 @@ cargoDiscovery mapping origin = do
   where
     limits = ocLimits origin
     bound = MetadataBodyLimit (min 65536 (maxMetadataBytes limits))
-    control = maybe Uncontrolled (\handle -> Controlled handle (fromMaybe Listing (ocReadKind origin))) (ocPublicControl origin)
-    exchange = withSuccessBodyUsing control (ocClient origin) (progressFloor limits) (boundedIncrementalRead (ocChargeFullRead origin) bound)
+    exchange = withSuccessBodyUsing (originReadControl Listing origin) (ocClient origin) (progressFloor limits) (boundedIncrementalRead (ocChargeFullRead origin) bound)
 
 -- | Validate bounded discovery against predeclared authority and the selected origin.
 parseDiscoveryWithDepth :: Int -> AllowedHostPorts -> Text -> ByteString -> Either MetadataError CargoDiscovery

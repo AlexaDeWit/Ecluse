@@ -257,7 +257,7 @@ planPrunerWiring logEnv tracing deadlines buildCredentials buildStore bootPlan =
                 (deferredBreakerReporter deferredMetrics EffectfulRule)
                 (katipOutageReporter logEnv)
         heldCaches = fromRight mempty caches
-    upstream <- newUpstreamReads logEnv tracing deadlines renderedAgent deferredMetrics (bpLimits bootPlan)
+    upstream <- newUpstreamReads logEnv tracing deadlines waitSeconds renderedAgent deferredMetrics (bpLimits bootPlan)
     policies <- Map.fromList <$> traverse (sweepPolicyFor ruleDepsFor upstream) (vpMounts validated)
     (advisories, probed) <- probeHeldCaches heldCaches
     pure . (advisories,) . validationToEither $

@@ -79,8 +79,8 @@ data SweepMount = SweepMount
     , smFirstParty :: PackageName -> Bool
     -- ^ Whether a name belongs to a namespace this deployment owns, derived once at the composition root.
     , smUpstream :: Maybe UpstreamEvidence
-    {- ^ The public registry's current yank and deprecation flags, present only where an
-    availability deny opted into revocation. A mount holding it walks every stored name.
+    {- ^ How the mount reads the public registry's withdrawals, present only where an availability
+    deny opted into revocation. It can add names to a walk that no advisory covers.
     -}
     }
 
@@ -181,7 +181,7 @@ two never run beside each other.
 data SweepShape
     = {- | Every store name the advisory database covers or an identity deny pins. It is
       bounded by the listing for store size and by advisory hits for reads. A mount that reads
-      the public registry's current flags walks every name under this shape too.
+      the public registry's withdrawals adds the names that evidence asks for.
       -}
       SweepCandidates
     | {- | Every name in the store, bucket by bucket, resuming from the store's own cursor. It

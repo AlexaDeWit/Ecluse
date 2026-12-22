@@ -19,12 +19,14 @@ module Ecluse.Test.Sweep (
     testMount,
     previewMount,
     withPrivateCache,
+    walkAnswering,
 ) where
 
 import Data.Time (NominalDiffTime, UTCTime (UTCTime), fromGregorian)
 
 import Ecluse.Core.Cve.Types (DbEtag)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm))
+import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.Adapter (adapterProjectName)
 import Ecluse.Core.Registry.Maintenance (
     StoreFacts (factBackend),
@@ -53,6 +55,7 @@ import Ecluse.Core.Registry.Sweep.Types (
     pairedStore,
     previewCache,
  )
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts, UpstreamWalk (UpstreamWalk, uwRead, uwUnread, uwVisits))
 import Ecluse.Core.Rules (PreparedRule)
 import Ecluse.Core.Rules.Types (Rule)
 import Ecluse.Core.Security (Limits (maxVersionCount), defaultLimits)
@@ -158,6 +161,10 @@ previewMount = mountOver . groupedStore . previewCache
 -- | The mount's own private cache, for a case about the two stores together.
 withPrivateCache :: SweepCache -> SweepMount -> SweepMount
 withPrivateCache cache mount = mount{smStore = (smStore mount){ssPrivate = cache}}
+
+-- | A walk's public evidence that visits every stored name and answers each from a function.
+walkAnswering :: (PackageName -> IO UpstreamFacts) -> UpstreamWalk
+walkAnswering answer = UpstreamWalk{uwVisits = const True, uwRead = answer, uwUnread = Nothing}
 
 {- A mount's store paired with a cache that holds nothing, so a case about the mirror alone reads
 the counts and lines that store produced. It answers every other call as the mirror does. -}

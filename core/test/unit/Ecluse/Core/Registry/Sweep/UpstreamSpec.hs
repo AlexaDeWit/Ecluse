@@ -7,14 +7,18 @@ Only a document the registry served carries a flag. Every failure leaves the fla
 -}
 module Ecluse.Core.Registry.Sweep.UpstreamSpec (spec) where
 
+import Data.Aeson (Value (Null))
+import Data.Map.Strict qualified as Map
 import Test.Hspec
 
+import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Fault (RetryAfter (RetryAfter))
-import Ecluse.Core.Package (Availability (Available, Yanked), PackageDetails (pkgAvailability), PackageInfo (infoVersions))
+import Ecluse.Core.Package (Availability (Available, Yanked), InvalidEntryKind (InvalidVersionManifest), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName, mkInvalidEntry, mkPackageName, pkgEcosystem, renderPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread), readsUpstreamAvailability, upstreamAvailability, upstreamFacts)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (ueOpen), UpstreamFacts (..), UpstreamWalk (uwRead, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, refusalWaitPerWalk, upstreamAvailability, upstreamFacts, yankListEvidence)
 import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), Fact (Known, Unread), FailureAlignment (FailDeny), Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked))
+import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest)
 
 spec :: Spec
@@ -46,9 +50,12 @@ spec = do
         it "leaves a version the registry no longer lists unread" $
             upstreamAvailability (UpstreamCurrent (manifestInfo yankedManifest)) (npmVersion "2.0.0") `shouldBe` Unread
 
-        for_ [UpstreamAbsent, UpstreamUnread "connection reset"] $ \facts ->
+        for_ [UpstreamAbsent, UpstreamSilent, UpstreamUnasked, UpstreamUnread "connection reset"] $ \facts ->
             it ("leaves every version unread after " <> describeFacts facts) $
                 upstreamAvailability facts (npmVersion "1.0.0") `shouldBe` Unread
+
+    refusalSpec
+    yankListSpec
 
     describe "readsUpstreamAvailability" $ do
         it "opens the public read for either availability deny" $ do
@@ -63,8 +70,122 @@ spec = do
             info = manifestInfo manifest
          in manifest{manifestInfo = info{infoVersions = fmap (\details -> details{pkgAvailability = Yanked}) (infoVersions info)}}
 
+-- A public registry that answers from a script, one answer per request, and records what it was asked.
+scripted :: [Either MetadataError a] -> IO (Text -> IO (Either MetadataError a), IO [Text])
+scripted answers = do
+    left <- newIORef answers
+    asked <- newIORef []
+    let answer label = do
+            modifyIORef' asked (label :)
+            readIORef left >>= \case
+                [] -> pure (Left MetadataUndecodable)
+                next : rest -> next <$ writeIORef left rest
+    pure (answer, reverse <$> readIORef asked)
+
+cooling :: Int -> Either MetadataError a
+cooling = Left . MetadataFetch . FetchCooldown . RetryAfter
+
+served :: PackageName -> [Text] -> Either MetadataError Manifest
+served name = Right . sampleManifest name . map (mkVersion (pkgEcosystem name))
+
+-- A refusal costs the walk time, bounded per walk, and never the flags of the names behind it.
+refusalSpec :: Spec
+refusalSpec = describe "a public registry that refuses" $ do
+    it "waits out one refusal and asks for the same package again" $ do
+        (facts, waits, asked) <- reading [cooling 60, served leftPadName ["1.0.0"], served leftPadName ["1.0.0"]] 2
+        facts `shouldBe` ["current evidence", "current evidence"]
+        waits `shouldBe` [60]
+        asked `shouldBe` 3
+
+    it "stops asking after two refusals running, and warns once" $ do
+        (facts, waits, asked) <- reading [cooling 60, cooling 60] 3
+        facts `shouldBe` ["an unread answer (the public registry kept refusing, so this cycle asks it nothing further)", "no question", "no question"]
+        waits `shouldBe` [60]
+        asked `shouldBe` 2
+
+    it "waits again for a later refusal while the walk's allowance lasts" $ do
+        (facts, waits, _) <- reading [cooling 400, served leftPadName [], cooling 200, served leftPadName [], cooling 1] 3
+        facts `shouldBe` ["current evidence", "current evidence", "an unread answer (the public registry kept refusing, so this cycle asks it nothing further)"]
+        waits `shouldBe` [400, 200]
+
+    it "never waits past the walk's allowance" $ do
+        (_, waits, asked) <- reading [cooling (refusalWaitPerWalk + 1)] 2
+        waits `shouldBe` []
+        asked `shouldBe` 1
+
+    it "starts each walk with a full allowance" $ do
+        (answer, _) <- scripted [cooling 60, cooling 60, served leftPadName ["1.0.0"]]
+        let evidence = documentEvidence (const pass) (const (answer "document"))
+        walks <- replicateM 2 (ueOpen evidence >>= \walk -> uwRead walk leftPadName)
+        map describeFacts walks `shouldBe` ["an unread answer (the public registry kept refusing, so this cycle asks it nothing further)", "current evidence"]
+
+    it "never waits for a failure that is not a refusal" $ do
+        (facts, waits, _) <- reading [Left (MetadataHttpFailure 503 (Just (RetryAfter 30))), served leftPadName []] 2
+        facts `shouldBe` ["an unread answer (the public registry answered HTTP 503)", "current evidence"]
+        waits `shouldBe` []
+  where
+    reading answers names = do
+        (answer, asked) <- scripted answers
+        waits <- newIORef []
+        walk <- ueOpen (documentEvidence (\seconds -> modifyIORef' waits (seconds :)) (const (answer "document")))
+        facts <- replicateM names (uwRead walk leftPadName)
+        (map describeFacts facts,,) . reverse <$> readIORef waits <*> (length <$> asked)
+
+-- A registry that drops a yanked version from its document states the yank in a list of its own.
+yankListSpec :: Spec
+yankListSpec = describe "a registry's own list of yanks" $ do
+    it "visits and reads only the packages the list names" $ do
+        (walk, asked) <- opened [Right yanks] [served rake ["13.0.6"]]
+        map (uwVisits walk) [rake, rack] `shouldBe` [True, False]
+        facts <- traverse (uwRead walk) [rake, rack]
+        map describeFacts facts `shouldBe` ["yanks of [\"13.0.5\"]", "silence"]
+        asked `shouldReturn` ["list", "rake"]
+
+    it "takes a listed version as yanked only once the current document drops it" $ do
+        -- 13.0.4 lost one platform's file, and its document still offers another.
+        (walk, _) <- opened [Right (Map.singleton rake (fromList ["13.0.4", "13.0.5"]))] [served rake ["13.0.4", "13.0.6"]]
+        facts <- uwRead walk rake
+        map (upstreamAvailability facts . mkVersion RubyGems) ["13.0.4", "13.0.5", "13.0.6"] `shouldBe` [Unread, Known Yanked, Unread]
+
+    it "never takes a version missing from the document as yanked without the list" $ do
+        (walk, _) <- opened [Right yanks] [served rake []]
+        facts <- uwRead walk rake
+        upstreamAvailability facts (mkVersion RubyGems "12.0.0") `shouldBe` Unread
+
+    it "confirms no yank from a document holding an entry it could not read" $ do
+        let unreadable = sampleManifest rake []
+            damaged = unreadable{manifestInfo = (manifestInfo unreadable){infoInvalidEntries = [mkInvalidEntry InvalidVersionManifest "row" Null "unsupported platform"]}}
+        (walk, _) <- opened [Right yanks] [Right damaged]
+        facts <- uwRead walk rake
+        upstreamAvailability facts (mkVersion RubyGems "13.0.5") `shouldBe` Unread
+
+    for_ [Left MetadataAbsent, Left (MetadataHttpFailure 503 Nothing)] $ \failure ->
+        it ("confirms no yank when the document answers " <> show (void failure)) $ do
+            (walk, _) <- opened [Right yanks] [failure]
+            facts <- uwRead walk rake
+            upstreamAvailability facts (mkVersion RubyGems "13.0.5") `shouldBe` Unread
+
+    it "gives no evidence when the list cannot be read, and says why" $ do
+        (walk, asked) <- opened [Left (MetadataHttpFailure 503 Nothing)] []
+        uwUnread walk `shouldBe` Just "the public registry answered HTTP 503"
+        uwVisits walk rake `shouldBe` False
+        describeFacts <$> uwRead walk rake `shouldReturn` "silence"
+        asked `shouldReturn` ["list"]
+  where
+    rake = mkPackageName RubyGems Nothing "rake"
+    rack = mkPackageName RubyGems Nothing "rack"
+    yanks = Map.singleton rake (fromList ["13.0.5"]) :: YankList
+    opened lists documents = do
+        (list, askedList) <- scripted lists
+        (document, askedDocuments) <- scripted documents
+        walk <- ueOpen (yankListEvidence (const pass) (list "list") (document . renderPackageName))
+        pure (walk, (<>) <$> askedList <*> askedDocuments)
+
 describeFacts :: UpstreamFacts -> String
 describeFacts = \case
     UpstreamCurrent _ -> "current evidence"
     UpstreamAbsent -> "absence"
     UpstreamUnread why -> "an unread answer (" <> toString why <> ")"
+    UpstreamYanked yanked -> "yanks of " <> show (toList yanked)
+    UpstreamSilent -> "silence"
+    UpstreamUnasked -> "no question"

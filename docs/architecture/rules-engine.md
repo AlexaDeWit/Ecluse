@@ -551,8 +551,8 @@ why a serve path cannot drop a deny by naming the wrong phase.
 `DenyIfYanked` and `DenyIfDeprecated` have no default reach, and boot refuses either rule until its
 `appliesTo` is stated. Stored metadata keeps the flags a copy had when it was made, so on a mount
 that states `[admission, revocation]` the Dredger reads each stored package's current public
-document and judges these two rules on the flags it serves. When no flag can be read for a
-version, the two rules stand aside for it and the rest of the list still decides.
+document and judges these two rules on the flags it serves. RubyGems serves no flag, so there the
+Dredger reads the registry's own list of yanks. When no flag can be read for a version, the two rules stand aside for it and the rest of the list still decides.
 
 The design question is whether the Dredger can then delete a version the gate admits. It cannot, on
 the same evidence, and two load refusals are what hold that:

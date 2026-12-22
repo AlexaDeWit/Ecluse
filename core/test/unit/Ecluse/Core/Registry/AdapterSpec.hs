@@ -11,7 +11,7 @@ import Test.Hspec
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
 import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (msfCompanions))
 import Ecluse.Core.Registry (CompanionRequirement (DeclaredCompanions, NativeCompanions))
-import Ecluse.Core.Registry.Adapter (adapterEcosystem, adapterFor, adapterMetadata, adapterPublish, adapterRuleBlocks, uploadEndpointFor)
+import Ecluse.Core.Registry.Adapter (adapterEcosystem, adapterFor, adapterMetadata, adapterPublish, adapterRevocationOnly, adapterRuleBlocks, uploadEndpointFor)
 import Ecluse.Core.Registry.Adapter.Capability (
     AdapterMetadata (metadataChargeFactors),
     AdapterPublish (publishMirrorRequirements),
@@ -77,14 +77,17 @@ spec = describe "adapterFor (the ecosystem adapter registry)" $ do
         map uploadEndpointFor [Npm, PyPI, RubyGems, Cargo]
             `shouldBe` [Just ReadRootUpload, Just ExplicitUploadEndpoint, Just ReadRootUpload, Just ExplicitUploadEndpoint]
 
-    it "blocks exactly RubyGems' install, yank, dependency, deprecation and scope types with their reasons" $
+    it "blocks exactly RubyGems' install, dependency, deprecation and scope types with their reasons" $
         (adapterRuleBlocks <$> adapterFor RubyGems)
             `shouldBe` Just
                 ( Map.fromList
                     [ (DenyInstallTimeExecutionType, "RubyGems native builds are normal installation behaviour. This rule is unsupported for the ecosystem.")
-                    , (DenyIfYankedType, "RubyGems reports no yank flag in a gem's metadata. Yanked versions disappear from it.")
                     , (DenyExternalDependenciesType, "A RubyGems dependency names only a gem and its requirements, never a source, so this rule can never match one.")
                     , (DenyIfDeprecatedType, "RubyGems metadata supplies no supported deprecation flag.")
                     , (AllowScopeType, "RubyGems package names have no scope.")
                     ]
                 )
+
+    it "limits exactly the RubyGems yank deny to stored copies" $
+        map (fmap (Map.keys . adapterRevocationOnly) . adapterFor) [Npm, PyPI, Cargo, RubyGems]
+            `shouldBe` [Just [], Just [], Just [], Just [DenyIfYankedType]]
