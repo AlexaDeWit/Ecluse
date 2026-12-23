@@ -53,7 +53,7 @@ A dead proxy sends no errors. Every running proxy reports its memory budget at e
 max:ecluse.serve.admission.memory.budget_bytes{env:production AND service:ecluse-proxy}
 ```
 
-Call `GET /livez` first. If it answers, the fault is in the telemetry path. A `warn` line containing `telemetry export` means Écluse cannot reach your collector. Without that line, look at the collector and beyond. Group by a tag that identifies one instance if you need to catch one silent replica among several.
+Call `GET /livez` first. If it answers, the fault is in the telemetry path. A `warn` line containing `telemetry export` means an export failed, and the line gives the cause. Without that line, look at the collector and beyond. Group by a tag that identifies one instance if you need to catch one silent replica among several.
 
 ### Refusals that persist {#refusals}
 
@@ -65,7 +65,7 @@ sum:ecluse.serve.admission.overflow.shed{env:production AND service:ecluse-proxy
 sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy}.as_count()
 ```
 
-The first count points at memory, so check the [memory plan](@/docs/operations.md#memory-admission). The other two mean requests waited too long for a place or found none left. Look for one client sending most of the traffic before you add replicas or cores. A request can count under more than one of these. One that runs out of time waiting for a CPU slot, without overflowing, counts under none and shows only in the failed responses.
+The first count points at memory, so check the [memory plan](@/docs/operations.md#memory-admission). The other two mean requests waited too long for a place or found none left. Look for one client sending most of the traffic before you add replicas or cores. A request can count under more than one of these. One that runs out of time waiting for a CPU slot can count under none of them, and then shows only as a failed response.
 
 ## Registries and package integrity {#registries}
 
@@ -130,15 +130,17 @@ Each retry counts as `failed`, so alert on a lasting share rather than on one fa
 
 ### Jobs that never reach the queue {#enqueue}
 
+The builds succeed, but those versions get no private copy until someone downloads them again.
+
 ```text
 sum:ecluse.mirror.enqueue.failures{env:production}.as_count()
 ```
 
-Check `sqs:SendMessage` on the proxy's identity and the path to SQS. You do not need to replay anything, because the next download of each version queues it again.
+The proxy's warnings say whether its buffer was full or the queue refused the job. For a refusal, check `sqs:SendMessage` on the proxy's identity and the path to SQS. You do not need to replay anything.
 
 ### Registry tokens that cannot be renewed {#credentials}
 
-Mirroring and cleanup stop when the current token expires. Developers use their own tokens, so installs keep working. Until the token expires, this metric is the only sign. After that, the worker logs `iteration faulted`, and the jobs it could not publish do not count as `failed`.
+Mirroring and cleanup stop when the current token expires. Developers use their own tokens, so installs keep working. Until the token expires, this metric is the only sign. After that, the worker and the Dredger log `iteration faulted`, and the jobs the worker could not publish do not count as `failed`.
 
 ```text
 sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as_count()
@@ -150,13 +152,13 @@ sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as
 
 ### A Dredger that has halted {#dredger-halted}
 
-Denied versions stay in your registry and keep serving. A halted Dredger repeats its line once per `cyclePause`, an hour by default, so use a longer window than that.
+Denied versions stay in your registry and keep serving. A halted Dredger repeats its line after each `cyclePause`, an hour by default, and a cycle that halts late takes longer. Use a window well over an hour.
 
 ```text
 env:production service:ecluse-dredger status:error ("mirror sweep cycle halted" OR "the mirror sweep is halted")
 ```
 
-The line ends with the reason. If it names the [deletion cap](@/docs/dredger.md#the-deletion-cap), do not restart yet. The cap exists to stop an advisory database that denies too much, and a restart grants a fresh allowance.
+The line gives the reason. If it names the [deletion cap](@/docs/dredger.md#the-deletion-cap), do not restart yet. The cap exists to stop an advisory database that denies too much, and a restart grants a fresh allowance.
 
 ### A jump in deletions {#deletions}
 
@@ -166,7 +168,7 @@ A bad advisory database or a mistaken rule deletes copies you meant to keep, and
 sum:ecluse.dredger.versions{env:production AND result:deleted} by {target}.as_count()
 ```
 
-Read the Dredger's audit lines, which name each version, the rule and the advisory generation. Stop the Dredger while you decide whether they are right.
+Read the Dredger's audit lines, which name each version, the rule and the advisory generation. They log at `info`, so keep that level for this service. Stop the Dredger while you decide whether they are right.
 
 ### A background loop that never recovers {#background-loops}
 
@@ -196,7 +198,7 @@ These series move for ordinary reasons. Chart them, and use the entries above fo
 | --- | --- |
 | `ecluse.serve.decision` with `decision:unavailable` | It also counts a request for a name that no registry holds, which gets a `404`. A misspelled package raises it. |
 | `ecluse.upstream.fetch.errors` with `cause:upstream_status` | It counts a `404` for an absent package together with a registry's `5xx`. |
-| `ecluse.rule.denials` | With `reason_class:policy`, a rule refused a version as you intended. With `reason_class:unavailable`, it also counts missing names. |
+| `ecluse.rule.denials` | With `reason_class:policy`, a rule or a `firstParty` declaration refused a request as you intended. With `reason_class:unavailable`, it also counts missing names. |
 | `ecluse.credential.token.ttl.seconds` at zero | Écluse renews on demand, so an [idle token expires](@/docs/operations.md#credential-expiry) without a fault. |
 | `ecluse.rule.breaker.state` and the cache gauges | They keep their last value, so a stale reading can outlast the condition. |
 
