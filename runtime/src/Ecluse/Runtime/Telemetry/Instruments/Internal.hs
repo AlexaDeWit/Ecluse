@@ -183,7 +183,7 @@ newMetrics telemetry = do
     let meterProvider :: MeterProvider
         meterProvider = fromMaybe noopMeterProvider (telemetryMeterProvider telemetry)
     meter <- getMeter meterProvider ecluseScope
-    serveDecision <- counter meter ServeDecision "{decision}" "serve decisions by admit/deny/unavailable"
+    serveDecision <- counter meter ServeDecision "{decision}" "serve decisions by admit/deny/not_found/unavailable"
     serveAdmissionInFlight <- upDownCounter meter ServeAdmissionInFlight "{request}" "in-flight metadata parses"
     serveAdmissionQueued <- counter meter ServeAdmissionQueued "{request}" "admissions that waited for a slot"
     serveAdmissionShed <- counter meter ServeAdmissionShed "{request}" "requests refused for lack of a serve slot"
@@ -398,7 +398,7 @@ inertCompilePort =
         , acmpCompileRun = const pass
         }
 
--- | Record one serve decision (@ecluse.serve.decision@): admit, deny, or unavailable.
+-- | Record one serve decision (@ecluse.serve.decision@): admit, deny, not found, or unavailable.
 recordServeDecision :: (MonadIO m) => Metrics -> Decision -> m ()
 recordServeDecision m decision =
     addOne (mServeDecision m) [LDecision decision]

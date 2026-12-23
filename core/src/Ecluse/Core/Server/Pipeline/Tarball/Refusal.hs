@@ -82,10 +82,10 @@ crossHostRefused :: TarballReplies response -> response
 crossHostRefused replies =
     tarballError replies status403 [] (mkRefusal Nothing "the upstream artifact host is not permitted by the tarball-host policy")
 
--- | A transient upstream outage, public or private (to @503@).
+-- | A transient upstream outage, public or private (to @503@), with the transience the worker's retry-versus-drop reads.
 upstreamUnavailable :: ServeDecision
 upstreamUnavailable =
-    versionUnresolved VersionMetadataUnavailable upstreamUnavailableMessage
+    rejectUnavailable (fromMaybe WontResolve (versionTransience VersionMetadataUnavailable)) upstreamUnavailableMessage
 
 upstreamUnavailableMessage :: Text
 upstreamUnavailableMessage = "the upstream registry was unavailable"
@@ -144,8 +144,3 @@ firstPartyInvalid =
             UpstreamInvalid
             "the private upstream for this first-party artifact returned an invalid or unusable reply"
         )
-
-{- The refusal a version the single-version read could not resolve renders as. Its transience is
-the shared projection's, the one the worker's retry-versus-drop reads. -}
-versionUnresolved :: VersionEvaluation -> Text -> ServeDecision
-versionUnresolved eval = rejectUnavailable (fromMaybe WontResolve (versionTransience eval))

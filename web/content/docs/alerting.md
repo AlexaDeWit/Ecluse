@@ -43,7 +43,7 @@ sum:http.server.request.count{env:production AND service:ecluse-proxy AND http.r
 / sum:http.server.request.count{env:production AND service:ecluse-proxy}.as_count()
 ```
 
-Check your private registry first, because [its outage stops every build on the mount](@/docs/private-reads.md#private-outage). The proxy's `warn` and `error` lines name the registry that failed. Two other things move this share, and no tag separates them. It counts the backpressure described under [refusals](#refusals), and it counts health probes, including the `503` that `/readyz` gives while a pod starts.
+Check your private registry first, because [its outage stops every build on the mount](@/docs/private-reads.md#private-outage). The proxy's `warn` lines name the registry that failed. Two other things move this share, and no tag separates them. It counts the backpressure described under [refusals](#refusals), and it counts health probes, including the `503` that `/readyz` gives while a pod starts.
 
 ### A proxy that stops reporting {#silent-proxy}
 
@@ -73,7 +73,7 @@ sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy
 | `overflow.shed` | The request got a place in the queue, but its wait ran out before it was admitted. |
 | `overflow.full` | Every queue place was taken. |
 
-Look for one client sending most of the traffic before you add replicas or cores. Every refusal counts once under the gate that refused it, and again in `overflow.shed` or `overflow.full` if it waited in the queue or found it full, so do not add the series together. Uploads refused because the publish budget is full have their own counter, `ecluse.publish.body.shed`.
+Look for one client sending most of the traffic before you add replicas or cores. Every refusal counts once under the gate that refused it, and can count again in `overflow.shed` or `overflow.full`, so do not add the series together. Uploads refused because the publish budget is full have their own counter, `ecluse.publish.body.shed`.
 
 ## Registries and package integrity {#registries}
 
@@ -158,7 +158,7 @@ The proxy warns on the first full buffer and the first refused job, then on ever
 
 ### Registry tokens that cannot be renewed {#credentials}
 
-Mirroring and cleanup stop when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed` and the Dredger halts its cycle.
+Mirroring stops when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed`. The Dredger does not halt. It logs an `error` for each package it cannot read and [decides it on identity alone](@/docs/dredger.md#what-is-deleted-and-what-never-is), so its identity and advisory denies still delete.
 
 ```text
 sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as_count()

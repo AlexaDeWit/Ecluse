@@ -623,7 +623,9 @@ Refresh is demand-driven. An idle credential can expire without a provider fault
 alone is not an outage signal. `ecluse.credential.refresh` counts completed attempts by `provider`
 and `result`. Each counted failure also logs one `warn` line with the provider and the cause, so the
 breaker bounds how often the line appears. Once the token has expired, a mirror job that needs it
-counts as `failed` and stays queued for its next delivery, and a Dredger cycle that needs it halts.
+counts as `failed`. A durable queue delivers it again after its lease. A Dredger cycle goes on
+without the metadata it cannot read. It logs one `error` for each package and decides that package
+on identity alone, as for any store that answers a metadata read with an error.
 
 The bounded `provider` label remains `registry`, `codeArtifact`, or `verdaccio`. Shared
 CodeArtifact credentials contribute once, even when several ecosystems use them. Static providers
