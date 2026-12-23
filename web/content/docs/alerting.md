@@ -158,7 +158,7 @@ The proxy warns on the first full buffer and the first refused job, then on ever
 
 ### Registry tokens that cannot be renewed {#credentials}
 
-Mirroring stops when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed`. A missing token alone does not halt the Dredger. It logs an `error` when it cannot read a package's metadata and [decides that package on identity alone](@/docs/dredger.md#what-is-deleted-and-what-never-is), so its identity and advisory denies still delete. If the AWS identity itself fails, the store's listing fails too and the cycle halts.
+Mirroring stops when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed`. A missing token alone does not halt the Dredger. It logs an `error` when it cannot read a package's metadata and [decides that package on identity alone](@/docs/dredger.md#what-is-deleted-and-what-never-is), so its identity and advisory denies still delete. A failure of the AWS identity itself can still halt its cycle or end its process.
 
 ```text
 sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as_count()
