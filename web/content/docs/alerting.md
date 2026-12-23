@@ -65,7 +65,13 @@ sum:ecluse.serve.admission.overflow.shed{env:production AND service:ecluse-proxy
 sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy}.as_count()
 ```
 
-The first count points at memory, so check the [memory plan](@/docs/operations.md#memory-admission). The other two mean requests waited too long for a place or found none left. Look for one client sending most of the traffic before you add replicas or cores. A request can count under more than one of these. One that runs out of time waiting for a CPU slot can count under none of them, and then shows only as a failed response. Refused uploads of your own packages have their own counter, `ecluse.publish.body.shed`.
+| Series | What a rise means |
+| --- | --- |
+| `memory.shed` | The memory gate refused the request. Check the [memory plan](@/docs/operations.md#memory-admission). |
+| `overflow.shed` | The request waited too long for a place in the queue. |
+| `overflow.full` | Every queue place was taken. |
+
+Look for one client sending most of the traffic before you add replicas or cores. One request can count in more than one series. A request that runs out of time waiting for a CPU slot can count in none, and then shows only as a failed response. Uploads refused because the publish budget is full have their own counter, `ecluse.publish.body.shed`.
 
 ## Registries and package integrity {#registries}
 
@@ -117,7 +123,7 @@ The gauge reports nothing before the first database loads, or when the bucket gi
 
 ### Mirror jobs that fail or are given up {#mirror-jobs}
 
-Builds still work, but new versions are not reaching your registry, so a public outage would take them away. A `discarded` job is one that ran out of deliveries with [no dead-letter queue](@/docs/operations.md#poison-mirror-jobs) to catch it. Any of those deserves an alert. If a dead-letter queue is attached, check that the worker may call `sqs:GetQueueAttributes`.
+Builds still work, but new versions are not reaching your registry, so a public outage would take them away. A `discarded` job is one that ran out of deliveries with [no dead-letter queue](@/docs/operations.md#poison-mirror-jobs) to catch it. Any of those deserves an alert. If a dead-letter queue is attached, check that the worker may call `sqs:GetQueueAttributes`, then restart it, because it reads the queue's policy only at boot.
 
 ```text
 sum:ecluse.mirror.jobs.processed{env:production AND result:discarded}.as_count()
