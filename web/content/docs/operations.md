@@ -248,7 +248,8 @@ A job that finds a version already complete reports that repeat completion at `d
 
 Typical `warn` lines record:
 
-- An upstream Écluse could not reach.
+- An upstream Écluse could not reach, or one that answered a metadata read with a failure.
+- A registry credential Écluse could not renew, with the cause.
 - A mirror job left to redeliver.
 - A store call Écluse is retrying.
 - A malformed advisory entry Écluse dropped, or an advisory date it had to ignore.
@@ -491,13 +492,14 @@ New deployments, telemetry export gaps, and retention shorter than 30 days leave
 This count excludes registry traffic from other applications.
 
 Metadata reads, public RubyGems `/versions` directory reads included, record HTTP refusals on
-`ecluse.upstream.fetch.errors` with cause `upstream_status`, including `404`. A malformed
-successful response records `decode` instead, and a response past its bound records `other`.
-Explicit `401` and `403` refusals retain `other` and log at `WARN`.
-Metadata `408`, `429`, and server errors log at `ERROR`. A genuine `404` absence logs at `DEBUG`.
-A RubyGems `/versions` `404` is a fault rather than an absence and logs at `WARN`, as do other
-non-success statuses. These logs carry the status and upstream authority, without the upstream
-body, credentials, or URL query.
+`ecluse.upstream.fetch.errors` with cause `upstream_status`. A package an upstream does not hold
+records `not_found` and logs at `DEBUG`. A RubyGems `/versions` `404` is a fault rather than an
+absence, so it keeps `upstream_status`. A read that ran out of time records `timeout`, and any
+other failed connection records `connection`. A malformed successful response records `decode`,
+and a response past its bound records `other`, as do explicit `401` and `403` refusals.
+Every HTTP failure other than an absence logs at `WARN`, `429` and server errors included, because
+one failed read is not an outage. These logs carry the status and upstream authority, without the
+upstream body, credentials, or URL query.
 
 Telemetry stays off until you ask for it. Set `ECLUSE_OBSERVABILITY__TELEMETRY=on`, then give the
 instance its identity: `DD_*` (`DD_SERVICE`, `DD_ENV`, `DD_VERSION`, `DD_AGENT_HOST`) for
@@ -619,7 +621,9 @@ owner can settle or release its claim.
 
 Refresh is demand-driven. An idle credential can expire without a provider fault, so zero TTL
 alone is not an outage signal. `ecluse.credential.refresh` counts completed attempts by `provider`
-and `result`. Read those outcomes alongside credential demand and failures of mirror writes.
+and `result`. Each counted failure also logs one `warn` line with the provider and the cause, so the
+breaker bounds how often the line appears. Once the token has expired, a mirror job that needs it
+counts as `failed` and stays queued for its next delivery, and a Dredger cycle that needs it halts.
 
 The bounded `provider` label remains `registry`, `codeArtifact`, or `verdaccio`. Shared
 CodeArtifact credentials contribute once, even when several ecosystems use them. Static providers
@@ -786,6 +790,9 @@ only the collector's share moves it.
 
 | Metric | What it reports |
 |---|---|
+| `ecluse.serve.admission.in_flight` | Requests holding a CPU slot now |
+| `ecluse.serve.admission.queued` | Requests that waited for a CPU slot |
+| `ecluse.serve.admission.shed` | Requests refused because no CPU slot came free |
 | `ecluse.serve.admission.memory.budget_bytes` | The current budget |
 | `ecluse.serve.admission.memory.charged_bytes` | What the requests in flight hold against it |
 | `ecluse.serve.admission.memory.brake_level` | `0` calm, `1` holding, `2` braking |
