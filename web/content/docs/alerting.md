@@ -53,7 +53,7 @@ A dead proxy sends no errors. Every running proxy reports its memory budget at e
 max:ecluse.serve.admission.memory.budget_bytes{env:production AND service:ecluse-proxy}
 ```
 
-Call `GET /livez` first. If it answers, the fault is in the telemetry path. A `warn` line containing `telemetry export` means an export failed, and the line gives the cause. Without that line, look at the collector and beyond. Group by a tag that identifies one instance if you need to catch one silent replica among several.
+Call `GET /livez` first. If it answers, the fault is in the telemetry path. A `warn` line containing `telemetry export error` or `telemetry export still failing` gives the cause of a failed export. Without either line, look at the collector and beyond. Group by a tag that identifies one instance if you need to catch one silent replica among several.
 
 ### Refusals that persist {#refusals}
 
@@ -65,7 +65,7 @@ sum:ecluse.serve.admission.overflow.shed{env:production AND service:ecluse-proxy
 sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy}.as_count()
 ```
 
-The first count points at memory, so check the [memory plan](@/docs/operations.md#memory-admission). The other two mean requests waited too long for a place or found none left. Look for one client sending most of the traffic before you add replicas or cores. A request can count under more than one of these. One that runs out of time waiting for a CPU slot can count under none of them, and then shows only as a failed response.
+The first count points at memory, so check the [memory plan](@/docs/operations.md#memory-admission). The other two mean requests waited too long for a place or found none left. Look for one client sending most of the traffic before you add replicas or cores. A request can count under more than one of these. One that runs out of time waiting for a CPU slot can count under none of them, and then shows only as a failed response. Refused uploads of your own packages have their own counter, `ecluse.publish.body.shed`.
 
 ## Registries and package integrity {#registries}
 
@@ -117,7 +117,7 @@ The gauge reports nothing before the first database loads, or when the bucket gi
 
 ### Mirror jobs that fail or are given up {#mirror-jobs}
 
-Builds still work, but new versions are not reaching your registry, so a public outage would take them away. A `discarded` job is one that ran out of deliveries with [no dead-letter queue](@/docs/operations.md#poison-mirror-jobs) to catch it. Any of those deserves an alert.
+Builds still work, but new versions are not reaching your registry, so a public outage would take them away. A `discarded` job is one that ran out of deliveries with [no dead-letter queue](@/docs/operations.md#poison-mirror-jobs) to catch it. Any of those deserves an alert. If a dead-letter queue is attached, check that the worker may call `sqs:GetQueueAttributes`.
 
 ```text
 sum:ecluse.mirror.jobs.processed{env:production AND result:discarded}.as_count()
@@ -136,11 +136,11 @@ The builds succeed, but those versions get no private copy until someone downloa
 sum:ecluse.mirror.enqueue.failures{env:production}.as_count()
 ```
 
-The proxy's warnings say whether its buffer was full or the queue refused the job. For a refusal, check `sqs:SendMessage` on the proxy's identity and the path to SQS. You do not need to replay anything.
+The proxy warns on the first full buffer and the first refused job, then on every hundredth of each, so look back to the process's start to see which it was. For a refusal, check `sqs:SendMessage` on the proxy's identity and the path to SQS. You do not need to replay anything.
 
 ### Registry tokens that cannot be renewed {#credentials}
 
-Mirroring and cleanup stop when the current token expires. Developers use their own tokens, so installs keep working. Until the token expires, this metric is the only sign. After that, the worker and the Dredger log `iteration faulted`, and the jobs the worker could not publish do not count as `failed`.
+Mirroring and cleanup stop when the current token expires. Developers use their own tokens, so installs keep working. Until the token expires, no log line reports the failure. After that, the worker and the Dredger log `iteration faulted`, and the jobs the worker could not publish do not count as `failed`.
 
 ```text
 sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as_count()
@@ -168,7 +168,7 @@ A bad advisory database or a mistaken rule deletes copies you meant to keep, and
 sum:ecluse.dredger.versions{env:production AND result:deleted} by {target}.as_count()
 ```
 
-Read the Dredger's audit lines, which name each version, the rule and the advisory generation. They log at `info`, so keep that level for this service. Stop the Dredger while you decide whether they are right.
+Read the Dredger's audit lines, which name each version, the rule and the advisory generation. They log at `info`, so keep that level for this service and in its log index. Stop the Dredger while you decide whether they are right.
 
 ### A background loop that never recovers {#background-loops}
 
