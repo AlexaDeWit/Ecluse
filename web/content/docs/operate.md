@@ -22,6 +22,8 @@ reference = "/docs/operations/"
 
 Logs use JSON by default. OpenTelemetry export is opt-in. Use `/livez` and `/readyz` for orchestration, with separate freshness and progress alerts.
 
+[What to alert on](@/docs/alerting.md) lists each condition with a sample query and what to check first.
+
 ## Prepare an upgrade {#upgrade}
 
 1. Read the release notes for configuration, advisory-schema, and queue compatibility changes.

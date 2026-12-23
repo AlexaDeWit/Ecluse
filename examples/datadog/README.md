@@ -5,6 +5,7 @@ The local module is a starting point for operators. It is not a published Terraf
 
 The example creates one dashboard. Collection, log indexes, retention, metrics configuration, monitors,
 and trace sampling remain under your deployment's control.
+[What to alert on](https://ecluse-proxy.com/docs/alerting/) has sample queries for your own monitors.
 
 ## Scope
 
@@ -166,7 +167,7 @@ The mirror section can show those publication records when its log section is en
 
 ## Signal inventory and validation
 
-[signals.json](modules/dashboard/signals.json) lists the 49 instrument names, types, SDK units, and label vocabulary.
+[signals.json](modules/dashboard/signals.json) lists the 53 instrument names, types, SDK units, and label vocabulary.
 A vocabulary can include an enum value that no configured role emits.
 Datadog lowercases metric tags, including values such as `codeArtifact` and `mirrorTarget`.
 Logs preserve their attribute case.
