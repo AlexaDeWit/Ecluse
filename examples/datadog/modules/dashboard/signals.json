@@ -541,6 +541,34 @@
     "source": "runtime/src/Ecluse/Runtime/Telemetry/Instruments/Internal.hs"
   },
   {
+    "name": "ecluse.serve.admission.overflow.waiting",
+    "instrument": "observableGauge",
+    "unit": null,
+    "labels": {},
+    "source": "runtime/src/Ecluse/Runtime/Telemetry/Instruments/Internal.hs"
+  },
+  {
+    "name": "ecluse.serve.admission.overflow.admitted",
+    "instrument": "counter",
+    "unit": "{request}",
+    "labels": {},
+    "source": "runtime/src/Ecluse/Runtime/Telemetry/Instruments/Internal.hs"
+  },
+  {
+    "name": "ecluse.serve.admission.overflow.shed",
+    "instrument": "counter",
+    "unit": "{request}",
+    "labels": {},
+    "source": "runtime/src/Ecluse/Runtime/Telemetry/Instruments/Internal.hs"
+  },
+  {
+    "name": "ecluse.serve.admission.overflow.full",
+    "instrument": "counter",
+    "unit": "{request}",
+    "labels": {},
+    "source": "runtime/src/Ecluse/Runtime/Telemetry/Instruments/Internal.hs"
+  },
+  {
     "name": "http.server.request.duration",
     "instrument": "histogram",
     "unit": "s",

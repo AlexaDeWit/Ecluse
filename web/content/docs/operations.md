@@ -800,7 +800,8 @@ only the collector's share moves it.
 | `ecluse.serve.admission.overflow.shed` | Requests refused when the overflow retry budget expired |
 | `ecluse.serve.admission.overflow.full` | Requests refused because all overflow reservations were occupied |
 
-A `503` with `Retry-After` from either gate is backpressure, so exclude it from alerts. A brake
+A `503` with `Retry-After` from either gate is backpressure, so do not alert on a single one.
+[Refusals that persist](@/docs/alerting.md#refusals) has sample queries. A brake
 level that stays at `2`, or a `shed` count that keeps rising, means the pod needs more memory for
 its package mix. A rising `overflow.full` count means queued requests, retries and admitted work occupy all overflow
 reservations. Consider more replicas or slots.
