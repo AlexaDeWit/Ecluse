@@ -85,7 +85,7 @@ Installs that need the registry fail, and a private registry that fails stops ev
 sum:ecluse.upstream.fetch.errors{env:production AND service:ecluse-proxy AND cause IN (upstream_status,timeout,connection)} by {upstream,cause}.as_count()
 ```
 
-`upstream` says whether the private or the public registry failed. The proxy's `warn` lines name the host and the status or fault. A few errors are ordinary, so alert on a rate that lasts.
+`upstream` says whether the private or the public registry failed. The proxy's `warn` lines name the host, and usually the status or fault. A few errors are ordinary, so alert on a rate that lasts.
 
 ### A public registry throttling you {#throttled}
 
@@ -158,7 +158,7 @@ The proxy warns on the first full buffer and the first refused job, then on ever
 
 ### Registry tokens that cannot be renewed {#credentials}
 
-Mirroring stops when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed`. The Dredger does not halt. It logs an `error` for each package it cannot read and [decides it on identity alone](@/docs/dredger.md#what-is-deleted-and-what-never-is), so its identity and advisory denies still delete.
+Mirroring stops when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed`. A missing token alone does not halt the Dredger. It logs an `error` when it cannot read a package's metadata and [decides that package on identity alone](@/docs/dredger.md#what-is-deleted-and-what-never-is), so its identity and advisory denies still delete. If the AWS identity itself fails, the store's listing fails too and the cycle halts.
 
 ```text
 sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as_count()

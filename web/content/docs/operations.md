@@ -499,7 +499,8 @@ other failed connection records `connection`. A malformed successful response re
 and a response past its bound records `other`, as do explicit `401` and `403` refusals.
 Every HTTP failure other than an absence logs at `WARN`, `429` and server errors included, because
 one failed read is not an outage. These logs carry the status and upstream authority, without the
-upstream body, credentials, or URL query.
+upstream body, credentials, or URL query. A public registry's throttling logs
+`public upstream entered cooldown` instead, with the host and no status.
 
 Telemetry stays off until you ask for it. Set `ECLUSE_OBSERVABILITY__TELEMETRY=on`, then give the
 instance its identity: `DD_*` (`DD_SERVICE`, `DD_ENV`, `DD_VERSION`, `DD_AGENT_HOST`) for
@@ -623,9 +624,10 @@ Refresh is demand-driven. An idle credential can expire without a provider fault
 alone is not an outage signal. `ecluse.credential.refresh` counts completed attempts by `provider`
 and `result`. Each counted failure also logs one `warn` line with the provider and the cause, so the
 breaker bounds how often the line appears. Once the token has expired, a mirror job that needs it
-counts as `failed`. A durable queue delivers it again after its lease. A Dredger cycle goes on
-without the metadata it cannot read. It logs one `error` for each package and decides that package
-on identity alone, as for any store that answers a metadata read with an error.
+counts as `failed`. A durable queue delivers it again after its lease, until its delivery budget is
+spent. A missing token alone does not halt a Dredger cycle. The Dredger logs an `error` when it
+cannot read a package's metadata and decides that package on identity alone, as for any store that
+answers a metadata read with an error.
 
 The bounded `provider` label remains `registry`, `codeArtifact`, or `verdaccio`. Shared
 CodeArtifact credentials contribute once, even when several ecosystems use them. Static providers
