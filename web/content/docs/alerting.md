@@ -68,7 +68,7 @@ sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy
 | Series | What a rise means |
 | --- | --- |
 | `memory.shed` | The memory gate refused the request. Check the [memory plan](@/docs/operations.md#memory-admission). |
-| `overflow.shed` | The request waited too long for a place in the queue. |
+| `overflow.shed` | The request got a place in the queue, but its wait ran out before it was admitted. |
 | `overflow.full` | Every queue place was taken. |
 
 Look for one client sending most of the traffic before you add replicas or cores. One request can count in more than one series. A request that runs out of time waiting for a CPU slot can count in none, and then shows only as a failed response. Uploads refused because the publish budget is full have their own counter, `ecluse.publish.body.shed`.
