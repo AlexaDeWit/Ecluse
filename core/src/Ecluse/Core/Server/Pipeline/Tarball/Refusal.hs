@@ -23,7 +23,7 @@ import Network.HTTP.Types (ResponseHeaders, status403, status500)
 
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.Metadata (
-    VersionEvaluation (VersionMetadataUnavailable, VersionMissing),
+    VersionEvaluation (VersionMetadataUnavailable),
     versionTransience,
  )
 import Ecluse.Core.Server.Context (PackumentDeps (pdFirstParty, pdHelp))
@@ -40,13 +40,14 @@ import Ecluse.Core.Server.Response (
     artifactHttpStatus,
     artifactStatus,
     mkRefusal,
+    rejectAbsent,
     rejectUnavailable,
  )
 
--- | Missing versions and a first-party absence map to 404. Other outcomes use 'artifactStatus'.
+-- | A first-party absence is refused by policy and still maps to 404. Other outcomes use 'artifactStatus'.
 artifactOutcomeStatus :: ServeDecision -> ArtifactStatus
 artifactOutcomeStatus decision
-    | decision `elem` [versionAbsent, firstPartyAbsent] = NotFound
+    | decision == firstPartyAbsent = NotFound
     | otherwise = artifactStatus decision
 
 -- | Render an artifact refusal, preserving any retry delay.
@@ -89,10 +90,9 @@ upstreamUnavailable =
 upstreamUnavailableMessage :: Text
 upstreamUnavailableMessage = "the upstream registry was unavailable"
 
--- | A version absent from the public metadata. Its cause is terminal, and 'artifactOutcomeStatus' overrides it to a @404@ forwarded miss.
+-- | A version absent from the public metadata, a @404@ forwarded miss.
 versionAbsent :: ServeDecision
-versionAbsent =
-    versionUnresolved VersionMissing "the requested version was not found upstream"
+versionAbsent = rejectAbsent "the requested version was not found upstream"
 
 {- | The refusal a private miss renders, or 'Nothing' when the public leg may answer. Only a settled
 absence of a name outside first-party reaches that leg, so no public namesake replaces a private package.

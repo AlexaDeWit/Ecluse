@@ -180,12 +180,26 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "withMet
                 _ -> expectationFailure "serve room departure did not wake overflow"
         finishHolder `shouldReturn` Right "holder"
 
-    it "does not count memory shed when a retry later finds the serve gate full" $
+    it "counts a serve-slot shed, and no memory shed, when the slot room's wait runs out" $ do
+        deadlines <- newDeadlines
+        admission <- newServeAdmissionTuned deadlines 1 1 0
+        memoryShed <- newIORef (0 :: Int)
+        serveShed <- newIORef (0 :: Int)
+        let metrics = noopMetricsPort{mpMemoryAdmissionShed = modifyIORef' memoryShed (+ 1), mpServeAdmissionShed = modifyIORef' serveShed (+ 1)}
+        runtime <- testServeRuntimeWith deadlines admission metrics
+        finishHolder <- holdSlot runtime
+        request runtime (pure "never") `shouldReturn` Left [(hRetryAfter, "1")]
+        readIORef serveShed `shouldReturn` 1
+        readIORef memoryShed `shouldReturn` 0
+        finishHolder `shouldReturn` Right "holder"
+
+    it "counts a serve-slot shed, not a memory shed, when a retry later finds the serve gate full" $
         withSweeper $ \deadlines -> do
             overflow <- newOverflowTuned deadlines 8 350_000
             admission <- (`withOverflow` overflow) <$> oneSlot deadlines
             memoryShed <- newIORef (0 :: Int)
-            let metrics = noopMetricsPort{mpMemoryAdmissionShed = modifyIORef' memoryShed (+ 1)}
+            serveShed <- newIORef (0 :: Int)
+            let metrics = noopMetricsPort{mpMemoryAdmissionShed = modifyIORef' memoryShed (+ 1), mpServeAdmissionShed = modifyIORef' serveShed (+ 1)}
             original <- testServeRuntimeWith deadlines admission metrics
             meter <- newMemoryMeter deadlines (MeterSettings 1 1 0 0)
             let runtime = original{srMemoryMeter = meter}
@@ -203,6 +217,7 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "withMet
                     wait memoryHolder `shouldReturn` Right ()
                     wait queued `shouldReturn` Left [(hRetryAfter, "1")]
                     readIORef memoryShed `shouldReturn` 0
+                    readIORef serveShed `shouldReturn` 1
 
     for_ [("completes", False), ("is cancelled", True)] $ \(ending, cancelled) ->
         it ("keeps a queued listing's charge and reservation until its write " <> ending) $ do

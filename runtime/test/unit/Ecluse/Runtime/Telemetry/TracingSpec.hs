@@ -72,7 +72,7 @@ import Ecluse.Core.Registry.ResponseWait qualified as ResponseWait
 import Ecluse.Core.Rules.Types (AdvisoryScore (Cvss), Reason (AffectedBy, RunsOnInstall), mkAdvisoryIds)
 import Ecluse.Core.Security (Limits (progressFloor), defaultLimits)
 import Ecluse.Core.Server.Response (
-    RejectReason (BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
+    RejectReason (Absent, BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
     Rejection (Rejection),
     RuleName (RuleName),
     ServeDecision (Admit, Reject),
@@ -164,6 +164,13 @@ verdictMappingSpec = describe "ruleVerdictFields" $ do
             `shouldBe` [ ("ecluse.rule.decision", "deny")
                        , ("ecluse.rule.reason_class", "unavailable")
                        , ("ecluse.rule.message", "could not decide")
+                       ]
+
+    it "maps an absence to its reason class, with no rule name" $
+        ruleVerdictFields (Reject (Rejection Absent "not found upstream"))
+            `shouldBe` [ ("ecluse.rule.decision", "deny")
+                       , ("ecluse.rule.reason_class", "not_found")
+                       , ("ecluse.rule.message", "not found upstream")
                        ]
 
     it "maps a below-integrity-floor refusal to its reason class, with no rule name" $

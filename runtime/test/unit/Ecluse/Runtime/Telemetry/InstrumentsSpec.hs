@@ -259,13 +259,15 @@ admissionMetricsSpec = describe "enabled admission observations" $ do
             sumPoints "ecluse.serve.admission.in_flight" meterEnv `shouldReturn` [(emptyAttributes, 0)]
             sumPoints "ecluse.publish.body.in_flight_bytes" meterEnv `shouldReturn` [(emptyAttributes, 0)]
 
-    it "keeps admission queueing and publish refusal counts distinct" $
+    it "keeps admission queueing, serve-slot refusal and publish refusal counts distinct" $
         withTestTelemetry $ \telemetry meterEnv -> do
             port <- metricsPortOf <$> newMetrics telemetry
             replicateM_ 2 (mpServeAdmissionQueued port)
             replicateM_ 3 (mpPublishBodyShed port)
+            replicateM_ 4 (mpServeAdmissionShed port)
             sumPoints "ecluse.serve.admission.queued" meterEnv `shouldReturn` [(emptyAttributes, 2)]
             sumPoints "ecluse.publish.body.shed" meterEnv `shouldReturn` [(emptyAttributes, 3)]
+            sumPoints "ecluse.serve.admission.shed" meterEnv `shouldReturn` [(emptyAttributes, 4)]
 
     it "distinguishes waiting, refusal, pauses and overdraw at the memory gate" $
         withTestTelemetry $ \telemetry meterEnv -> do

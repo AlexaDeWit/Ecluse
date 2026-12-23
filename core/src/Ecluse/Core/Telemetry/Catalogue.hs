@@ -39,6 +39,8 @@ data MetricName
       ServeAdmissionInFlight
     | -- | @ecluse.serve.admission.queued@: admissions that waited for a slot (counter).
       ServeAdmissionQueued
+    | -- | @ecluse.serve.admission.shed@: requests refused for lack of a serve slot (counter).
+      ServeAdmissionShed
     | -- | @ecluse.serve.admission.memory.budget_bytes@: the metadata memory budget (observable gauge).
       MemoryAdmissionBudgetBytes
     | -- | @ecluse.serve.admission.memory.charged_bytes@: bytes requests hold against the budget (observable gauge).
@@ -140,6 +142,7 @@ metricName = \case
     RuleBreakerState -> "ecluse.rule.breaker.state"
     ServeAdmissionInFlight -> "ecluse.serve.admission.in_flight"
     ServeAdmissionQueued -> "ecluse.serve.admission.queued"
+    ServeAdmissionShed -> "ecluse.serve.admission.shed"
     MemoryAdmissionBudgetBytes -> "ecluse.serve.admission.memory.budget_bytes"
     MemoryAdmissionChargedBytes -> "ecluse.serve.admission.memory.charged_bytes"
     MemoryAdmissionBrakeLevel -> "ecluse.serve.admission.memory.brake_level"

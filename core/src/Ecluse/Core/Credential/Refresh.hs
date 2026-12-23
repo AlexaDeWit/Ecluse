@@ -23,6 +23,7 @@ module Ecluse.Core.Credential.Refresh (
 
     -- * Failure
     CredentialError (..),
+    settledMint,
 ) where
 
 import Ecluse.Core.Credential.Refresh.Internal (
@@ -34,4 +35,5 @@ import Ecluse.Core.Credential.Refresh.Internal (
     noCredentialReporters,
     noRefreshReporter,
     refreshingProvider,
+    settledMint,
  )

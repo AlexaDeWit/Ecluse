@@ -42,7 +42,7 @@ import Ecluse.Core.Package.Admission (
 import Ecluse.Core.Package.Integrity (VersionIntegrity (..), classifyDigests, partitionByFloor)
 import Ecluse.Core.Queue (MirrorJob (jobPackage, jobTraceContext, jobTriggerFilename, jobVersion))
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable),
+    FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable),
     MirrorArtifact (MirrorArtifact, maFilename, maHashes, maSize),
     PublishFault (PublishFetch, PublishIntegrityMismatch, PublishRejected, PublishSourceUnavailable),
     renderUrlFormationError,
@@ -254,6 +254,7 @@ probeFaultReason job = \case
     FetchUrlUnformable urlErr -> "unformable mirror probe URL: " <> renderUrlFormationError urlErr
     FetchBoundExceeded limitErr -> "the mirror target's metadata exceeded the response bound: " <> show limitErr
     FetchCooldown _ -> "the public upstream is cooling down"
+    FetchCredential cause -> credentialFaultReason cause
     FetchTransport fault -> "mirror inventory probe for " <> renderJob job <> " failed: " <> show (tfCause fault)
 
 probeStatusReason :: MirrorJob -> Int -> Text
@@ -401,6 +402,12 @@ outcomeOfFetchFault leg render fault = verdict (render fault)
         FetchBoundExceeded _ -> DeadLettered
         FetchTransport _ -> Retried leg
         FetchCooldown _ -> Retried leg
+        -- Nothing was sent, so the lease stays and a credential outage cannot spend the delivery budget at once.
+        FetchCredential _ -> Retried BeforePublish
+
+-- Shared by every leg, since the credential names no request.
+credentialFaultReason :: Text -> Text
+credentialFaultReason cause = "the mirror target's credential could not be obtained: " <> cause
 
 -- | Choose the mirror latest tag from the public tag and post-write inventory, which includes the published version.
 mirrorLatest :: Maybe Version -> [Version] -> Version -> Version
@@ -550,6 +557,7 @@ artifactFetchReason location = \case
     FetchUrlUnformable urlErr -> "unformable artifact URL: " <> renderUrlFormationError urlErr
     FetchBoundExceeded limitErr -> "artifact exceeded the response bound: " <> show limitErr
     FetchCooldown _ -> "the public upstream is cooling down"
+    FetchCredential cause -> credentialFaultReason cause
     FetchTransport fault -> "artifact fetch from " <> authorityLabel (registryUrlText location) <> " failed: " <> show (tfCause fault)
 
 mirrorAdmissionPayload :: MirrorJob -> Decision -> ExpectedMirrorFile -> Hash -> SimpleLogPayload
@@ -595,4 +603,5 @@ publishFaultReason = \case
     FetchUrlUnformable urlErr -> "unformable publish URL: " <> renderUrlFormationError urlErr
     FetchBoundExceeded limitErr -> "the publication target's response exceeded the response bound: " <> show limitErr
     FetchCooldown _ -> "the public upstream is cooling down"
+    FetchCredential cause -> credentialFaultReason cause
     FetchTransport fault -> "publish transport failure: " <> show fault

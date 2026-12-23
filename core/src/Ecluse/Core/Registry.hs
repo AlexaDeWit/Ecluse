@@ -129,6 +129,8 @@ data FetchFault
       FetchTransport TransportFault
     | -- | A public authority is cooling down. No usable metadata or artifact body was read.
       FetchCooldown RetryAfter
+    | -- | The credential the exchange needs could not be minted, so no request was sent. It carries the mint's rendered cause.
+      FetchCredential Text
     deriving stock (Eq, Show)
 
 -- | Why a publish body is not relayed. Only the shape of a new-release upload is, since other writes edit stored releases.

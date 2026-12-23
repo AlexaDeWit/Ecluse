@@ -44,6 +44,7 @@ data Cause
     | IntegrityBelowFloor
     | VettingUnavailable
     | InvalidUpstream
+    | NotHeld
     deriving stock (Eq, Ord)
 
 causeOf :: RejectReason -> Cause
@@ -53,6 +54,7 @@ causeOf = \case
     BelowIntegrityFloor -> IntegrityBelowFloor
     Unavailable{} -> VettingUnavailable
     UpstreamInvalid -> InvalidUpstream
+    Absent -> NotHeld
 
 causeText :: Cause -> Text
 causeText = \case
@@ -61,6 +63,7 @@ causeText = \case
     IntegrityBelowFloor -> "BelowIntegrityFloor: artifact digests fall below the configured integrity floor"
     VettingUnavailable -> "Unavailable: versions could not be vetted"
     InvalidUpstream -> "UpstreamInvalid: an upstream document names a different package"
+    NotHeld -> "Absent: no upstream holds the versions"
 
 policyExplanation :: Text -> Text
 policyExplanation = \case

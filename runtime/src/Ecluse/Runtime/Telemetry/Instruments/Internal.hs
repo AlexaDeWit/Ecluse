@@ -127,6 +127,7 @@ data Metrics = Metrics
     { mServeDecision :: Counter Int64
     , mServeAdmissionInFlight :: UpDownCounter Int64
     , mServeAdmissionQueued :: Counter Int64
+    , mServeAdmissionShed :: Counter Int64
     , mPublishBodyInFlightBytes :: UpDownCounter Int64
     , mPublishBodyShed :: Counter Int64
     , mMergeDivergence :: Counter Int64
@@ -185,6 +186,7 @@ newMetrics telemetry = do
     serveDecision <- counter meter ServeDecision "{decision}" "serve decisions by admit/deny/unavailable"
     serveAdmissionInFlight <- upDownCounter meter ServeAdmissionInFlight "{request}" "in-flight metadata parses"
     serveAdmissionQueued <- counter meter ServeAdmissionQueued "{request}" "admissions that waited for a slot"
+    serveAdmissionShed <- counter meter ServeAdmissionShed "{request}" "requests refused for lack of a serve slot"
     publishBodyInFlightBytes <- upDownCounter meter PublishBodyInFlightBytes "By" "bytes reserved for buffered publish bodies"
     publishBodyShed <- counter meter PublishBodyShed "{request}" "publishes shed at the body-byte budget"
     mergeDivergence <- counter meter MergeDivergence "{divergence}" "cross-upstream integrity divergences detected in the packument merge"
@@ -237,6 +239,7 @@ newMetrics telemetry = do
             { mServeDecision = serveDecision
             , mServeAdmissionInFlight = serveAdmissionInFlight
             , mServeAdmissionQueued = serveAdmissionQueued
+            , mServeAdmissionShed = serveAdmissionShed
             , mPublishBodyInFlightBytes = publishBodyInFlightBytes
             , mPublishBodyShed = publishBodyShed
             , mMergeDivergence = mergeDivergence
@@ -316,6 +319,7 @@ metricsPortOf m =
         { mpServeDecision = recordServeDecision m
         , mpServeAdmissionInFlight = recordServeAdmissionInFlight m
         , mpServeAdmissionQueued = recordServeAdmissionQueued m
+        , mpServeAdmissionShed = addOne (mServeAdmissionShed m) []
         , mpPublishBodyInFlightBytes = \delta -> addDelta (mPublishBodyInFlightBytes m) (fromIntegral delta) []
         , mpPublishBodyShed = addOne (mPublishBodyShed m) []
         , mpMemoryAdmissionQueued = addOne (mMemoryAdmissionQueued m) []

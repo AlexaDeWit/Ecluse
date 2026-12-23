@@ -16,7 +16,7 @@ module Ecluse.Composition.Executable (
 ) where
 
 import Data.Time (getCurrentTime)
-import Katip (LogEnv)
+import Katip (LogEnv, Severity (WarningS), sl)
 import Validation (Validation (Failure), eitherToValidation, validationToEither)
 
 import Data.Map.Strict qualified as Map
@@ -58,12 +58,14 @@ import Ecluse.Composition.Validate (
     ValidatedPlan (vpMirrorStores, vpMounts, vpPrivateCaches, vpSettings),
     VettedMount (vmAdapter, vmConfig, vmEcosystem, vmMount),
  )
-import Ecluse.Config (AppConfig (cfgAdvisories, cfgDredger, cfgEgress), DredgerSettings (drgChunkPause, drgChunkSize, drgQuotaOverrides, drgWithdrawalCheckInterval), EgressSettings (egrOperatorContact), Mount (mountPolicy), MountConfig (mntFirstParty, mntPrivateUpstream), PrivateEndpoint, StoreTag, mountAdvisoryAge, mountDatabaseRequirement, mountEpssRequirement)
+import Ecluse.Config (AppConfig (cfgAdvisories, cfgDredger, cfgEgress), DredgerSettings (drgChunkPause, drgChunkSize, drgQuotaOverrides, drgWithdrawalCheckInterval), EgressSettings (egrOperatorContact), Mount (mountPolicy), MountConfig (mntFirstParty, mntPrivateUpstream), PrivateEndpoint, StoreTag, mountAdvisoryAge, mountDatabaseRequirement, mountEpssRequirement, storeTagName)
 import Ecluse.Core.BuildIdentity (renderUserAgent)
 import Ecluse.Core.Clock (waitSeconds)
-import Ecluse.Core.Credential.Refresh (CredentialReporters (CredentialReporters, crBreakerReporter, crRefreshReporter))
+import Ecluse.Core.Credential.Refresh (CredentialReporters (CredentialReporters, crBreakerReporter, crMintFailed, crRefreshReporter))
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem)
+import Ecluse.Core.Fault (boundedDetail)
+import Ecluse.Core.Fault.Http (displayFaultT)
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Queue (MirrorQueue, noMirrorQueue)
 import Ecluse.Core.Registry.Adapter (adapterProjectName)
@@ -83,6 +85,7 @@ import Ecluse.Core.Telemetry.Metrics (BreakerSource (CredentialMint, EffectfulRu
 import Ecluse.Core.Telemetry.Span (TracingPort)
 import Ecluse.Cve.Sync (AdvisoryNeed (AdvisoryNeed, anDatabase, anEcosystem, anEpss, anMaxAge), CveSyncHandle, cveRuleDepsFor, katipOutageReporter, planCveSync)
 import Ecluse.Pilot.Plan (ExportLoopPlan, ExportTarget (ExportTarget, etEcosystem, etEpss), exportLoopPlan)
+import Ecluse.Runtime.Log (logLine, moduleField)
 import Ecluse.Runtime.Telemetry.Reporters (
     DeferredMetrics,
     deferredBreakerReporter,
@@ -225,7 +228,7 @@ planPrunerWiring :: LogEnv -> TracingPort -> Deadlines -> BuildCredentials -> Bu
 planPrunerWiring logEnv tracing deadlines buildCredentials buildStore bootPlan = do
     deferredMetrics <- newDeferredMetrics getCurrentTime
     cveSync <- planAdvisorySync logEnv bootPlan
-    credentials <- buildCredentials (credentialReportersOver deferredMetrics) credentialBackends
+    credentials <- buildCredentials (credentialReportersOver logEnv deferredMetrics) credentialBackends
     (budgetPort, gateFor) <- newBudgetMeter waitSeconds
     let budget = budgetPortsFor dredger gateFor
     stores <-
@@ -413,7 +416,7 @@ planMirrorWiring logEnv deadlines resolveAdapter buildQueue buildCredentials rol
                 (katipOutageReporter logEnv)
         ports =
             WiringPorts
-                { wpReporters = credentialReportersOver deferredMetrics
+                { wpReporters = credentialReportersOver logEnv deferredMetrics
                 , wpBuildCredentials = buildCredentials
                 , wpResolveAdapter = resolveAdapter
                 , wpClock = getCurrentTime
@@ -478,10 +481,20 @@ planPublishBudget deadlines memoryPlan =
         bodyBudget <- newByteAdmission deadlines (ptAggregateBytes tenant)
         pure PublishBudget{pbBodyBudget = bodyBudget, pbMaxRequestBytes = mpMaxRequestBytes memoryPlan}
 
--- Where a store's mirror-write credential provider records its mint breaker and refresh outcomes.
-credentialReportersOver :: DeferredMetrics -> Ecosystem -> StoreTag -> CredentialReporters
-credentialReportersOver deferredMetrics credentialIdentity tag =
+-- Where a store's credential provider records its mint breaker and refresh outcomes, and logs a failed refresh.
+credentialReportersOver :: LogEnv -> DeferredMetrics -> Ecosystem -> StoreTag -> CredentialReporters
+credentialReportersOver logEnv deferredMetrics credentialIdentity tag =
     CredentialReporters
         { crBreakerReporter = deferredBreakerReporter deferredMetrics CredentialMint
         , crRefreshReporter = deferredRefreshReporter deferredMetrics credentialIdentity (providerLabel tag)
+        , crMintFailed = logMintFailure logEnv tag
         }
+
+-- | Warn that a store's credential could not be renewed. The held token can still be valid, so this can come well before the first failed call.
+logMintFailure :: LogEnv -> StoreTag -> SomeException -> IO ()
+logMintFailure logEnv tag fault =
+    logLine
+        logEnv
+        (moduleField "Ecluse.Core.Credential.Refresh" <> sl "provider" (storeTagName tag) <> sl "cause" (boundedDetail (displayFaultT fault)))
+        WarningS
+        "could not renew a registry credential; calls that need it fail once the current token expires"

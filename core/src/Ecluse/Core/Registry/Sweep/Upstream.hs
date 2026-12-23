@@ -36,7 +36,7 @@ import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Ecluse.Core.Fault (RetryAfter (RetryAfter), renderTransportFault)
 import Ecluse.Core.Fault.RetryAfter (upstreamRetryCap)
 import Ecluse.Core.Package (Availability (Yanked), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName)
-import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable))
+import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
 import Ecluse.Core.Rules.Types (Fact (Known, Unread), Rule (DenyIfDeprecated, DenyIfYanked), ruleName)
 import Ecluse.Core.Server.Metadata (selectVersion)
@@ -278,6 +278,7 @@ describeFailure = \case
         FetchBoundExceeded _ -> "the public document crossed the response-size bound"
         FetchTransport fault -> "the public read failed: " <> renderTransportFault fault
         FetchCooldown _ -> "the public registry is cooling down after a refusal"
+        FetchCredential cause -> "the read's credential could not be obtained: " <> cause
 
 {- | The version's flag as the public registry states it now. The version the registry no longer
 lists, and every package it did not answer for, leave the flag unread.

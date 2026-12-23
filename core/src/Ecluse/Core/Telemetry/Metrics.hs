@@ -110,8 +110,8 @@ labelKeyName = \case
     KeyTier -> "tier"
     KeyStore -> "store"
 
--- | The serve decision (@ecluse.serve.decision@).
-data Decision = Admit | Deny | Unavailable
+-- | The serve decision (@ecluse.serve.decision@). 'Absent' is a name or version no upstream holds, which is no failure.
+data Decision = Admit | Deny | Absent | Unavailable
     deriving stock (Eq, Generic, Show)
 
 instance Universe Decision where universe = universeGeneric
@@ -119,7 +119,7 @@ instance Universe Decision where universe = universeGeneric
 {- | The bucketed class of a denial reason. Not the rule name or the message, which are
 high-cardinality and stay on the log line.
 -}
-data ReasonClass = ReasonPolicy | ReasonMissingIntegrity | ReasonBelowIntegrityFloor | ReasonUnavailable | ReasonLimit
+data ReasonClass = ReasonPolicy | ReasonMissingIntegrity | ReasonBelowIntegrityFloor | ReasonAbsent | ReasonUnavailable | ReasonLimit
     deriving stock (Eq, Generic, Show)
 
 instance Universe ReasonClass where universe = universeGeneric
@@ -144,8 +144,8 @@ data Provider = ProviderRegistry | ProviderCodeArtifact | ProviderVerdaccio
 
 instance Universe Provider where universe = universeGeneric
 
--- | A bounded error class for a failure signal (never the exception text).
-data Cause = Timeout | Connection | Decode | UpstreamStatus | OtherCause
+-- | A bounded error class for a failure signal (never the exception text). 'NotFound' is a package an upstream answered it does not hold.
+data Cause = Timeout | Connection | Decode | NotFound | UpstreamStatus | OtherCause
     deriving stock (Eq, Generic, Show)
 
 instance Universe Cause where universe = universeGeneric
@@ -379,11 +379,13 @@ labelValue = \case
     LDecision d -> case d of
         Admit -> "admit"
         Deny -> "deny"
+        Absent -> "not_found"
         Unavailable -> "unavailable"
     LReasonClass r -> case r of
         ReasonPolicy -> "policy"
         ReasonMissingIntegrity -> "missing_integrity"
         ReasonBelowIntegrityFloor -> "below_integrity_floor"
+        ReasonAbsent -> "not_found"
         ReasonUnavailable -> "unavailable"
         ReasonLimit -> "limit"
     LRule name -> name
@@ -441,6 +443,7 @@ labelValue = \case
         Timeout -> "timeout"
         Connection -> "connection"
         Decode -> "decode"
+        NotFound -> "not_found"
         UpstreamStatus -> "upstream_status"
         OtherCause -> "other"
     LBreakerSource b -> case b of

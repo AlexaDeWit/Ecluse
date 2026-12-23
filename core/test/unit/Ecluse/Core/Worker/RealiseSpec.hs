@@ -158,6 +158,22 @@ spec = do
                     metered <- recordedMetrics
                     metered `shouldBe` [Failed]
 
+    describe "processBatch -- a mirror target whose credential cannot be obtained" $
+        it "counts every job of the batch as failed, says why, and leaves each to its lease" $
+            withUpstream $ \url -> do
+                (queue, ackedReceipts) <- recordingAckQueue
+                (metricsPort, recordedMetrics) <- recordingWorkerMetricsPort
+                withRuntimeQueue queue (`probeUncredentialedPublish` Right ()) admitPolicies metricsPort $ \runtime logRef -> do
+                    replicateM_ 2 (enqueue_ queue sampleMirrorJob)
+                    messages <- receive_ queue
+                    length messages `shouldBe` 2
+                    logged <- snd <$> captureJsonLog (\logEnv -> runWMWith logEnv (sourceAt url runtime) (processBatch messages))
+                    recordedMetrics `shouldReturn` [Failed, Failed]
+                    ackedReceipts `shouldReturn` []
+                    plDocuments <$> readIORef logRef `shouldReturn` []
+                    logged `shouldSatisfy` T.isInfixOf "the mirror target's credential could not be obtained: the mint was refused"
+                    logged `shouldSatisfy` (not . T.isInfixOf "\"sev\":\"Error\"")
+
     describe "processBatch -- which leg a retry releases the message's visibility for" $ do
         it "releases a transiently-rejected publish, so its redelivery does not wait out the lease" $
             -- The publish already moved the bytes, so an immediate retry costs the same work

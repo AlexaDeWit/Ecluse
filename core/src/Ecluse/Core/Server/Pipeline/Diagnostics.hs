@@ -26,10 +26,9 @@ import Data.Aeson.Text (encodeToLazyText)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as TL
-import Katip (KatipContext, Severity (DebugS, ErrorS, WarningS), SimpleLogPayload, katipAddContext, logFM, ls, sl)
+import Katip (KatipContext, Severity (DebugS, WarningS), SimpleLogPayload, katipAddContext, logFM, ls, sl)
 
 import Ecluse.Core.Fault (TransportFault (tfCause, tfDetail))
-import Ecluse.Core.Fault.Http (isRetryableStatusCode)
 
 import Ecluse.Core.Package (
     HashAlg,
@@ -48,7 +47,7 @@ import Ecluse.Core.Package.Merge (
     integrityHashes,
  )
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable),
+    FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable),
     UrlFormationError,
     renderUrlFormationError,
  )
@@ -101,15 +100,16 @@ logFailureOf subject baseUrl = \case
     MetadataFetch (FetchUrlUnformable urlErr) -> warnUnformable subject baseUrl urlErr
     MetadataFetch (FetchTransport fault) -> warnUnreachable subject baseUrl fault
     MetadataFetch (FetchCooldown _) -> pass
+    MetadataFetch (FetchCredential cause) -> warnUncredentialed subject baseUrl cause
 
 -- A package 404 is a genuine absence. A directory 404 leaves discovery without its source, so it is a fault.
+-- One failed read is no outage, so every other status warns and the metrics show whether it lasts.
 logHttpFailure :: (KatipContext m) => Subject -> Text -> Int -> Text -> m ()
 logHttpFailure subject baseUrl code message =
     katipAddContext payload (logFM severity (ls message))
   where
     severity
         | code == 404, PackageSubject _ <- subject = DebugS
-        | isRetryableStatusCode code = ErrorS
         | otherwise = WarningS
     payload =
         sl "module" pipelineModule
@@ -170,6 +170,13 @@ warnUnformable subject origin urlErr =
         subject
         (sl "origin" (authorityLabel origin) <> sl "urlError" (renderUrlFormationError urlErr))
         "refused an upstream metadata fetch: the configured base URL could not be formed into a request"
+
+warnUncredentialed :: (KatipContext m) => Subject -> Text -> Text -> m ()
+warnUncredentialed subject origin cause =
+    warnUpstream
+        subject
+        (sl "origin" (authorityLabel origin) <> sl "cause" cause)
+        "could not send an upstream metadata fetch: its credential could not be obtained"
 
 warnUnreachable :: (KatipContext m) => Subject -> Text -> TransportFault -> m ()
 warnUnreachable subject origin fault =

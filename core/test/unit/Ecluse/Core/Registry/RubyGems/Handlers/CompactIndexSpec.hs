@@ -172,8 +172,8 @@ spec = do
                 (cached, again) <- serve
                 simpleBody cached `shouldBe` simpleBody response
                 drops again `shouldBe` []
-        for_ [("---\npublic-gem 1.0 \n", Nothing, status503, Metric.UpstreamStatus), (oversizedPublicDirectory, Just 40, status200, Metric.OtherCause), ("public-gem 1.0 \n", Nothing, status200, Metric.Decode)] $ \(body, cap, status, cause) ->
-            it ("records a public directory fault on the upstream fetch error metric as " <> show cause) $
+        for_ [("---\npublic-gem 1.0 \n", Nothing, status503, Metric.UpstreamStatus), ("---\npublic-gem 1.0 \n", Nothing, status404, Metric.UpstreamStatus), (oversizedPublicDirectory, Just 40, status200, Metric.OtherCause), ("public-gem 1.0 \n", Nothing, status200, Metric.Decode)] $ \(body, cap, status, cause) ->
+            it ("records a public directory fault on the upstream fetch error metric as " <> show cause <> " after HTTP " <> show status) $
                 withDirectoryFaults body "---\nprivate-gem 1.0 \n" $ \original binding _ _ publicStatus -> do
                     (runtime, fetches) <- recordingFetches original
                     writeIORef publicStatus status
@@ -225,7 +225,7 @@ spec = do
                 let authority = authorityLabel (registryUrlText (pdPublicBaseUrl (bindingPackumentDeps binding)))
                 case filter (T.isInfixOf "\"status\":503") (T.lines logged) of
                     [line] -> do
-                        line `shouldSatisfy` T.isInfixOf "\"sev\":\"Error\""
+                        line `shouldSatisfy` T.isInfixOf "\"sev\":\"Warning\""
                         line `shouldSatisfy` T.isInfixOf ("\"upstream\":\"" <> authority <> "\"")
                         line `shouldSatisfy` (not . T.isInfixOf "\"package\"")
                     other -> expectationFailure ("expected one directory failure line, got " <> show other)

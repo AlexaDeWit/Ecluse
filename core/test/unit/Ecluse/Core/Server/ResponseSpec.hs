@@ -48,6 +48,7 @@ import Ecluse.Core.Server.Response (
     longestRetry,
     mkHelpMessage,
     packumentStatus,
+    rejectAbsent,
     rejectUnavailable,
     serveDecisionOf,
  )
@@ -104,6 +105,9 @@ spec = do
         it "an invalid upstream reply renders as 502 Bad Gateway" $
             codeAndReason (artifactHttpStatus (artifactStatus (Reject (Rejection UpstreamInvalid "redirected"))))
                 `shouldBe` (502, "Bad Gateway")
+
+        it "an artifact no upstream holds -> NotFound" $
+            artifactStatus (rejectAbsent "no such version") `shouldBe` NotFound
 
     describe "artifactHttpStatus -- code and reason phrase" $ do
         it "Ok is 200 OK" $ codeAndReason (artifactHttpStatus Ok) `shouldBe` (200, "OK")

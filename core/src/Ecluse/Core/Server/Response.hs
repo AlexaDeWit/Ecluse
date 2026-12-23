@@ -14,6 +14,7 @@ module Ecluse.Core.Server.Response (
     RetryAfter (..),
     RuleName (..),
     rejectUnavailable,
+    rejectAbsent,
     serveDecisionOf,
 
     -- * Concrete-artifact status
@@ -80,6 +81,8 @@ data RejectReason
       BelowIntegrityFloor
     | -- | An upstream reply was invalid or unusable, such as a document that names a different package.
       UpstreamInvalid
+    | -- | No upstream holds the package or the version. Nothing failed, so it renders as @404@.
+      Absent
     deriving stock (Eq, Show)
 
 -- | The name of the rule that decided a refusal, for the audit trail and the denial body.
@@ -104,6 +107,10 @@ serveDecisionOf !evidence decision = case decision of
 rejectUnavailable :: Transience -> Text -> ServeDecision
 rejectUnavailable transience message = Reject (Rejection (Unavailable transience) message)
 
+-- | Refuse a package or version no upstream holds.
+rejectAbsent :: Text -> ServeDecision
+rejectAbsent message = Reject (Rejection Absent message)
+
 -- | The HTTP status a __concrete-artifact__ request renders to. 'PackumentStatus' chooses a packument's over its survivors.
 data ArtifactStatus
     = -- | @200@: admitted, so the proxy streams the artifact.
@@ -120,7 +127,7 @@ data ArtifactStatus
       NotFound
     deriving stock (Eq, Show)
 
--- | A serve outcome's concrete-artifact status: @503@ only where it will resolve. It never yields 'NotFound'.
+-- | A serve outcome's concrete-artifact status: @503@ only where it will resolve.
 artifactStatus :: ServeDecision -> ArtifactStatus
 artifactStatus = \case
     Admit -> Ok
@@ -131,6 +138,7 @@ artifactStatus = \case
         Unavailable (WillResolve retryAfter) -> Unavailable' retryAfter
         Unavailable WontResolve -> ServerError
         UpstreamInvalid -> BadGateway
+        Absent -> NotFound
 
 -- | The HTTP status an 'ArtifactStatus' renders as.
 artifactHttpStatus :: ArtifactStatus -> Status
@@ -189,6 +197,8 @@ weighDecision acc = \case
         ByPolicy{} -> acc{tallyRefused = True}
         MissingIntegrity -> acc{tallyRefused = True}
         BelowIntegrityFloor -> acc{tallyRefused = True}
+        -- An absence excluded nothing, so it gives the merge no cause.
+        Absent -> acc
 
 -- The signals 'packumentStatus' weighs, accumulated in one pass. Strict fields keep the tally from
 -- building thunks across a large survivor set.

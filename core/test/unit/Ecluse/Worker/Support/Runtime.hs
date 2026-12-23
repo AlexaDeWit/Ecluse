@@ -12,6 +12,7 @@ module Ecluse.Worker.Support.Runtime (
     recordingPublish,
     mirrorListingPublish,
     probeUnreachablePublish,
+    probeUncredentialedPublish,
     probeUnreadablePublish,
     probeRefusingPublish,
     probeOverboundPublish,
@@ -60,7 +61,7 @@ import Ecluse.Core.Queue (
     enqueue,
  )
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchTransport),
+    FetchFault (FetchBoundExceeded, FetchCredential, FetchTransport),
     MirrorArtifact,
     PublishFault,
  )
@@ -141,6 +142,13 @@ probeUnreachablePublish :: IORef PublishLog -> Either PublishFault () -> MirrorP
 probeUnreachablePublish logRef outcome =
     (recordingPublish logRef outcome)
         { mpProbeInventory = \_ -> const (pure (Left (MetadataFetch (FetchTransport (transportFault TransportUnreachable "simulated mirror outage")))))
+        }
+
+-- | 'recordingPublish' whose inventory probe could mint no credential, as after an expired token no mint replaces.
+probeUncredentialedPublish :: IORef PublishLog -> Either PublishFault () -> MirrorPublish
+probeUncredentialedPublish logRef outcome =
+    (recordingPublish logRef outcome)
+        { mpProbeInventory = \_ -> const (pure (Left (MetadataFetch (FetchCredential "the mint was refused"))))
         }
 
 -- | 'recordingPublish' whose inventory probe answers a readable status with a body the version projection refuses.

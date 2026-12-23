@@ -31,7 +31,7 @@ import Ecluse.Core.Server.Pipeline.Internal (recordDenials, serveDecisionClass)
 import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), OriginResult (..), ReadFailure (ReadInvalid, ReadUnavailable), readFailureRefusal)
 import Ecluse.Core.Server.Pipeline.Packument.Replies (PackumentReplies (..))
 import Ecluse.Core.Server.Pipeline.Shared (firstPartyRule, retryAfterHeaders, upstreamCooling)
-import Ecluse.Core.Server.Response (HelpMessage, PackumentStatus (..), RejectReason (ByPolicy, Unavailable, UpstreamInvalid), Rejection (Rejection), RetryAfter, ServeDecision (Reject), Transience (WillResolve, WontResolve), mkRefusal, packumentStatus, rejectUnavailable)
+import Ecluse.Core.Server.Response (HelpMessage, PackumentStatus (..), RejectReason (ByPolicy, Unavailable, UpstreamInvalid), Rejection (Rejection), RetryAfter, ServeDecision (Reject), Transience (WillResolve), mkRefusal, packumentStatus, rejectAbsent, rejectUnavailable)
 import Ecluse.Core.Server.Response.Summary (detailedRejections)
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
 
@@ -138,7 +138,7 @@ notFoundReply metrics replies help message = do
     recordDenials metrics [decision]
     pure (packumentNotFound replies [] (mkRefusal help message))
   where
-    decision = rejectUnavailable WontResolve message
+    decision = rejectAbsent message
 
 -- | Why a name no configured origin holds is absent, naming only the configured origins.
 unheldMessage :: PackumentDeps -> Text

@@ -150,7 +150,8 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
             readIORef publicHits `shouldReturn` 0
 
     let unavailable = [(Nothing, Metric.ReasonUnavailable)]
-    for_ [(status200, 200, Metric.Admit, []), (status401, 403, Metric.Deny, []), (status302, 502, Metric.Unavailable, unavailable), (status404, 404, Metric.Unavailable, unavailable), (status503, 503, Metric.Unavailable, unavailable)] $ \(companionStatus, expectedStatus, decision, counted) ->
+        absent = [(Nothing, Metric.ReasonAbsent)]
+    for_ [(status200, 200, Metric.Admit, []), (status401, 403, Metric.Deny, []), (status302, 502, Metric.Unavailable, unavailable), (status404, 404, Metric.Absent, absent), (status503, 503, Metric.Unavailable, unavailable)] $ \(companionStatus, expectedStatus, decision, counted) ->
         it ("records one decision per request after a private index hit and companion HTTP " <> show (statusCode companionStatus)) $ withSweeper $ \deadlines -> do
             (recording, decisions) <- recordingMetricsPort
             (metrics, denials) <- recordingDenials recording
@@ -163,7 +164,7 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
             decisions `shouldReturn` [decision, decision]
             denials `shouldReturn` counted <> counted
 
-    for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Unavailable, unavailable)] $ \(file, expectedStatus, decision, counted) ->
+    for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Absent, absent)] $ \(file, expectedStatus, decision, counted) ->
         it ("records one decision per request for the public companion " <> toString file) $ withSweeper $ \deadlines -> do
             (recording, decisions) <- recordingMetricsPort
             (metrics, denials) <- recordingDenials recording

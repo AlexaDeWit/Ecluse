@@ -33,7 +33,7 @@ import Ecluse.Core.Package (
 import Ecluse.Core.Package.Admission (ArtifactAdmission (AdmissionUndecidable))
 import Ecluse.Core.Queue (MirrorJob (jobTriggerFilename))
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable),
+    FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable),
     MirrorArtifact (MirrorArtifact, maFilename, maHashes, maSize),
     PublishError (PublishError),
     PublishFault (PublishFetch, PublishRejected),
@@ -508,6 +508,12 @@ spec = do
             -- The cause is shared between the fetch and the publish; the disposition is not.
             outcomeOfFetchFault AfterPublish renderFault (FetchTransport (transportFault TransportUnreachable "connection reset"))
                 `shouldBe` Retried AfterPublish "transport failed"
+
+        it "keeps the lease when no credential could be minted, whichever leg asked" $
+            -- Nothing was sent. An instant redelivery would only spend the delivery budget on the same outage.
+            for_ [BeforePublish, AfterPublish] $ \leg ->
+                outcomeOfFetchFault leg renderFault (FetchCredential "the mint was refused")
+                    `shouldBe` Retried BeforePublish "no credential"
 
     describe "outcomeOfAdmission (the shared admission verdict, split on the shared transience)" $ do
         -- 'Ecluse.Core.Package.Admission.admissionTransience' is the one input to the split, and
@@ -1113,3 +1119,4 @@ renderFault = \case
     FetchBoundExceeded _ -> "over the bound"
     FetchTransport _ -> "transport failed"
     FetchCooldown _ -> "upstream cooling down"
+    FetchCredential _ -> "no credential"
