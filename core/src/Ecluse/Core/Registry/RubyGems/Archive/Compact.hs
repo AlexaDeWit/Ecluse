@@ -84,7 +84,8 @@ nullableValue value = case value of
 
 stringList :: YamlValue -> Either ParseError MarshalValue
 stringList = \case
-    value@YamlSequence{} -> MArray <$> (yamlSequence value >>= traverse nullableValue)
+    -- RubyGems keeps only the strings of a list of authors.
+    value@YamlSequence{} -> MArray . filter (/= MNil) <$> (yamlSequence value >>= traverse nullableValue)
     -- An old gem can write one author, or none, as a scalar.
     value -> nullableValue value <&> \case MNil -> MArray []; author -> MArray [author]
 
@@ -186,7 +187,7 @@ nativePlatformParts raw = case rejoined (T.splitOn "-" raw) of
     exactly spelling name cpu os = (cpu, Just name, Nothing) <$ guard (os == spelling)
     leading name cpu os = (\rest -> (cpu, Just name, nonEmptyText (T.takeWhile (\c -> isDigit c || c == '.') rest))) <$> T.stripPrefix name os
     within name version cpu os = case T.breakOn name os of
-        (_, found) | not (T.null found) -> Just (cpu, Just name, version (T.drop (T.length name) found))
+        (_, found) | Just rest <- T.stripPrefix name found -> Just (cpu, Just name, version rest)
         _ -> Nothing
     mswin cpu os = do
         found <- T.stripPrefix "mswin" (snd (T.breakOn "mswin" os))
