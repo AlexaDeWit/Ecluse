@@ -110,6 +110,8 @@ mappingValues depth held =
         event -> do
             keyValue <- node depth event
             key <- checked (yamlText keyValue)
+            -- Keys that share a long prefix cost a mapping that whole prefix at each comparison. No gem has a long one.
+            when (lengthWord8 key > 1024) (refuse "YAML key exceeds its bound")
             when (Map.member key held || key == "<<") (refuse "duplicate YAML key or merge key")
             value <- next >>= node depth
             mappingValues depth (Map.insert key value held)

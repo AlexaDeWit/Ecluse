@@ -9,8 +9,10 @@ import Codec.Compression.Zlib qualified as Zlib
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
 import Hedgehog (evalIO)
+import System.Timeout qualified as Timeout
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
+import UnliftIO.Exception (evaluate)
 
 import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.Marshal
@@ -53,6 +55,9 @@ nativeSpec = describe "Ruby Marshal data" $ do
     it "counts expanded reference work and depth at the reference position" $ do
         decodeMarshal defaultLimits{maxMetadataBytes = 56} "\x04\x08[\x07[\x07\x30\x30@\x06" `shouldBe` Left (ParseError "Marshal reference work exceeds its bound")
         decodeMarshal defaultLimits{maxNestingDepth = 3} "\x04\x08[\x07[\x06\x30[\x06[\x06@\x06" `shouldBe` Left (ParseError "Marshal referenced depth exceeds its bound")
+    it "reads many objects in time that grows with their number" $ do
+        let strings = MArray (replicate 200000 (nativeString "a"))
+        (Timeout.timeout 20000000 . evaluate) (decodeMarshal defaultLimits (encodeMarshal strings) == Right strings) `shouldReturn` Just True
     it "refuses body, depth, node, collection and string bounds" $ do
         let nested = "\x04\x08[\x06[\x06\x30"
         decodeMarshal defaultLimits{maxNestingDepth = 1} nested `shouldSatisfy` isLeft

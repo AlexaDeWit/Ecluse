@@ -118,12 +118,16 @@ tracked :: Decoder MarshalValue -> Decoder MarshalValue
 tracked parse = do
     before <- gets nodes
     table <- gets objects
-    let index = IntMap.size table
+    let index = nextIndex table
     modify' (\cursor -> cursor{objects = IntMap.insert index Nothing table})
     value <- parse
     after <- gets nodes
     modify' (\cursor -> cursor{objects = IntMap.insert index (Just (value, after - before + 1, valueDepth value)) (objects cursor)})
     pure value
+
+-- The indices run from zero with no gap, and counting the entries would walk them all.
+nextIndex :: IntMap.IntMap a -> Int
+nextIndex = maybe 0 ((+ 1) . fst) . IntMap.lookupMax
 
 valueDepth :: MarshalValue -> Int
 valueDepth = \case
@@ -154,7 +158,7 @@ defineSymbol :: Decoder ByteString
 defineSymbol = do
     value <- string
     table <- gets symbols
-    modify' (\cursor -> cursor{symbols = IntMap.insert (IntMap.size table) value table})
+    modify' (\cursor -> cursor{symbols = IntMap.insert (nextIndex table) value table})
     pure value
 
 referenceSymbol :: Decoder ByteString
