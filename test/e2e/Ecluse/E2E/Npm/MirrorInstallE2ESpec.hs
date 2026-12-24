@@ -99,7 +99,7 @@ observeInstall proxy = withNpmProject proxy $ \project -> do
         <*> pure sources
 
 -- The request names an exact version, because the `latest` of a packument that only the mirror
--- supplied is the proxy's own choice.
+-- supplied is the mirror's own tag.
 rootRequest :: Text
 rootRequest = psName graphRootPkg <> "@" <> psVersion graphRootPkg
 

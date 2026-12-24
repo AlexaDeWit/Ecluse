@@ -97,8 +97,9 @@ data MergePlan = MergePlan
     -}
     , -- Lazy, as are 'mpArtifacts' and 'mpTime': only the render reads them, so a 304 or an assembled hit builds none.
       mpDistTags :: ~(Map Text Version)
-    {- ^ @dist-tags@ reconciled over the survivors. @latest@ comes from the public tag or the
-    ordering, never the private one. Other tags carry by precedence, and an absent target drops.
+    {- ^ @dist-tags@ reconciled over the survivors. @latest@ comes from the public tag, or from the
+    private one where no public document contributed, and otherwise from the ordering. Other tags
+    carry by precedence, and an absent target drops.
     -}
     , mpArtifacts :: ~(Map Text (NonEmpty AdmittedEntry))
     -- ^ Exact admitted entries from each version's describing source snapshot.
@@ -178,6 +179,10 @@ data Merge = Merge
     {- ^ The @latest@ a 'GatedSource' offered, held apart because the 'mergeDistTags' union
     resolves every tag to the trusted source.
     -}
+    , mergeHasPublic :: Bool
+    {- ^ Whether a 'GatedSource' contributed, with or without a @latest@. Admission strips a tag whose
+    target it refused, so a missing public @latest@ alone never hands the tag to a stale private one.
+    -}
     , mergeName :: Maybe PackageName
     {- ^ The package identity. Every contribution carries the same name, because a check upstream
     of the merge validates each one against the requested name. 'Nothing' only for 'mempty'.
@@ -207,6 +212,7 @@ instance Monoid Merge where
             , mergeVersions = Map.empty
             , mergeDistTags = Map.empty
             , mergePublicLatest = Nothing
+            , mergeHasPublic = False
             , mergeName = Nothing
             }
 
@@ -218,6 +224,7 @@ unionMerge a b =
         , mergeVersions = Map.unionWith Set.union (mergeVersions a) (mergeVersions b)
         , mergeDistTags = Map.unionWith keepBetter (mergeDistTags a) (mergeDistTags b)
         , mergePublicLatest = keepBetterOf (mergePublicLatest a) (mergePublicLatest b)
+        , mergeHasPublic = mergeHasPublic a || mergeHasPublic b
         , mergeName = mergeName a <|> mergeName b
         }
 
@@ -232,6 +239,7 @@ contributeAt sourceId prov (Snapshot digest info) =
         , mergeVersions = Map.map candidateFor (infoVersions info)
         , mergeDistTags = Map.map (Ranked here) (infoDistTags info)
         , mergePublicLatest = Ranked here <$> publicLatest
+        , mergeHasPublic = prov == GatedSource
         , mergeName = Just (infoName info)
         }
   where
@@ -383,9 +391,11 @@ reconciledTags acc = case selectLatest chosenLatest (map pkgVersion survivingDet
     survives key = Map.member key (mergeVersions acc)
     survivingDetails = [candDetails (winnerOf cs) | cs <- Map.elems (mergeVersions acc)]
 
-    -- A private document, mirror store or not, is never authoritative for @latest@, so
-    -- 'selectLatest' projects over the survivors from the public tag alone.
-    chosenLatest = rankedValue <$> mergePublicLatest acc
+    -- A public document, once it contributes, settles @latest@ alone: a mirror store's tag can be stale.
+    -- Without one, the private registry's own tag is the only maintainer intent there is.
+    chosenLatest
+        | mergeHasPublic acc = rankedValue <$> mergePublicLatest acc
+        | otherwise = rankedValue <$> Map.lookup "latest" (mergeDistTags acc)
 
 {- | Drop gated versions that a trusted version claims under another spelling of the same release.
 An exact key collision stays, so precedence and divergence reporting still see it.

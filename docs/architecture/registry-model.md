@@ -266,9 +266,11 @@ track which input a survivor came from, so assembly can select its retained sour
   [Integrity floors](security.md#integrity-floors).
 - **Reconcile over the union.** `dist-tags.latest` follows the
   [keep-unless-denied, stable-preferring rule](rules-engine.md#applying-verdicts-to-a-packument):
-  kept when it survives, else repointed to the highest stable survivor. The kept tag is the public
-  document's alone: a private document's own `latest`, mirror store or not, is never consulted, so
-  a stale tag cannot hold `latest` back. The merge carries every other tag from the
+  kept when it survives, else repointed to the highest stable survivor. When a public document
+  contributed, the kept tag is that document's alone, even if the gate withheld the version it
+  names: the private document's own `latest`, mirror store or not, is not consulted, so a stale tag
+  cannot hold `latest` back. When none contributed, for a first-party name, a name only the private
+  upstream holds, or a public outage, the kept tag is the private document's. The merge carries every other tag from the
   highest-precedence source and drops it at an absent version, and restricts `time` to the
   surviving versions while keeping `created` and `modified`.
 - **Private access authority.** An explicit private `401` or `403` refuses the request even when
