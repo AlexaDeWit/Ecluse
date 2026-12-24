@@ -143,6 +143,12 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                     failStore (mdService model) (Just answer)
                     app <- mdProxy model
                     for_ files $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` expected
+                    -- With the public registry off, a gem's specification comes from the gem the bucket holds.
+                    when (eco == RubyGems) $ do
+                        writeIORef (mdPublicUp model) False
+                        offline <- mdProxy model
+                        for_ files $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (compactSpecPath (sfName file)) offline `shouldReturn` expected
+                        writeIORef (mdPublicUp model) True
                     failStore (mdService model) Nothing
                     install model app `shouldReturn` allOf files
 
@@ -157,6 +163,8 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                 for_ archived $ \file -> setVersionStatus (mdService model) (sfPackage file) (sfVersion file) Archived
                 online <- mdProxy model
                 answers online (if eco == Npm then status502 else status200)
+                -- npm's listing still names the public copy of it.
+                when (eco == Npm) $ install model online `shouldReturn` Right (Map.fromList [(sfName file, if file `elem` archived then status502 else status200) | file <- files])
                 -- The repository takes no new copy of it, so the job that download queued can't finish.
                 unfinished <- mdWork model
                 null unfinished `shouldBe` (eco == Npm)
@@ -174,6 +182,10 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                     writeIORef (mdPublicUp model) up
                     app <- mdProxy model
                     for_ unlisted $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` expected
+                writeIORef (mdPublicUp model) True
+                -- The mirror's listing never shows the version, so the job that download queued can't prove its copy.
+                unfinished <- mdWork model
+                null unfinished `shouldBe` (eco == Npm)
 
         it (identified "listing-redirect" Nothing ("refuses to follow a " <> named <> " listing to the bucket")) $
             withModel eco (documentedBehaviour eco){bListingRedirects = True} $ \model -> do
@@ -197,7 +209,7 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
         length (filter ((== Just "the private registry's file store answered 403, so the read failed") . lineMessage) (T.lines logged)) `shouldSatisfy` (> 1)
 
     -- With no digest both registries publish, nothing proves the two releases are one, so the private one stays as it is.
-    it (caseLabel "integration/codeartifact-model/half-without-shared-digest" "keeps a half copy as it stands while the two registries share no digest, and completes it from the job that made it") $
+    it (caseLabel "integration/codeartifact-model/half-without-shared-digest" "keeps a half copy as it stands while the two registries share no digest, even once its job completes the mirror, until the frozen copy is deleted") $
         withModel PyPI (documentedBehaviour PyPI){bPyPIDigest = DigestSha512Only} $ \model -> do
             let files = fxFiles (mdFixture model)
                 held = take 1 files
@@ -207,7 +219,9 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
             mdRequeue model
             mdWork model `shouldReturn` []
             mirrorShouldHold model files
-            -- That download froze the half copy in the read repository, as the retained cases describe.
+            -- That download froze the half copy in the read repository, and nothing here repairs it.
+            frozen <- mdProxy model
+            install model frozen `shouldReturn` allOf held
             for_ held $ \file -> dropFromReadRepository (mdService model) (sfPackage file) (sfVersion file)
             whole <- mdProxy model
             install model whole `shouldReturn` allOf files
@@ -371,7 +385,9 @@ data Model = Model
     , mdProxy :: IO Application
     -- ^ A proxy that remembers no listing of an earlier one, over the queue they all share.
     , mdWork :: IO [MirrorJob]
-    -- ^ Run the mirror worker over every queued job, delivering each as often as a durable queue does. The jobs left never finished.
+    {- ^ Run the mirror worker over every queued job, delivering each as often as a durable queue does. The jobs left were never
+    acknowledged. A dropped job is, so a case checks what the mirror holds as well.
+    -}
     , mdRequeue :: IO ()
     -- ^ Queue the mirror job of each release the public registry lists.
     }
@@ -391,7 +407,7 @@ withModelLogging logEnv eco behaviour action = do
         withCodeArtifact eco behaviour (fxFiles fixture) (fxCompactSpecs fixture) $ \service -> withSweeper $ \deadlines -> do
             manager <- newManager defaultManagerSettings
             let mirrorUrl = loopbackRegistryUrl (repositoryUrl service mirrorRepository)
-                original = serveDepsFor adapter (Just (loopbackRegistryUrl (repositoryUrl service readRepository))) (loopbackRegistryUrl (localhost publicPort)) (MirrorOnAdmit mirrorUrl) rules (pure (UTCTime (fromGregorian 2026 10 11) 0))
+                original = serveDepsFor adapter (Just (loopbackRegistryUrl (mixedCase (repositoryUrl service readRepository)))) (loopbackRegistryUrl (localhost publicPort)) (MirrorOnAdmit mirrorUrl) rules (pure (UTCTime (fromGregorian 2026 10 11) 0))
                 deps =
                     original
                         { pdMountBaseUrl = mountBase eco
@@ -443,6 +459,10 @@ jobVersionOf :: Ecosystem -> StoredFile -> Version
 jobVersionOf eco file
     | eco == PyPI, Just coordinate <- fileCoordinate (mkPackageName PyPI Nothing (sfPackage file)) (sfName file) = fcVersion coordinate
     | otherwise = mkVersion eco (sfVersion file)
+
+-- A host reads the same in any case, and an operator may write it in any.
+mixedCase :: Text -> Text
+mixedCase = T.replace "http://localhost" "http://LocalHost"
 
 mirrorShouldHold :: Model -> [StoredFile] -> IO ()
 mirrorShouldHold model files = do

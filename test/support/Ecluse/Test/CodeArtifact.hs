@@ -46,8 +46,8 @@ import Data.ByteString qualified as BS
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
-import Network.HTTP.Types (Header, Method, Status, hAuthorization, hContentType, hLocation, methodGet, methodHead, parseSimpleQuery, status200, status201, status400, status401, status403, status404, status409, status503, statusIsRedirection)
-import Network.Wai (Application, Response, pathInfo, rawPathInfo, rawQueryString, requestHeaders, requestMethod, responseLBS, strictRequestBody)
+import Network.HTTP.Types (Header, Method, Status, hAccept, hAuthorization, hContentType, hLocation, methodGet, methodHead, parseSimpleQuery, status200, status201, status400, status401, status403, status404, status406, status409, status503, statusIsRedirection)
+import Network.Wai (Application, Request, Response, pathInfo, rawPathInfo, rawQueryString, requestHeaders, requestMethod, responseLBS, strictRequestBody)
 import Network.Wai.Handler.Warp (testWithApplication)
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
@@ -139,7 +139,9 @@ expireLogins service = modifyIORef' (caState service) (\holdings -> holdings{stE
 failStore :: CodeArtifact -> Maybe Status -> IO ()
 failStore service failure = modifyIORef' (caStore service) (\store -> store{soFailure = failure})
 
--- | Delete a version from the read repository, which then finds it upstream again (@UG\/delete-package.html@).
+{- | Delete a version from the read repository. That it then finds the version upstream again is assumed: the guide says
+a deleted version is no longer in the repository, and nothing of its upstream (@UG\/packages-overview.html@).
+-}
 dropFromReadRepository :: CodeArtifact -> Text -> Text -> IO ()
 dropFromReadRepository service package version =
     modifyIORef' (caState service) (\holdings -> holdings{stFiles = Map.adjust (filter (not . isRelease package version)) readRepository (stFiles holdings)})
@@ -200,6 +202,7 @@ endpoint eco behaviour gems compactSpecs storeUrl stateRef storeRef request resp
         let files = visible repository holdings
         case wanted eco files segments of
             WantsDiscovery -> pure (responseLBS status200 [(hContentType, "application/json")] (toLazy (discovery (base repository) True)))
+            WantsListing _ | eco == PyPI && not (acceptsJson request) -> pure (refused status406 "HTML is not modelled")
             WantsListing package -> do
                 seen <- atomicModifyIORef' stateRef (\held -> (held{stStale = Nothing}, maybe files (\stale -> visible repository held{stFiles = Map.insert mirrorRepository stale (stFiles held)}) (stStale held)))
                 let listed = [file | file <- seen, sfPackage file == package, statusOf holdings file == Published]
@@ -266,6 +269,10 @@ endpoint eco behaviour gems compactSpecs storeUrl stateRef storeRef request resp
 -- | What the repository answers for a file's metadata companion, unlike anything the public registry holds.
 companionBytes :: StoredFile -> ByteString
 companionBytes file = "metadata of " <> encodeUtf8 (sfName file)
+
+-- The guide's JSON listing is for a client that asks for it. Any other is answered with HTML (@UG\/python-compatibility.html@).
+acceptsJson :: Request -> Bool
+acceptsJson request = any (\(name, value) -> name == hAccept && "application/vnd.pypi.simple.v1+json" `BS.isInfixOf` value) (requestHeaders request)
 
 signature :: Text -> Text
 signature key = T.take 32 (hexSha256Of (encodeUtf8 ("signing-key" <> key)))
