@@ -29,6 +29,7 @@ import Ecluse.Core.Registry.PyPI.Archive (archiveMetadata)
 import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
 import Ecluse.Core.Registry.PyPI.Metadata (preparePyPIRead, pypiChargeFactors)
 import Ecluse.Core.Registry.PyPI.Mirror (pattern PyPIMirrorRead)
+import Ecluse.Core.Registry.PyPI.Project (DistributionKind (Sdist), FileCoordinate (fcKind), fileCoordinate)
 import Ecluse.Core.Registry.PyPI.Request (simpleIndexRequest)
 import Ecluse.Core.Registry.PyPI.UploadMetadata (PyPIUploadMetadata, parseUploadMetadata, uploadFields, uploadMetadataMemoryBytes)
 import Ecluse.Core.Registry.Request (ServicePresentation, StoreOperation (StoreRead, StoreWrite), attachCredential, parseRequestEither, presentedMapping, presentedRequest, sendsCredentialUsername)
@@ -56,6 +57,7 @@ pypiPublishCodec presentation =
                             checkedMirrorUploadData inventory file bytes metadata
         , pcMirrorCompanion = Nothing
         , pcNativeComplete = \_ _ _ -> False
+        , pcBuildsFromSource = \name _ file -> (fcKind <$> fileCoordinate name file) == Just Sdist
         , pcTargetRead = presentedRead readAs preparePyPIRead
         , pcTargetReadPermille = cfFullReadPermille pypiChargeFactors
         , pcProbeRequest = \target credential name -> presentedRequest readAs credential (\anonymous -> simpleIndexRequest target anonymous name)

@@ -113,6 +113,7 @@ recordingPublish logRef outcome =
     MirrorPublish
         { mpMirrorCompanion = Nothing
         , mpNativeComplete = pcNativeComplete (npmPublishCodec nativePresentation)
+        , mpBuildsFromSource = \_ _ _ -> False
         , mpProbeInventory = \_ name -> do
             targets <- plTargets <$> readIORef logRef
             pure (Right (PackageInfo name targets mempty []))

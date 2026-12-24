@@ -241,6 +241,7 @@ unsealedCodec =
         , pcVersionListWalk = pcVersionListWalk (npmPublishCodec nativePresentation)
         , pcMirrorCompanion = Nothing
         , pcNativeComplete = pcNativeComplete (npmPublishCodec nativePresentation)
+        , pcBuildsFromSource = \_ _ _ -> False
         , pcTargetReadPermille = pcTargetReadPermille (npmPublishCodec nativePresentation)
         , pcTargetRead = staticRead npmRead{erRequest = \target _ _ -> unsealed (registryUrlText (baseRequestUrl target) <> "/probe")}
         , pcPrepareTarget = pcPrepareTarget (npmPublishCodec nativePresentation)

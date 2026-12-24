@@ -146,6 +146,7 @@ fixturePublish record target uploads probes reject loseReply transform onProbe =
     MirrorPublish
         { mpMirrorCompanion = Nothing
         , mpNativeComplete = \_ _ _ -> False
+        , mpBuildsFromSource = \_ _ _ -> False
         , mpProbeInventory = \_ name -> do
             number <- atomicModifyIORef' probes (\n -> (n + 1, n + 1))
             readIORef onProbe >>= ($ number)

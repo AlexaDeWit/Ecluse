@@ -49,7 +49,7 @@ import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, inventoryDetails)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
 import Ecluse.Core.Registry.Npm.Publish (npmPublishCodec)
 import Ecluse.Core.Registry.Publish (
-    MirrorPublish (mpProbeInventory),
+    MirrorPublish (mpBuildsFromSource, mpProbeInventory),
     PublishPlan (ppLatest),
  )
 import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
@@ -84,7 +84,9 @@ import Ecluse.Test.Stub (allCaptured, capMethod, capPath, stubBaseUrl, withRoute
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape), decodeJsonOrFail, expectRight)
 import Ecluse.Worker.Support
 import Ecluse.Worker.Support.Managed
-import Network.HTTP.Types.Status (status200, status404)
+import Network.HTTP.Types.Status (status200, status404, status500)
+import Network.Wai (rawPathInfo, responseLBS, responseRaw)
+import Network.Wai.Handler.Warp (testWithApplication)
 
 spec :: Spec
 spec = do
@@ -146,14 +148,14 @@ spec = do
                 requests <- allCaptured upstream
                 map capPath requests `shouldBe` map encodeUtf8 ["/" <> mirrorFilename 1, "/" <> mirrorFilename 1 <> ".metadata"]
 
-        it "restarts after a partial failure and fetches only missing distributions" $
+        it "copies past a rejected file, then fetches only the missing distribution" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do
                 fixture <- managedFixture (stubBaseUrl upstream) False
                 writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 writeIORef (mfRejectFile fixture) Nothing
                 runManaged fixture `shouldReturn` Succeeded
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 2, 3]
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3, 2]
                 length <$> allCaptured upstream `shouldReturn` 4
 
         it "recovers a lost publish response through current target identity" $
@@ -216,7 +218,34 @@ spec = do
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 writeIORef (mfSource fixture) VersionMetadataUnavailable
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2]
+                map artFilename <$> readIORef (mfTarget fixture) `shouldReturn` map mirrorFilename [3, 1]
+
+        it "uploads nothing from a download cut part way, and completes the release once the registry returns" $ do
+            up <- newIORef False
+            let cutBodies request respond = do
+                    reachable <- readIORef up
+                    if reachable || ("/" <> encodeUtf8 (mirrorFilename 2)) /= rawPathInfo request
+                        then respond (responseLBS status200 [] (toLazy tarballBytes))
+                        else respond (responseRaw (\_ send -> send "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\ncut") (responseLBS status500 [] ""))
+            testWithApplication (pure cutBodies) $ \port -> do
+                fixture <- managedFixture ("http://localhost:" <> show port) False
+                runManaged fixture >>= (`shouldSatisfy` isRetried)
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 3]
+                writeIORef up True
+                runManaged fixture `shouldReturn` Succeeded
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 3, 2]
+
+        it "copies the file a client builds from last, and only once every other file is held" $
+            withUpstream $ \url -> do
+                fixture <- managedFixture url False
+                let policy = mfPolicy fixture
+                    sourceFirst = fixture{mfPolicy = policy{wpPublish = (wpPublish policy){mpBuildsFromSource = \_ _ file -> file == mirrorFilename 1}}}
+                writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
+                runManaged sourceFirst >>= (`shouldSatisfy` isRetried)
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [2, 3]
+                writeIORef (mfRejectFile fixture) Nothing
+                runManaged sourceFirst `shouldReturn` Succeeded
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [2, 3, 2, 1]
 
         it "shares a verified SHA-256 bridge with completion for a SHA-512-only source" $
             withUpstream $ \url -> do
@@ -242,10 +271,10 @@ spec = do
                 runManaged fixture `shouldReturn` Succeeded
 
         for_
-            [ ("drops a conflicting SHA-256 target after verifying SHA-512 source bytes", unsafeHash SHA256 someSha256, Dropped ("mirror target identity conflicts: " <> mirrorFilename 1))
-            , ("retries an incompatible Blake2b target after verifying SHA-512 source bytes", unsafeHash Blake2b trueBlake2b, Retried BeforePublish ("mirror file lacks compatible current identity: " <> mirrorFilename 1))
+            [ ("drops a conflicting SHA-256 target after verifying SHA-512 source bytes", unsafeHash SHA256 someSha256, Dropped ("mirror target identity conflicts: " <> mirrorFilename 1), [1])
+            , ("retries an incompatible Blake2b target after verifying SHA-512 source bytes", unsafeHash Blake2b trueBlake2b, Retried BeforePublish ("mirror file lacks compatible current identity: " <> mirrorFilename 1), [1, 2, 3])
             ]
-            $ \(label, targetHash, expected) ->
+            $ \(label, targetHash, expected, verified) ->
                 it label $
                     withStub status200 (toLazy tarballBytes) $ \upstream -> do
                         fixture <- managedFixture (stubBaseUrl upstream) False
@@ -260,10 +289,10 @@ spec = do
                         readIORef (mfUploads fixture) `shouldReturn` []
                         readIORef (mfTarget fixture) `shouldReturn` target
                         requests <- allCaptured upstream
-                        map capPath requests `shouldBe` [encodeUtf8 ("/" <> mirrorFilename 1)]
+                        map capPath requests `shouldBe` [encodeUtf8 ("/" <> mirrorFilename number) | number <- verified]
                         recorded <- readIORef (mfRecord fixture)
                         fmap versionVerifiedIdentities (recordVersion mirrorVersion =<< recorded)
-                            `shouldBe` Just (Map.singleton (mirrorFilename 1) (unsafeHash SHA256 trueSha256))
+                            `shouldBe` Just (Map.fromList [(mirrorFilename number, unsafeHash SHA256 trueSha256) | number <- verified])
 
         it "refuses conflicting target bytes without repeated publication" $
             withUpstream $ \url -> do
@@ -427,7 +456,7 @@ spec = do
                             then do
                                 outcome `shouldSatisfy` isDeadLettered
                                 readIORef (mfCompanions fixture) `shouldReturn` Map.empty
-                                readIORef (mfUploads fixture) `shouldReturn` [mirrorFilename 1]
+                                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
                             else do
                                 outcome `shouldBe` Succeeded
                                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
@@ -472,7 +501,7 @@ spec = do
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument reduced) Nothing)
                 writeIORef (mfRejectFile fixture) Nothing
                 runManaged fixture `shouldReturn` Succeeded
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 2, 3]
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3, 2]
 
         it "refuses first-party work before the target or state probe" $ do
             fixture <- managedFixture unreachableUrl False

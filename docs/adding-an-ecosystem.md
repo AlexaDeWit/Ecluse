@@ -40,7 +40,9 @@ npm's owner and unpublish writes under `/-rev/` are not routed yet and still ans
 Every name in a queue message or a store listing goes through the ecosystem's own name grammar before Écluse acts on it.
 The SQS mirror job reader and the CodeArtifact listing reader each switch on the ecosystem, so a new ecosystem adds an arm to each.
 The SQS reader's refusal keeps the parse error, and the CodeArtifact reader's names the ecosystem.
-Beside a private `404`, the listing of a recorded name whose public document lacks a recorded version serves the versions the public still holds, or answers `404` when none remains, and keeps `503` for a public outage. (#1939)
+Beside a private `404`, a recorded name is served from the public registry as an unrecorded one is, or answers `404` when that lacks it too, and `503` during a public outage. (#1939)
+
+A native publish codec also says which file of a version a client builds from (`pcBuildsFromSource`), so the worker copies it last.
 
 ## 1. Establish the native contract
 

@@ -284,6 +284,7 @@ unwiredPublish =
     MirrorPublish
         { mpMirrorCompanion = Nothing
         , mpNativeComplete = \_ _ _ -> False
+        , mpBuildsFromSource = \_ _ _ -> False
         , mpProbeInventory = \_ -> const (throwIO (TestContractEscape "unwiredPublish: probe consulted"))
         , mpPrepareVersion = \name version doc -> do
             (inventory, _) <- prepareNpmSource name version doc

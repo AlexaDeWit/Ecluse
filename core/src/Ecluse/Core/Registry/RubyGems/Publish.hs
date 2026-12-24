@@ -37,6 +37,7 @@ import Ecluse.Core.Registry.RubyGems.Mirror (mirrorRow, rubyGemsMirrorDocuments,
 import Ecluse.Core.Registry.RubyGems.Request (gemInfoUrl)
 import Ecluse.Core.Security.Limits (Limits)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (cfFullReadPermille))
+import Ecluse.Core.Version (renderVersion)
 
 -- | Caller publication uses the configured native key and checked OTP header.
 rubyPublish :: ChargeFactors -> AdapterPublish
@@ -70,6 +71,8 @@ rubyPublishCodec factors presentation =
                 checkedMirrorUploadData inventory file verified checked
         , pcMirrorCompanion = Just rubyMirrorCompanion
         , pcNativeComplete = \_ _ _ -> False
+        , -- A generic gem's filename carries no platform. It is the only file of a pure Ruby release.
+          pcBuildsFromSource = \name version file -> file == renderPackageName name <> "-" <> renderVersion version <> ".gem"
         , pcTargetRead = presentedRead readAs prepareGemRead
         , pcTargetReadPermille = cfFullReadPermille factors
         , pcProbeRequest = \target credential name -> metadataGet readAs credential "text/plain" <$> (gemInfoUrl target name >>= parseRequestEither)

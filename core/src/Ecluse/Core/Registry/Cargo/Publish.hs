@@ -78,6 +78,7 @@ cargoPublishCodec factors presentation =
         , pcPrepareUpload = prepareUpload
         , pcMirrorCompanion = Nothing
         , pcNativeComplete = \_ _ _ -> False
+        , pcBuildsFromSource = \_ _ _ -> False
         , pcTargetRead = prepareCargoReadAs readAs
         , pcTargetReadPermille = cfFullReadPermille factors
         , pcProbeRequest = \target token name -> metadataGet readAs token "text/plain" <$> (joinPath target (cargoIndexPath name) >>= parseRequestEither)

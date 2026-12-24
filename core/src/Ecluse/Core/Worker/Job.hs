@@ -17,6 +17,7 @@ module Ecluse.Core.Worker.Job (
 import Control.Monad (foldM)
 import Control.Monad.Except (throwError)
 import Data.Aeson (object, (.=))
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Traversable (for)
 import Katip (Severity (DebugS, ErrorS, InfoS), SimpleLogPayload, katipAddContext, katipAddNamespace, logFM, ls, sl)
@@ -58,7 +59,7 @@ import Ecluse.Core.Registry.Metadata (
 import Ecluse.Core.Registry.MirrorUpload
 import Ecluse.Core.Registry.Publish (
     MirrorCompanion (..),
-    MirrorPublish (mpMirrorCompanion, mpNativeComplete, mpPrepareVersion, mpProbeInventory),
+    MirrorPublish (mpBuildsFromSource, mpMirrorCompanion, mpNativeComplete, mpPrepareVersion, mpProbeInventory),
     PreparedMirrorUpload,
     PreparedMirrorVersion,
     PublishPlan (PublishPlan),
@@ -424,12 +425,35 @@ data CopyPass = CopyPass
     , cpLatest :: ~Readmitted
     }
 
--- Each fragment requires current admission before the pass traverses all its admitted locations.
+{- Each fragment requires current admission before the pass copies its admitted files. A file that cannot be
+fetched or published does not hold back the others, so one unmirrorable file cannot keep the rest of its
+version out. Bytes or a target that contradict the public release end the pass at once, because the target may
+hold another project's release. The files a client builds from go last, and only once every other file is held:
+offline, a client that finds no prebuilt file for its platform would otherwise build from source without a word.
+-}
 copyRecorded :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> PackageInfo -> Readmitted -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
 copyRecorded charge policy job target latest record = do
     version <- requiredVersion job record
-    foldM (copyFragment context) record (toList (versionFragments version))
+    copies <- concat <$> traverse (fragmentCopies context version) (toList (versionFragments version))
+    for_ copies (refuseConflict version . fst . snd)
+    let (built, prebuilt) = partition (buildsFromSource . fst . snd) copies
+    copyEach prebuilt record >>= copyEach built
   where
+    copyEach copies current = do
+        (copied, failures) <- foldM attempt (current, []) copies
+        maybe (pure copied) (throwError . passOutcome) (nonEmpty (reverse failures))
+    attempt (current, failures) (admitted, source) = do
+        result <- lift (runExceptT (copyFile context admitted current source))
+        lift recordWorkerProgress
+        case result of
+            Right copied -> pure (copied, failures)
+            Left contradicted@(Dropped _) -> throwError contradicted
+            Left failure -> pure (current, failure : failures)
+    refuseConflict version file =
+        when (any (targetIdentityConflict file (Map.lookup (fileName file) (versionVerifiedIdentities version))) [held | held <- targetFiles job target, artFilename held == fileName file]) $
+            throwError (Dropped ("mirror target identity conflicts: " <> fileName file))
+    buildsFromSource = mpBuildsFromSource (wpPublish policy) (jobPackage job) (jobVersion job) . fileName
+    fileName = artFilename . expectedArtifact
     context =
         CopyPass
             { cpCharge = charge
@@ -440,15 +464,22 @@ copyRecorded charge policy job target latest record = do
             , cpLatest = latest
             }
 
-copyFragment :: CopyPass -> ProjectMirrorRecord -> StoredMirrorFragment -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-copyFragment context current fragment = do
-    version <- requiredVersion job current
+-- A failure that a later delivery can clear keeps the job, and one before publication keeps its lease.
+passOutcome :: NonEmpty JobOutcome -> JobOutcome
+passOutcome failures@(earliest :| _) = fromMaybe earliest (find (isRetried BeforePublish) failures <|> find (isRetried AfterPublish) failures)
+  where
+    isRetried leg = \case
+        Retried failed _ -> failed == leg
+        _ -> False
+
+fragmentCopies :: CopyPass -> MirrorVersion -> StoredMirrorFragment -> ExceptT JobOutcome WorkerM [(Readmitted, (ExpectedMirrorFile, RegistryUrl))]
+fragmentCopies context version fragment = do
     let files = filter (needsCopy (cpTargetFiles context) version) (toList (pkgArtifacts (fragmentDetails fragment)))
     if null files
-        then pure current
+        then pure []
         else do
             admitted <- ExceptT (admitEvaluation (cpPolicy context) job{jobTriggerFilename = Nothing} (VersionPresent (fragmentDocument fragment) (raUpstreamLatest (cpLatest context))))
-            foldM (copyFile context admitted) current (toList (raLocations admitted))
+            pure ((admitted,) <$> toList (raLocations admitted))
   where
     job = cpJob context
 
@@ -468,17 +499,13 @@ copyFile context admitted current (file, location) = do
         matches = filter ((== name) . artFilename) (cpTargetFiles context)
         verified = Map.lookup name (versionVerifiedIdentities version)
         locations = location :| [candidate | (incoming, candidate) <- toList (raLocations (cpLatest context)), expectedIdentityMatches file incoming, candidate /= location]
-    when (any (targetIdentityConflict file verified) matches) $
-        throwError (Dropped ("mirror target identity conflicts: " <> name))
     let targetProven = all (expectedTargetMatchesWith file verified) matches
         needsNativeMetadata = isJust (mpMirrorCompanion (wpPublish policy)) && Map.lookup name (versionCompanions version) == Just CompanionPending
     uploaded <- case matches of
         [] -> mirrorArtifact charge policy job (cpPlan context) admitted file locations current
         _ | targetProven && not needsNativeMetadata -> pure current
         _ -> verifyExistingTarget context admitted file locations matches current
-    retained <- retainPending charge policy job (pmvInventory (raPrepared admitted)) file locations uploaded
-    lift recordWorkerProgress
-    pure retained
+    retainPending charge policy job (pmvInventory (raPrepared admitted)) file locations uploaded
   where
     charge = cpCharge context
     policy = cpPolicy context

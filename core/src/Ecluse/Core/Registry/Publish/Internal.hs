@@ -71,6 +71,8 @@ data PublishCodec = forall source metadata. PublishCodec
     , pcMirrorCompanion :: Maybe MirrorCompanion
     , pcNativeComplete :: PackageName -> Version -> PackageInfo -> Bool
     -- ^ Atomic native inventories may prove completion without retained external source state.
+    , pcBuildsFromSource :: PackageName -> Version -> Text -> Bool
+    -- ^ Whether a file of this version, by its name, is one a client builds from when no prebuilt file fits it.
     , pcTargetRead :: PrepareRead
     , pcTargetReadPermille :: Int
     -- ^ The adapter's existing full-read heap charge per thousand source bytes.
@@ -99,16 +101,18 @@ data MirrorPublish = MirrorPublish
     With none, an npm or PyPI read counts its versions or files against 'maxVersionCount'.
     -}
     , mpNativeComplete :: PackageName -> Version -> PackageInfo -> Bool
+    , mpBuildsFromSource :: PackageName -> Version -> Text -> Bool
     , mpPrepareVersion :: PackageName -> Version -> VersionDoc -> Either PublishFault PreparedMirrorVersion
     }
 
 -- | The read and upload endpoints are explicit because native upload routes need not share the read root.
 newMirrorPublish :: MirrorTransport -> RegistryUrl -> RegistryUrl -> PublishCodec -> MirrorPublish
-newMirrorPublish transport readTarget uploadTarget PublishCodec{pcPrepareSource, pcPrepareUpload, pcMirrorCompanion, pcNativeComplete, pcTargetRead, pcTargetReadPermille, pcPrepareTarget, pcPublishRequest, pcPublishOutcome} =
+newMirrorPublish transport readTarget uploadTarget PublishCodec{pcPrepareSource, pcPrepareUpload, pcMirrorCompanion, pcNativeComplete, pcBuildsFromSource, pcTargetRead, pcTargetReadPermille, pcPrepareTarget, pcPublishRequest, pcPublishOutcome} =
     MirrorPublish
         { mpMirrorCompanion = pcMirrorCompanion
         , mpProbeInventory = probeInventory transport readTarget pcTargetRead pcTargetReadPermille
         , mpNativeComplete = pcNativeComplete
+        , mpBuildsFromSource = pcBuildsFromSource
         , mpPrepareVersion = \name version doc -> do
             (inventory, source) <- pcPrepareSource name version doc
             pure
