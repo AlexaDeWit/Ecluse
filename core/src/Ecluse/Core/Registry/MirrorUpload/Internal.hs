@@ -28,6 +28,7 @@ module Ecluse.Core.Registry.MirrorUpload.Internal (
     verifiedFile,
     verifiedBytes,
     verifiedTargetHash,
+    verifiedDigests,
     checkedMirrorUploadData,
     uploadInventory,
     uploadFile,
@@ -43,7 +44,7 @@ import Data.Typeable (cast)
 import Text.Show (showChar, showParen, showString, showsPrec)
 
 import Ecluse.Core.Ecosystem (Ecosystem)
-import Ecluse.Core.Package (Artifact (..), Hash, HashAlg (SHA256), PackageDetails (..), PackageName, mkHash, pkgEcosystem)
+import Ecluse.Core.Package (Artifact (..), Hash, HashAlg (SHA256, SHA512), PackageDetails (..), PackageName, mkHash, pkgEcosystem, renderHashAlg)
 import Ecluse.Core.Package.Entry (EntryKey, validEntryKey)
 import Ecluse.Core.Package.Hash (canonicalHashValue, computeDigest, hexDigestText)
 import Ecluse.Core.Package.Integrity (IntegrityResult (..), assertedAlg, authoritativeDigest, verifyIntegrity)
@@ -110,6 +111,7 @@ data VerifiedArtifactBytes = VerifiedArtifactBytes
     { vabFile :: ExpectedMirrorFile
     , vabBytes :: ByteString
     , vabTargetHash :: Hash
+    , vabWideHash :: Hash
     }
     deriving stock (Eq, Show)
 
@@ -153,6 +155,10 @@ verifiedBytes = vabBytes
 -- | SHA-256 computed from the verified body, separate from source claims.
 verifiedTargetHash :: VerifiedArtifactBytes -> Hash
 verifiedTargetHash = vabTargetHash
+
+-- | SHA-256 and SHA-512 computed from the verified body, so a target that lists either one can be proven against it.
+verifiedDigests :: VerifiedArtifactBytes -> [Hash]
+verifiedDigests verified = [vabTargetHash verified, vabWideHash verified]
 
 -- | Whole-version context retained by one checked upload.
 uploadInventory :: MirrorUploadData metadata -> MirrorInventory
@@ -244,28 +250,23 @@ expectedIdentityMatches left right =
     aHashes = digestIdentities (toList (maHashes a))
     bHashes = digestIdentities (toList (maHashes b))
 
--- | A persisted SHA-256 computed from verified bytes can bridge different source and target algorithms.
-expectedTargetMatchesWith :: ExpectedMirrorFile -> Maybe Hash -> Artifact -> Bool
-expectedTargetMatchesWith expected stored target =
-    not (targetIdentityConflict expected stored target)
-        && or (Map.intersectionWith (\allowed actual -> not (Set.null actual) && actual `Set.isSubsetOf` allowed) (targetProofs expected stored) (digestIdentities (artHashes target)))
+-- | Digests computed from verified bytes can bridge different source and target algorithms.
+expectedTargetMatchesWith :: ExpectedMirrorFile -> [Hash] -> Artifact -> Bool
+expectedTargetMatchesWith expected computed target =
+    not (targetIdentityConflict expected computed target)
+        && or (Map.intersectionWith (\allowed actual -> not (Set.null actual) && actual `Set.isSubsetOf` allowed) (targetProofs expected computed) (digestIdentities (artHashes target)))
 
 -- | Distinguish contradictory target evidence from a target that advertises no usable proof.
-targetIdentityConflict :: ExpectedMirrorFile -> Maybe Hash -> Artifact -> Bool
-targetIdentityConflict expected stored target =
+targetIdentityConflict :: ExpectedMirrorFile -> [Hash] -> Artifact -> Bool
+targetIdentityConflict expected computed target =
     artFilename source /= artFilename target
         || not (compatibleSize (artSize source) (artSize target))
-        || or (Map.intersectionWith (\allowed actual -> not (actual `Set.isSubsetOf` allowed)) (targetProofs expected stored) (digestIdentities (artHashes target)))
+        || or (Map.intersectionWith (\allowed actual -> not (actual `Set.isSubsetOf` allowed)) (targetProofs expected computed) (digestIdentities (artHashes target)))
   where
     source = expectedArtifact expected
 
-targetProofs :: ExpectedMirrorFile -> Maybe Hash -> Map HashAlg (Set Text)
-targetProofs expected stored = case stored of
-    Just verifiedHash
-        | assertedAlg verifiedHash == Just SHA256
-        , Just digest <- canonicalHashValue verifiedHash ->
-            Map.insertWith Set.intersection SHA256 (Set.singleton digest) strongest
-    _ -> strongest
+targetProofs :: ExpectedMirrorFile -> [Hash] -> Map HashAlg (Set Text)
+targetProofs expected computed = Map.unionWith Set.intersection strongest (digestIdentities computed)
   where
     strongest = case strongestAlgorithm (expectedDescriptor expected) of
         Nothing -> mempty
@@ -289,9 +290,12 @@ verifyMirrorBytes :: ExpectedMirrorFile -> ByteString -> Either PublishFault Ver
 verifyMirrorBytes expected bytes = case verifyIntegrity (maHashes (expectedDescriptor expected)) bytes of
     IntegrityMismatch detail -> Left (PublishIntegrityMismatch detail)
     IntegrityVerified -> do
-        compute <- maybeToRight (PublishIntegrityMismatch "SHA-256 computation is unavailable") (computeDigest SHA256)
-        targetHash <- first PublishIntegrityMismatch (mkHash SHA256 (hexDigestText (compute (toLazy bytes))))
-        pure (VerifiedArtifactBytes expected bytes targetHash)
+        targetHash <- digestOf SHA256
+        VerifiedArtifactBytes expected bytes targetHash <$> digestOf SHA512
+  where
+    digestOf algorithm = do
+        compute <- maybeToRight (PublishIntegrityMismatch (renderHashAlg algorithm <> " computation is unavailable")) (computeDigest algorithm)
+        first PublishIntegrityMismatch (mkHash algorithm (hexDigestText (compute (toLazy bytes))))
 
 -- | Codec construction alone attaches checked ecosystem metadata to verified inventory membership.
 checkedMirrorUploadData :: MirrorInventory -> ExpectedMirrorFile -> VerifiedArtifactBytes -> metadata -> Either PublishFault (MirrorUploadData metadata)

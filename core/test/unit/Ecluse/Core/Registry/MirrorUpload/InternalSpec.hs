@@ -203,24 +203,33 @@ spec = do
         inventory <- expectRight (sourceInventory (wheel :| []))
         let file :| _ = inventoryFiles inventory
             target = (expectedArtifact file){artUrl = "https://private.example/wheel"}
-        expectedTargetMatchesWith file Nothing target `shouldBe` True
-        expectedTargetMatchesWith file Nothing target{artHashes = []} `shouldBe` False
-        expectedTargetMatchesWith file Nothing target{artHashes = [unsafeHash SHA1 validSha1]} `shouldBe` False
-        expectedTargetMatchesWith file Nothing target{artHashes = [unsafeHash SHA256 (hexSha256Of "other")]} `shouldBe` False
+        expectedTargetMatchesWith file [] target `shouldBe` True
+        expectedTargetMatchesWith file [] target{artHashes = []} `shouldBe` False
+        expectedTargetMatchesWith file [] target{artHashes = [unsafeHash SHA1 validSha1]} `shouldBe` False
+        expectedTargetMatchesWith file [] target{artHashes = [unsafeHash SHA256 (hexSha256Of "other")]} `shouldBe` False
 
     it "proves a SHA-512 source against a SHA-256 target using only the digest computed from verified bytes" $ do
         inventory <- expectRight (sourceInventoryWith (\bytes -> [unsafeHash SHA512 (hexSha512Of bytes), unsafeHash SHA256 (hexSha256Of "unverified weaker claim")]) (wheel :| []))
         let file :| _ = inventoryFiles inventory
             target = (expectedArtifact file){artHashes = [unsafeHash SHA256 (hexSha256Of "wheel")]}
         verified <- expectRight (verifyMirrorBytes file "wheel")
-        expectedTargetMatchesWith file Nothing target `shouldBe` False
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target `shouldBe` True
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel")]} `shouldBe` True
-        targetIdentityConflict file (Just (verifiedTargetHash verified)) target{artHashes = []} `shouldBe` False
-        targetIdentityConflict file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` True
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel"), unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SRI (sriSha256Of "wheel")]} `shouldBe` True
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+        expectedTargetMatchesWith file [] target `shouldBe` False
+        expectedTargetMatchesWith file (verifiedDigests verified) target `shouldBe` True
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel")]} `shouldBe` True
+        targetIdentityConflict file (verifiedDigests verified) target{artHashes = []} `shouldBe` False
+        targetIdentityConflict file (verifiedDigests verified) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` True
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel"), unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SRI (sriSha256Of "wheel")]} `shouldBe` True
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+
+    it "proves a SHA-256 source against a SHA-512 target using only the digest computed from verified bytes" $ do
+        inventory <- expectRight (sourceInventory (wheel :| []))
+        let file :| _ = inventoryFiles inventory
+            target = (expectedArtifact file){artHashes = [unsafeHash SHA512 (hexSha512Of "wheel")]}
+        verified <- expectRight (verifyMirrorBytes file "wheel")
+        expectedTargetMatchesWith file [] target `shouldBe` False
+        expectedTargetMatchesWith file (verifiedDigests verified) target `shouldBe` True
+        targetIdentityConflict file (verifiedDigests verified) target{artHashes = [unsafeHash SHA512 (hexSha512Of "changed bytes")]} `shouldBe` True
 
 npmFields :: Object
 npmFields = KeyMap.fromList [("name", String "demo"), ("version", String "1.0.0")]

@@ -191,14 +191,14 @@ completePass budget policy job target = do
 expectedName :: ExpectedMirrorFile -> Text
 expectedName = artFilename . expectedArtifact
 
--- | SHA-256 digests of the bytes this job verified, by filename. They bridge a source and a target that publish different algorithms.
-type VerifiedDigests = Map Text Hash
+-- | Digests of the bytes this job verified, by filename. They bridge a source and a target that publish different algorithms.
+type VerifiedDigests = Map Text [Hash]
 
 -- Whether the target lists this file, with no copy of it lacking a digest that matches the public release.
 heldAsExpected :: MirrorJob -> PackageInfo -> VerifiedDigests -> ExpectedMirrorFile -> Bool
 heldAsExpected job target digests file = case heldUnder job target (expectedName file) of
     [] -> False
-    held -> all (expectedTargetMatchesWith file (Map.lookup (expectedName file) digests)) held
+    held -> all (expectedTargetMatchesWith file (Map.findWithDefault [] (expectedName file) digests)) held
 
 heldUnder :: MirrorJob -> PackageInfo -> Text -> [Artifact]
 heldUnder job target name = filter ((== name) . artFilename) (targetFiles job target)
@@ -427,7 +427,7 @@ copyMissing budget policy job target admitted = copyEach unproven mempty >>= cop
             result <- lift (runExceptT (copyFile context source))
             lift recordWorkerProgress
             case result of
-                Right digest -> pure run{crDigests = Map.insert (expectedName (fst source)) digest (crDigests run), crInARow = 0}
+                Right computed -> pure run{crDigests = Map.insert (expectedName (fst source)) computed (crDigests run), crInARow = 0}
                 Left contradicted@(Dropped _) -> throwError contradicted
                 Left failure -> failed run source failure
     -- The pass reports one outcome, so each file's own cause is logged here.
@@ -477,7 +477,7 @@ holdsAnotherRelease job known target = disjoint || any respelled (Map.elems (inf
 
 refuseConflict :: MirrorJob -> PackageInfo -> VerifiedDigests -> ExpectedMirrorFile -> ExceptT JobOutcome WorkerM ()
 refuseConflict job target digests file =
-    when (any (targetIdentityConflict file (Map.lookup name digests)) (heldUnder job target name)) $
+    when (any (targetIdentityConflict file (Map.findWithDefault [] name digests)) (heldUnder job target name)) $
         throwError (Dropped ("mirror target identity conflicts: " <> name))
   where
     name = expectedName file
@@ -496,24 +496,24 @@ passOutcome failures@(earliest :| _) = fromMaybe earliest (find (isRetried Befor
         _ -> False
 
 -- Upload a file the target lacks, or check the bytes behind one it lists under no digest the public release confirms.
-copyFile :: CopyPass -> (ExpectedMirrorFile, RegistryUrl) -> ExceptT JobOutcome WorkerM Hash
+copyFile :: CopyPass -> (ExpectedMirrorFile, RegistryUrl) -> ExceptT JobOutcome WorkerM [Hash]
 copyFile context (file, location) = do
     bytes <- lift (fetchArtifactBytesCharged (wbArtifacts budget) (wpArtifactLimits policy) (artifactByUrl (wpArtifact policy)) location) >>= either (throwError . outcomeOfFetchFault BeforePublish (artifactFetchReason location)) pure
     verified <- publishAction job (pure (verifyMirrorBytes file bytes))
     let name = expectedName file
-        digest = verifiedTargetHash verified
+        computed = verifiedDigests verified
         held = heldUnder job (cpTarget context) name
     if null held
         then do
             ready <- publishAction job (liftIO (pmvPrepareUpload (raPrepared admitted) (wbArchive budget) file verified))
-            lift (katipAddContext (mirrorAdmissionPayload job (raDecision admitted) file digest) (publishVerified job (cpPlan context) ready)) >>= \case
+            lift (katipAddContext (mirrorAdmissionPayload job (raDecision admitted) file (verifiedTargetHash verified)) (publishVerified job (cpPlan context) ready)) >>= \case
                 Succeeded -> pass
                 failure -> throwError failure
         else do
-            refuseConflict job (cpTarget context) (Map.singleton name digest) file
-            unless (all (expectedTargetMatchesWith file (Just digest)) held) $
+            refuseConflict job (cpTarget context) (Map.singleton name computed) file
+            unless (all (expectedTargetMatchesWith file computed) held) $
                 throwError (Retried BeforePublish ("mirror file lacks compatible current identity: " <> name))
-    pure digest
+    pure computed
   where
     budget = cpBudget context
     policy = cpPolicy context

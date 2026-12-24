@@ -27,6 +27,7 @@ module Ecluse.Core.Registry.MirrorUpload (
     verifiedFile,
     verifiedBytes,
     verifiedTargetHash,
+    verifiedDigests,
     uploadInventory,
     uploadFile,
     uploadBytes,
