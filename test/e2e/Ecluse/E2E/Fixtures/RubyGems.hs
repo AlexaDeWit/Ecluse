@@ -39,7 +39,7 @@ rubyFamilyMetadata family profile capabilities =
 rubyReadFixture :: Text -> [Text] -> ConcreteFixture FamilyMetadata
 rubyReadFixture family capabilities = ConcreteFixture (rubyFamilyMetadata family "read" capabilities) (withDataPlane rubyGemsTopology)
 
--- | Durable mirroring and advisory generations use the shared S3 and queue emulator.
+-- | The mirror queue and advisory generations use the shared AWS emulator.
 rubyWriteFixture :: Text -> [Text] -> ConcreteFixture FamilyMetadata
 rubyWriteFixture family capabilities = ConcreteFixture metadata{familyResources = familyResources metadata <> ["ministack"]} (withDataPlane rubyGemsTopology{topologyAws = True})
   where

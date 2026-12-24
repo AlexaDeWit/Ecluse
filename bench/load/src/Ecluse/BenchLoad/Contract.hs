@@ -55,9 +55,6 @@ data LoadLaw
     | WarmUnderCold
     | AdmissionRamp
     | MirrorWorker
-    | ManagedMirrorBaseline
-    | ManagedMirrorWarm
-    | ManagedMirrorRevision
     | QuickSpecification
     | RepeatedInfo
     | OneProjectInfo
@@ -107,14 +104,10 @@ requiredLoadLaws scope ecosystem =
             ReadLoadFoundation -> []
             FullLoad -> [MirrorWorker]
         <> case ecosystem of
-            PyPI -> managedMirrorLaws
-            Cargo -> managedMirrorLaws
-            RubyGems -> managedMirrorLaws <> [RepeatedInfo, OneProjectInfo, ManyProjectInfo, QuickSpecification]
-            Npm -> []
+            RubyGems -> [RepeatedInfo, OneProjectInfo, ManyProjectInfo, QuickSpecification]
+            _ -> []
   where
     applicable law = ecosystem /= RubyGems || law `notElem` [AssembledResponseHit, CacheFits, CacheEvicts]
-    -- npm reads native inventory alone, so it has no durable mirror read to compare with its baseline.
-    managedMirrorLaws = [ManagedMirrorBaseline, ManagedMirrorWarm, ManagedMirrorRevision]
 
 -- | Extra variants remain available through explicit scenario selection.
 onRequestLoadLaws :: [LoadLaw]
@@ -160,9 +153,6 @@ loadScenarioName ecosystem law = case ecosystem of
         WarmUnderCold -> "warm-under-cold"
         AdmissionRamp -> "ramp"
         MirrorWorker -> "worker-mirroring"
-        ManagedMirrorBaseline -> "mirror-native-baseline"
-        ManagedMirrorWarm -> "mirror-managed-warm"
-        ManagedMirrorRevision -> "mirror-managed-revision"
         QuickSpecification -> "quick-gemspec"
         RepeatedInfo -> "info-repeated-corpus"
         OneProjectInfo -> "info-working-set-one"
@@ -223,9 +213,6 @@ hasServiceTime = \case
     PublicArtifactOnboarding -> True
     PrivateArtifactCeiling -> True
     MirrorWorker -> True
-    ManagedMirrorBaseline -> True
-    ManagedMirrorWarm -> True
-    ManagedMirrorRevision -> True
     QuickSpecification -> True
     RepeatedInfo -> True
     OneProjectInfo -> True

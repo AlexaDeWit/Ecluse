@@ -9,7 +9,6 @@ module Ecluse.BenchLoad.RubyGems.WorkerFixture (
     resetWorkerFixture,
     sourceApp,
     targetApp,
-    stateApp,
     fixturePackage,
     fixtureVersion,
     fixtureTrigger,
@@ -32,20 +31,20 @@ import System.Process (readProcessWithExitCode)
 
 import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Fixture (delayUpstream)
-import Ecluse.BenchLoad.WorkerState (WorkerTarget (..), acceptUpload, countRequest, newWorkerTarget, resetWorkerTarget, targetStateApp)
+import Ecluse.BenchLoad.WorkerTarget (WorkerTarget (..), acceptUpload, countRequest, newWorkerTarget, resetWorkerTarget)
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Package (PackageName, mkPackageName)
 import Ecluse.Core.Version (Version, mkVersion)
 import Ecluse.Test.Registry.RubyGems.Fixtures (RubyRelease (..), loadRubyReleasesFrom)
 import Ecluse.Test.Registry.RubyGems.Reference (RubyInfoRow (..), referenceInfo, runRubyReference)
 
--- | Complete target bytes and conditional object state belong to one measured fixture.
+-- | Complete target bytes belong to one measured fixture.
 data WorkerFixture = WorkerFixture
     { wfFiles :: Map Text ByteString
     , wfSpecs :: Map Text ByteString
     , wfInfo :: ByteString
     , wfRows :: Map Text ByteString
-    , wfState :: WorkerTarget
+    , wfTarget :: WorkerTarget
     }
 
 -- | Ruby builds payload-sized archives before timing. The manifest authenticates every retained body.
@@ -78,7 +77,7 @@ newWorkerFixture payloadBytes = do
 
 -- | Target archives and durable objects reset together outside each measured job interval.
 resetWorkerFixture :: WorkerFixture -> IO ()
-resetWorkerFixture = resetWorkerTarget . wfState
+resetWorkerFixture = resetWorkerTarget . wfTarget
 
 -- | A generic artifact triggers the complete four-platform version.
 fixtureTrigger :: Text
@@ -97,9 +96,9 @@ sourceApp :: Int -> WorkerFixture -> Application
 sourceApp latency fixture request respond = do
     delayUpstream latency
     case pathInfo request of
-        ["info", "ecluse-fixture-platform"] -> countRequest (wfState fixture) "source-info" >> respond (responseLBS status200 [(hContentType, "text/plain")] (fromStrict (wfInfo fixture)))
-        ["gems", filename] | Just bytes <- Map.lookup filename (wfFiles fixture) -> countRequest (wfState fixture) "source-file" >> respond (responseLBS status200 [] (fromStrict bytes))
-        segments | Just bytes <- Map.lookup (T.intercalate "/" segments) (wfSpecs fixture) -> countRequest (wfState fixture) "source-quick" >> respond (responseLBS status200 [] (fromStrict bytes))
+        ["info", "ecluse-fixture-platform"] -> countRequest (wfTarget fixture) "source-info" >> respond (responseLBS status200 [(hContentType, "text/plain")] (fromStrict (wfInfo fixture)))
+        ["gems", filename] | Just bytes <- Map.lookup filename (wfFiles fixture) -> countRequest (wfTarget fixture) "source-file" >> respond (responseLBS status200 [] (fromStrict bytes))
+        segments | Just bytes <- Map.lookup (T.intercalate "/" segments) (wfSpecs fixture) -> countRequest (wfTarget fixture) "source-quick" >> respond (responseLBS status200 [] (fromStrict bytes))
         _ -> respond (responseLBS status404 [] "missing")
 
 -- | Publication succeeds only for exact independently built bytes after durable inventory exists.
@@ -108,25 +107,21 @@ targetApp latency fixture request respond = do
     delayUpstream latency
     case (requestMethod request, pathInfo request) of
         ("GET", ["info", "ecluse-fixture-platform"]) -> do
-            countRequest (wfState fixture) "target-info"
-            files <- readIORef (wtFiles (wfState fixture))
+            countRequest (wfTarget fixture) "target-info"
+            files <- readIORef (wtFiles (wfTarget fixture))
             let rows = [row | (filename, row) <- Map.toList (wfRows fixture), Map.member filename files]
             respond (responseLBS status200 [(hContentType, "text/plain")] (fromStrict ("---\n" <> foldMap (<> "\n") rows)))
         ("GET", ["gems", filename]) -> do
-            files <- readIORef (wtFiles (wfState fixture))
+            files <- readIORef (wtFiles (wfTarget fixture))
             respond (maybe (responseLBS status404 [] "missing") (responseLBS status200 [] . fromStrict) (Map.lookup filename files))
         ("GET", segments) | Just bytes <- Map.lookup (T.intercalate "/" segments) (wfSpecs fixture) -> do
-            files <- readIORef (wtFiles (wfState fixture))
+            files <- readIORef (wtFiles (wfTarget fixture))
             respond (if Map.size files == Map.size (wfFiles fixture) then responseLBS status200 [] (fromStrict bytes) else responseLBS status404 [] "missing")
         ("POST", ["api", "v1", "gems"]) -> do
             bytes <- LBS.toStrict <$> strictRequestBody request
             if lookup hContentType (requestHeaders request) /= Just "application/octet-stream"
                 then respond (responseLBS status400 [] "RubyGems upload has the wrong content type")
                 else case [(filename, expected) | (filename, expected) <- Map.toList (wfFiles fixture), expected == bytes] of
-                    [(filename, _)] -> acceptUpload (wfState fixture) filename bytes (responseLBS status200 [] "accepted") >>= respond
+                    [(filename, _)] -> acceptUpload (wfTarget fixture) filename bytes (responseLBS status200 [] "accepted") >>= respond
                     _ -> respond (responseLBS status400 [] "RubyGems upload differs from every independent native archive")
         _ -> respond (responseLBS status404 [] "missing")
-
--- | The same conditional object fixture supplies durable source state for every ecosystem.
-stateApp :: Int -> WorkerFixture -> Application
-stateApp latency = targetStateApp latency . wfState

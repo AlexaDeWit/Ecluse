@@ -149,7 +149,7 @@ repositoryUrl = codeArtifactRepositoryUrl Cargo
 storeInventory :: CargoSweepStore -> IO (Map Text [Text])
 storeInventory store = codeArtifactInventory (cspControl (cssPlane store)) (cssRepository store)
 
--- | Native versions come from actual physical files, independently of retained mirror state.
+-- | Native versions come from actual physical files.
 storeVersions :: CargoSweepStore -> Text -> IO [Text]
 storeVersions store = codeArtifactVersions (cspControl (cssPlane store)) (cssRepository store)
 

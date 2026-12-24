@@ -15,7 +15,7 @@ module Ecluse.Core.Server.Pipeline.Tarball.Private (
 ) where
 
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (ResponseHeaders, status404, status503, statusCode)
+import Network.HTTP.Types (ResponseHeaders, status404, statusCode)
 import Network.Wai (ResponseReceived)
 
 import Ecluse.Core.Credential (ClientCredential)
@@ -50,7 +50,6 @@ import Ecluse.Core.Server.Context (
     pdTarballHostGate,
     tarballHostHonoured,
  )
-import Ecluse.Core.Server.MirrorView (mirrorVersionView, mirrorViewDocuments, validateMirrorProject)
 import Ecluse.Core.Server.Path (unFilename)
 import Ecluse.Core.Server.Pipeline.Origin (
     OriginMiss (MissAbsent, MissUnresolved),
@@ -89,7 +88,7 @@ streamPrivateArtifact ::
     Handler (PrivateLeg ResponseReceived)
 streamPrivateArtifact ctx token = do
     selected <-
-        if privateMetadataAdmissionRequired ctx
+        if artifactPrivateAddressing (pdArtifact (arDeps ctx)) == AdmittedIndexedArtifactLocation
             then withMetadataAdmission (arRuntime ctx) (pure . PrivateShed) (\ticket -> privateArtifactRequest (Just ticket) ctx token) pure
             else privateArtifactRequest Nothing ctx token
     answer selected
@@ -97,7 +96,6 @@ streamPrivateArtifact ctx token = do
     answer prepared = case prepared of
         -- The admission shed already counted its decision.
         PrivateShed headers -> PrivateHandled <$> liftIO (respond (tarballError replies shedStatus headers (mkRefusal Nothing shedMessage)))
-        PrivateUnavailable -> PrivateAnswered Metric.Unavailable <$> liftIO unavailable
         PrivateRefused code -> PrivateAnswered Metric.Deny <$> liftIO (refuse code)
         PrivateMissing miss held -> pure (PrivateMissed miss held)
         PrivateRequest req listed ->
@@ -113,37 +111,26 @@ streamPrivateArtifact ctx token = do
 
     failed failure = PrivateMissed (MissUnresolved failure) Nothing
     shaped request = withValidators (arValidators ctx) (withMethod (arMode ctx) request)
-    unavailable = respond (tarballError replies status503 [] (mkRefusal (pdHelp (arDeps ctx)) "managed mirror view is unavailable"))
     refuse code = respond (tarballPrivateRefused replies code [] (privateAuthorisationRefusal (pdHelp (arDeps ctx))))
     privateResponder =
         privateArtifactResponder (\status -> (Metric.Deny,) <$> refuse (statusCode status)) (Metric.Admit,) $
             relayResponder replies respond
 
-privateMetadataAdmissionRequired :: ArtifactRequest response -> Bool
-privateMetadataAdmissionRequired ctx =
-    artifactPrivateAddressing (pdArtifact deps) == AdmittedIndexedArtifactLocation
-        || (isJust (pdMirrorState deps) && not (pdFirstParty deps (arPackage ctx)))
-  where
-    deps = arDeps ctx
-
 data PrivateArtifact
     = PrivateRequest HTTP.Request (Maybe PackageDetails)
     | PrivateRefused Int
     | PrivateMissing OriginMiss (Maybe PackageDetails)
-    | PrivateUnavailable
     | PrivateShed ResponseHeaders
 
 privateArtifactRequest :: Maybe MemoryTicket -> ArtifactRequest response -> Maybe ClientCredential -> Handler PrivateArtifact
-privateArtifactRequest ticket ctx token
-    | privateMetadataAdmissionRequired ctx && isNothing ticket = pure PrivateUnavailable
-    | otherwise = case pdPrivateBase deps of
-        Nothing -> pure (PrivateMissing MissAbsent Nothing)
-        Just privateBase
-            | not (tarballHostHonoured TrustedOrigin deps privateHostPort privateHostPort) -> pure (PrivateMissing MissAbsent Nothing)
-            | otherwise -> case artifactPrivateAddressing (pdArtifact deps) of
-                ConventionalArtifactPath -> pure (byConventionalPath privateBase)
-                IndexedArtifactLocation -> indexed privateBase
-                AdmittedIndexedArtifactLocation -> indexed privateBase
+privateArtifactRequest ticket ctx token = case pdPrivateBase deps of
+    Nothing -> pure (PrivateMissing MissAbsent Nothing)
+    Just privateBase
+        | not (tarballHostHonoured TrustedOrigin deps privateHostPort privateHostPort) -> pure (PrivateMissing MissAbsent Nothing)
+        | otherwise -> case artifactPrivateAddressing (pdArtifact deps) of
+            ConventionalArtifactPath -> pure (byConventionalPath privateBase)
+            IndexedArtifactLocation -> indexed privateBase
+            AdmittedIndexedArtifactLocation -> indexed privateBase
   where
     deps = arDeps ctx
 
@@ -160,17 +147,7 @@ byIndexedLocation ticket ctx token privateBase privateHostPort = do
     case resolved of
         Right (Left (MetadataAuthorisationFailure code)) -> pure (PrivateRefused code)
         _ | Just failure <- privateReadFailure resolved -> pure (PrivateMissing (MissUnresolved failure) Nothing)
-        _ -> case (pdMirrorState deps, ticket) of
-            (Just mirror, Just admitted)
-                | not (pdFirstParty deps (arPackage ctx)) ->
-                    liftIO (validateMirrorProject mirror admitted (arPackage ctx)) >>= \case
-                        Left _ -> pure PrivateUnavailable
-                        Right Nothing -> pure (ordinary resolved)
-                        Right (Just (_, record)) -> pure $ case mirrorVersionView (mirrorViewDocuments mirror) (arVersion ctx) record (either (const Nothing) (either (const Nothing) vrVersion) resolved) of
-                            Left _ -> PrivateUnavailable
-                            Right (Just doc) -> requestForVersion doc
-                            Right Nothing -> PrivateMissing MissAbsent Nothing
-            _ -> pure (ordinary resolved)
+        _ -> pure (ordinary resolved)
   where
     deps = arDeps ctx
 

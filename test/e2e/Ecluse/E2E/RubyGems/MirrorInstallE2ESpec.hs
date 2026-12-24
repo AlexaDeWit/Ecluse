@@ -37,13 +37,12 @@ import Ecluse.Test.Registry.RubyGems.Fixtures
 -- | Native comparison never replaces exact raw version identities in observed dependency graphs.
 type RubyCoordinates = [(Text, Text)]
 
--- | The private read authority exposes this fixture's mirror target. Queue and state survive product restarts.
+-- | The private read authority exposes this fixture's mirror target. The queue survives product restarts.
 rubyMirrorConfig :: E2EConfig
 rubyMirrorConfig =
     defaultE2EConfig
         { ecExtraEnv =
-            [ ("ECLUSE_MIRROR_STATE__URL", "s3://" <> advisoryBucket <> "/rubygems-mirror")
-            , ("ECLUSE_MOUNTS__RUBYGEMS__PRIVATE_UPSTREAM__REGISTRY__URL", stubUrl RubyGemsMirror)
+            [ ("ECLUSE_MOUNTS__RUBYGEMS__PRIVATE_UPSTREAM__REGISTRY__URL", stubUrl RubyGemsMirror)
             , ("ECLUSE_MOUNTS__RUBYGEMS__MIRROR_TARGET__REGISTRY__URL", stubUrl RubyGemsMirror)
             , ("ECLUSE_MOUNTS__RUBYGEMS__MIRROR_TARGET__REGISTRY__TOKEN", rubyRegistryToken)
             ]
@@ -53,7 +52,6 @@ rubyMirrorConfig =
 -- | Target inventories and original public files survive product restarts within the family.
 withRubyMirrorFixture :: GlobalDataPlane -> (RubyRegistry -> [RubyRelease] -> IO a) -> IO a
 withRubyMirrorFixture plane action = do
-    createAdvisoryBucket plane
     releases <- loadRubyReleases
     withRubyRegistry $ \registry ->
         withStubFault plane (RubyGemsBackend (rubyRegistryPort registry) False) (action registry releases)

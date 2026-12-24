@@ -38,7 +38,7 @@ What Écluse supports, and what it does not, is in
 | [Registry model](architecture/registry-model.md) | The four registry roles (two reads, two writes), the domain vocabulary, and the registry abstraction. |
 | [Web layer](architecture/web-layer.md) | Raw-WAI front door: routing, mounts, the OpenAPI spec, the control/data-plane split, streaming, and graceful shutdown. |
 | [Rules engine and responses](architecture/rules-engine.md) | Deny-by-default evaluation, the rule tiers, the CVE subsystem, and denial responses. |
-| [Cloud backends and mirroring](architecture/cloud-backends.md) | The mirror queue, Dredger's store walk, the platform and store axes, the store backends, and the queue, credential, maintenance, and managed mirror-state interfaces. |
+| [Cloud backends and mirroring](architecture/cloud-backends.md) | The mirror queue, Dredger's store walk, the platform and store axes, the store backends, and the queue, credential, and maintenance interfaces. |
 | [Configuration and authentication](architecture/configuration.md) | Environment config, outbound registry credentials, and inbound client auth. |
 | [Security posture](architecture/security.md) | The trust assumptions the threat model rests on, the credential posture, and the two floors that fail closed. |
 | [Threat model](https://ecluse-proxy.com/docs/threat-model/) | The STRIDE register, generated from the Saerskriven model (`threat-modelling/ecluse.yaml`). The single source of truth for the system's threats. |

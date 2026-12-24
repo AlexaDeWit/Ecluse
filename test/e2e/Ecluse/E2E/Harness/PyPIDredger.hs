@@ -84,7 +84,7 @@ withPyPISweepPlane global action = do
                     action (PyPISweepPlane global control mirror cache distributions credited)
 
 targetConfig :: Text -> NativeTargetConfig
-targetConfig repository = NativeTargetConfig (repositoryUrl repository) "Basic YXdzOmZpeHR1cmUtdG9rZW4=" PreserveUploadFields
+targetConfig repository = NativeTargetConfig (repositoryUrl repository) "Basic YXdzOmZpeHR1cmUtdG9rZW4="
 
 boundary :: [Distribution] -> Text -> NativeTarget -> [Text] -> Application -> RepositoryBoundary
 boundary distributions name target upstreams application =

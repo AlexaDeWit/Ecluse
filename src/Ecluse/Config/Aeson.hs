@@ -135,12 +135,13 @@ documentDecoder =
         <*> nestedKey "integrity" (decodeGroup "integrity" integrityDecoder)
         <*> nestedKey "egress" (decodeGroup "egress" egressDecoder)
         <*> nestedKey "advisories" (decodeGroup "advisories" advisoriesDecoder)
-        <*> nestedKey "mirrorState" (decodeGroup "mirrorState" (optionalKey "url" parseAdvisoryStoreUrl))
         <*> nestedKey "runtime" (decodeGroup "runtime" runtimeDecoder)
         <*> nestedKey "observability" (decodeGroup "observability" observabilityDecoder)
         <*> nestedKey "dredger" (decodeGroup "dredger" dredgerDecoder)
         <*> optionalKeyOr "mounts" mempty (const parseMounts)
         <* unreadKey "rules"
+        -- The mirror record's store, which nothing reads any more. A document that still sets it boots.
+        <* unreadKey "mirrorState"
 
 serverDecoder :: GroupDecoder ServerSettings
 serverDecoder =

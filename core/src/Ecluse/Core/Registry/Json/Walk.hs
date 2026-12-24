@@ -75,7 +75,7 @@ instance Walk (ST st (Steps (ST st) s)) where
     refuse = pure . Refused
     finish = pure . Finished
 
--- | Walk a body as 'Ecluse.Core.Registry.JsonStream.readJsonStream' reads one, from the lexer's first token.
+-- | Walk a body from the lexer's first token.
 readJsonWalk :: (Monad m) => BodyLimit -> (Cursor -> Step s) -> m ByteString -> m (Either LimitError (StreamResult s))
 readJsonWalk bound walk = readSteps (pure . runIdentity) bound (walk (Lexer.start BS.empty))
 

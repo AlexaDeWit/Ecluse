@@ -108,9 +108,8 @@ A release disappears when no file survives.
 Cargo and RubyGems listings carry no upstream artifact URL. Écluse builds each archive location from the
 validated native name, version and, for RubyGems, platform, so the same unsafe names fail that grammar instead.
 
-PyPI mirroring retains the supported file inventory and consumer metadata. Its worker extracts native
-upload fields from verified archives. [PyPI uploads and mirror state](@/docs/configuration.md#pypi-uploads-and-mirror-state)
-explains completion and recovery through partial copies.
+A PyPI mirror job copies every supported file of a version, and extracts native upload fields from the verified
+archives. [Mirror completion and recovery](@/docs/mirror-behaviour.md) explains partial copies and outages.
 
 ### npm mirror metadata
 

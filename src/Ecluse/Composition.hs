@@ -228,7 +228,6 @@ packumentDepsFor ctx adapter mount mcfg = do
             , pdMetadata = adapterMetadata adapter
             , pdArtifact = adapterArtifact adapter
             , pdEgressUrl = mkRegistryUrl
-            , pdMirrorState = Nothing
             , pdMetadataCompression = srvMetadataGzip (cfgServer app)
             }
 

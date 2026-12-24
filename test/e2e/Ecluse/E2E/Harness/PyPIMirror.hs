@@ -10,7 +10,6 @@ module Ecluse.E2E.Harness.PyPIMirror (
     withConfiguredNativeTarget,
     nativeApplication,
     UploadFault (..),
-    TargetFields (..),
     withNativeTarget,
     targetFiles,
     setUploadFault,
@@ -50,7 +49,6 @@ import UnliftIO.STM (checkSTM)
 
 import Ecluse.Core.Security.Limits (BodyLimit (PublishRequestBodyLimit), boundedRead)
 import Ecluse.E2E.Fixtures.PyPI.Mirror
-import Ecluse.E2E.Harness.Advisories (advisoryBucket, createAdvisoryBucket)
 import Ecluse.E2E.Harness.Container (withBridgeApplication)
 import Ecluse.E2E.Harness.Docker (withStubFault)
 import Ecluse.E2E.Harness.Stub (StubFault (PyPIMirrorBackend), StubRoute (PyPIMirror, PyPIPublic), nativeUploadLimit, stubUrl)
@@ -61,15 +59,11 @@ import Ecluse.Test.Poll (pollUntil)
 import Ecluse.Test.Registry.PyPI.Multipart (decodeUpload)
 import System.FilePath ((</>))
 
--- | Native targets can preserve upload fields or lose the richer public source fields.
-data TargetFields = PreserveUploadFields | ChangeSourceFields
-    deriving stock (Eq, Show)
-
 -- | Fail before storing a sibling or lose a reply after the target commits it.
 data UploadFault = AcceptUploads | HoldAfter Int | LoseNextReply
     deriving stock (Eq, Show)
 
--- | Observable physical files and parsed fields, independent of the product's state record.
+-- | Observable physical files and parsed fields, independent of the product.
 data NativeTarget = NativeTarget
     { ntPort :: Int
     , ntFiles :: TVar (Map Text ByteString)
@@ -86,14 +80,13 @@ data NativeTarget = NativeTarget
 data NativeTargetConfig = NativeTargetConfig
     { ntcBaseUrl :: Text
     , ntcAuthorization :: ByteString
-    , ntcFields :: TargetFields
     }
 
 -- | Bind the fixed mirror graph's target with its declared fixture credential.
-withNativeTarget :: TargetFields -> [Distribution] -> (NativeTarget -> IO a) -> IO a
-withNativeTarget fieldsMode =
+withNativeTarget :: [Distribution] -> (NativeTarget -> IO a) -> IO a
+withNativeTarget =
     withConfiguredNativeTarget
-        (NativeTargetConfig (stubUrl PyPIMirror) "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzc3dvcmQ=" fieldsMode)
+        (NativeTargetConfig (stubUrl PyPIMirror) "Basic Zml4dHVyZS11c2VyOmZpeHR1cmUtcGFzc3dvcmQ=")
 
 -- | Bind a configured native target on the bridge gateway behind its TLS route.
 withConfiguredNativeTarget :: NativeTargetConfig -> [Distribution] -> (NativeTarget -> IO a) -> IO a
@@ -240,7 +233,7 @@ validUpload distribution fields bytes =
     expected = distributionFields distribution
     values name = map snd . filter ((== name) . fst)
 
--- Native reads deliberately lose source fields and companions to exercise durable reconstruction.
+-- A target keeps the uploaded Python requirement. It has its own upload time, no yank and no metadata companion.
 targetIndex :: NativeTargetConfig -> Text -> [Distribution] -> Map Text ByteString -> Aeson.Value
 targetIndex config project expected files =
     object
@@ -251,9 +244,9 @@ targetIndex config project expected files =
                     [ "filename" .= distributionFilename distribution
                     , "url" .= (ntcBaseUrl config <> "simple/" <> project <> "/" <> distributionFilename distribution)
                     , "hashes" .= object ["sha256" .= hexSha256Of bytes]
-                    , "requires-python" .= (if ntcFields config == ChangeSourceFields then ">=99" else ">=3.8" :: Text)
-                    , "upload-time" .= (if ntcFields config == ChangeSourceFields then "2099-01-01T00:00:00Z" else "2020-01-01T00:00:00Z" :: Text)
-                    , "yanked" .= (if ntcFields config == ChangeSourceFields then Aeson.String "target changed the reason" else Aeson.Bool False)
+                    , "requires-python" .= (">=3.8" :: Text)
+                    , "upload-time" .= ("2020-01-01T00:00:00Z" :: Text)
+                    , "yanked" .= Aeson.Bool False
                     ]
                | distribution <- expected
                , distributionProject distribution == project
@@ -261,7 +254,7 @@ targetIndex config project expected files =
                ]
         ]
 
--- | Use the ordinary S3 emulator and an explicit native upload endpoint.
+-- | Mirror to the native target through its explicit upload endpoint.
 nativeMirrorConfig :: E2EConfig
 nativeMirrorConfig =
     defaultE2EConfig
@@ -272,7 +265,6 @@ nativeMirrorConfig =
             , ("OTEL_LOGS_EXPORTER", "none")
             , ("OTEL_EXPORTER_PROMETHEUS_HOST", "0.0.0.0")
             , ("OTEL_EXPORTER_PROMETHEUS_PORT", "9464")
-            , ("ECLUSE_MIRROR_STATE__URL", "s3://" <> advisoryBucket <> "/pypi-mirror")
             , ("ECLUSE_MOUNTS__PYPI__PRIVATE_UPSTREAM__REGISTRY__URL", stubUrl PyPIMirror)
             , ("ECLUSE_MOUNTS__PYPI__MIRROR_TARGET__REGISTRY__URL", stubUrl PyPIMirror)
             , ("ECLUSE_MOUNTS__PYPI__MIRROR_TARGET__REGISTRY__UPLOAD_URL", stubUrl PyPIMirror <> "legacy/")
@@ -283,26 +275,25 @@ nativeMirrorConfig =
 
 -- | Build the complete source graph and hold its native target behind the existing TLS route.
 withMirrorFixture :: GlobalDataPlane -> (NativeTarget -> [Distribution] -> IO a) -> IO a
-withMirrorFixture = withMirrorProjects ChangeSourceFields [mirrorRoot, mirrorDependency]
+withMirrorFixture = withMirrorProjects [mirrorRoot, mirrorDependency]
 
--- | Build isolated mirror projects and persist their state through the shared S3 emulator.
-withMirrorProjects :: TargetFields -> [Text] -> GlobalDataPlane -> (NativeTarget -> [Distribution] -> IO a) -> IO a
-withMirrorProjects fieldsMode projects plane action = do
+-- | Build isolated mirror projects.
+withMirrorProjects :: [Text] -> GlobalDataPlane -> (NativeTarget -> [Distribution] -> IO a) -> IO a
+withMirrorProjects projects plane action = do
     distributions <- buildNativeProjects (gdpWorkDir plane </> "pypi") projects
     for_ projects $ \project -> publishIndex plane project (distributionIndex (stubUrl PyPIPublic) project distributions)
-    withMirrorTarget fieldsMode plane distributions (`action` distributions)
+    withMirrorTarget plane distributions (`action` distributions)
 
 -- | Publish plain releases of one project, yanking each keyed version, behind a target that serves no yank.
 withReleaseProject :: Text -> [Text] -> Map Text Text -> GlobalDataPlane -> (NativeTarget -> [Distribution] -> IO a) -> IO a
 withReleaseProject project versions yanks plane action = do
     distributions <- concat <$> traverse (buildRelease (gdpWorkDir plane </> "pypi") project) versions
     publishIndex plane project (yankedIndex (stubUrl PyPIPublic) yanks project distributions)
-    withMirrorTarget PreserveUploadFields plane distributions (`action` distributions)
+    withMirrorTarget plane distributions (`action` distributions)
 
-withMirrorTarget :: TargetFields -> GlobalDataPlane -> [Distribution] -> (NativeTarget -> IO a) -> IO a
-withMirrorTarget fieldsMode plane distributions action = do
-    createAdvisoryBucket plane
-    withNativeTarget fieldsMode distributions $ \target ->
+withMirrorTarget :: GlobalDataPlane -> [Distribution] -> (NativeTarget -> IO a) -> IO a
+withMirrorTarget plane distributions action =
+    withNativeTarget distributions $ \target ->
         withStubFault plane (PyPIMirrorBackend (ntPort target) False) (action target)
 
 publishIndex :: GlobalDataPlane -> Text -> Aeson.Value -> IO ()

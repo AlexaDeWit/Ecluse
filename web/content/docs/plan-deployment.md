@@ -75,7 +75,7 @@ A proxy adds public metadata reads, so plan traffic across your organisation bef
 ## On AWS {#aws}
 
 CodeArtifact can provide the package repositories and SQS the durable mirror queue.
-S3 can hold advisories and the completion state for PyPI, Cargo, and RubyGems mirrors.
+S3 can hold the compiled advisories.
 
 Use EKS Pod Identity, IRSA, or an ECS task role for service credentials. The mirror worker mints its CodeArtifact write token. Client reads still use each caller's token.
 

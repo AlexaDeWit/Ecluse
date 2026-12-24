@@ -157,7 +157,7 @@ repositoryUrl = codeArtifactRepositoryUrl RubyGems
 storeInventory :: RubySweepStore -> IO (Map Text [Text])
 storeInventory store = codeArtifactInventory (rspControl (rssPlane store)) (rssRepository store)
 
--- | Whole native versions are independent of the product's retained mirror records.
+-- | Whole native versions come from actual physical files.
 storeVersions :: RubySweepStore -> Text -> IO [Text]
 storeVersions store = codeArtifactVersions (rspControl (rssPlane store)) (rssRepository store)
 

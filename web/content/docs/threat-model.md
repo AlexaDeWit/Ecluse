@@ -21,7 +21,7 @@ Edge access control and storage-layer scanning remain operator responsibilities.
 | Download a selected file | [Artifact downloads](#artifact-downloads) |
 | Publish an internal package | [First-party publication](#first-party-publication) |
 | Copy an admitted public version | [Mirror writes and completion](#mirror-writes-and-completion) |
-| Read a complete managed PyPI version | [PyPI inventory and companions](#pypi-inventory-and-companions) |
+| Read a complete managed PyPI version | [Half copies and outages](#half-copies-and-outages) |
 | Build advisory evidence | [Advisory ingestion and publication](#advisory-ingestion-and-publication) |
 | Load advisory evidence into each role | [Advisory distribution](#advisory-distribution) |
 | Remove denied copies from trusted stores | [Revocation and cleanup](#revocation-and-cleanup) |
@@ -70,21 +70,21 @@ Related threats: [package shadowing](#threat-6) and [misdirected publication cre
 ## Mirror writes and completion
 
 A queued trigger requests work, but it does not preserve an earlier policy decision.
-The worker checks current admission before new copying and proves completion from current target identities and retained companions.
+The worker checks current admission before new copying and proves completion from the target's own current listing.
 
-{{ diagram(name="mirror-completion", alt="The queue supplies a version trigger. The worker obtains admitted public files, retains expected identities, verifies bytes, uploads to B, and reads B again before acknowledging completion.") }}
+{{ diagram(name="mirror-completion", alt="The queue supplies a version trigger. The worker obtains admitted public files, compares them with what B holds, verifies bytes, uploads the missing files to B, and reads B again before acknowledging completion.") }}
 
 Related threats: [worker authority](#threat-7), [worker SSRF](#threat-14), [misdirected mirror credentials](#threat-22), and [advisory changes during transfer](#threat-110).
 
-## PyPI inventory and companions
+## Half copies and outages
 
 Physical uploads become visible one file at a time. Écluse lists the public registry's files of a half-copied version beside the held ones, and only the held ones while that registry is out.
-The retained state also preserves declared metadata companions and admitted source fields.
+The mirror repository is the only record of a copy, so losing nothing else can hide or stall a release.
 
-{{ diagram(name="pypi-inventory", alt="After caller-authorised private metadata, the proxy reads retained expected identities and companions. It lists the public release with the files the mirror holds, or the held files alone while the public registry is out.") }}
+{{ diagram(name="pypi-inventory", alt="The proxy reads private metadata under the caller's credential and public metadata anonymously. It lists the public release with the files the mirror holds, or the held files alone while the public registry is out.") }}
 
-Related threats: [worker and state authority](#threat-7) and [rejected artifact entries](#threat-116).
-[PyPI uploads and mirror state](@/docs/configuration.md#pypi-uploads-and-mirror-state) describes recovery from partial copies and the durability contract.
+Related threats: [worker authority](#threat-7) and [rejected artifact entries](#threat-116).
+[Mirror completion and recovery](@/docs/mirror-behaviour.md) describes recovery from partial copies.
 
 ## Advisory ingestion and publication
 

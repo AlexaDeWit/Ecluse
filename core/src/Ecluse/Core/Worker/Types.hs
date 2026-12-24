@@ -9,8 +9,8 @@ module Ecluse.Core.Worker.Types (
     -- * The runtime and its policy bundles
     WorkerRuntime (..),
     WorkerPolicy (..),
-    WorkerMirrorState (..),
-    WorkerStateBudget (..),
+    WorkerAdmission (..),
+    WorkerBudget (..),
     WorkerPolicies,
 
     -- * The worker monad
@@ -29,8 +29,6 @@ import UnliftIO (MonadUnliftIO)
 
 import Ecluse.Core.Ecosystem (Ecosystem)
 import Ecluse.Core.Fault (TransportFault)
-import Ecluse.Core.Mirror.State (MirrorState, StateCharge, StateTarget)
-import Ecluse.Core.Mirror.State.Format (MirrorStateFormat)
 import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Package.Integrity (MinIntegrity)
 import Ecluse.Core.Queue (MirrorJob (jobPackage, jobVersion), MirrorQueue)
@@ -71,7 +69,7 @@ data WorkerRuntime = WorkerRuntime
 data WorkerPolicy = WorkerPolicy
     { wpFirstParty :: PackageName -> Bool
     -- ^ Whether a name belongs to a namespace this deployment owns.
-    , wpResolveVersion :: StateCharge -> PackageName -> Version -> IO VersionEvaluation
+    , wpResolveVersion :: (Int -> IO ()) -> PackageName -> Version -> IO VersionEvaluation
     -- ^ Resolve through the guarded public origin, charging retained source fields before parsing.
     , wpRules :: [PreparedRule]
     -- ^ The prepared rule set re-evaluated against the resolved version.
@@ -85,34 +83,25 @@ data WorkerPolicy = WorkerPolicy
     -- ^ The mount ecosystem's artifact capability. A job's @GET@ rides its by-URL member.
     , wpPublish :: MirrorPublish
     -- ^ Bind inventory reads and publication to the mount's declared mirror target.
-    , wpMirrorFormat :: MirrorStateFormat
-    -- ^ How the mount's mirror records keep its adapter's read data, durable or not.
     , wpArtifactLimits :: Limits
     -- ^ Bound artifact downloads by the memory plan's mirror-artifact allocation.
-    , wpMirrorState :: Maybe WorkerMirrorState
-    -- ^ Durable inventory storage within the worker admission reservation.
+    , wpAdmission :: Maybe WorkerAdmission
+    -- ^ The memory reservation a job's reads and bytes pay into, where the ecosystem meters them.
     , wpNow :: IO UTCTime
     -- ^ Wall-clock now for the rules, injected so the quarantine rule is deterministic.
     }
 
--- | Composition owns the admission ticket until the managed job returns.
-data WorkerMirrorState = WorkerMirrorState
-    { wmsStore :: MirrorState
-    , wmsTarget :: StateTarget
-    , wmsLimits :: Limits
-    , wmsWithinBudget :: forall a. (WorkerStateBudget -> IO a) -> IO (Maybe a)
-    -- ^ Keep all admission regions alive until final proof finishes.
+-- | Runs one job within the process's memory admission. 'Nothing' is a refused reservation.
+newtype WorkerAdmission = WorkerAdmission
+    { withinWorkerBudget :: forall a. (WorkerBudget -> IO a) -> IO (Maybe a)
     }
 
--- | Independent regions keep transient work separate from overlapping records, source bytes and archive data.
-data WorkerStateBudget = WorkerStateBudget
-    { wsbState :: StateCharge
-    , wsbRecords :: StateCharge
-    , wsbCompanions :: StateCharge
-    , wsbArtifacts :: StateCharge
-    , wsbArchive :: StateCharge
-    , wsbSource :: StateCharge
-    , wsbTargets :: StateCharge
+-- | Independent charge regions, because a job's source fields, target inventories, artifact bytes and archive data overlap.
+data WorkerBudget = WorkerBudget
+    { wbArtifacts :: Int -> IO ()
+    , wbArchive :: Int -> IO ()
+    , wbSource :: Int -> IO ()
+    , wbTargets :: Int -> IO ()
     }
 
 -- | Key bundles by ecosystem. Jobs without a bundle are dropped without publication.

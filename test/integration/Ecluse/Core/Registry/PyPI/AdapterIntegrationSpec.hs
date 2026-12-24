@@ -27,11 +27,9 @@ import UnliftIO (tryAny)
 
 import Ecluse.Core.Credential (mkSecret)
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
-import Ecluse.Core.Mirror.State (StateRead (StateAbsent), stateTarget)
 import Ecluse.Core.Package (HashAlg (SHA512))
 import Ecluse.Core.Package.Integrity (mkMinIntegrity, mkMinTrustedIntegrity)
 import Ecluse.Core.Queue (MirrorQueue (enqueue))
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Rule (AllowIfOlderThan, DenyIfYanked))
 import Ecluse.Core.Security (Limits (progressFloor), mkProgressFloor)
@@ -50,7 +48,6 @@ import Ecluse.Server.Pipeline.TestSupport (getPath, getPathWith, postPath, proxy
 import Ecluse.Test.Contract.Serving (servingContract)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Json (asObject, fieldAt, textAtPath, withKeys)
-import Ecluse.Test.Mirror.State (mirrorViewWith)
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Rules (admissionOnly, atDefaultPrecedence, inertRuleDeps)
@@ -573,16 +570,6 @@ privateAdmissionSpec = describe "private index admission scope" $ do
                 simpleStatus response `shouldBe` status503
                 readIORef privateCredentials `shouldReturn` [Just basicCredential]
                 privateHits proxy `shouldReturn` []
-
-    it (caseLabel "integration/pypi/native-045" "refuses managed selection before reading the private index or mirror state") $
-        withPrivatePyPIProxy privateIndexOnItself $ \proxy -> do
-            stateReads <- newIORef (0 :: Int)
-            mirror <- mirrorViewWith pypiStateFormat pypiMirrorDocuments (stateTarget "https://private.example.test") (\_ _ -> modifyIORef' stateReads (+ 1) $> Right StateAbsent)
-            steerMeter (proxyMemory proxy) 0 Calm
-            response <- getPathWith [clientCredential] sdistPath (proxyWithDeps proxy (\deps -> deps{pdMirrorState = Just mirror}))
-            simpleStatus response `shouldBe` status503
-            privateHits proxy `shouldReturn` []
-            readIORef stateReads `shouldReturn` 0
 
 getIndex :: Application -> IO SResponse
 getIndex = getPath "/pypi/simple/requests"

@@ -102,7 +102,6 @@ npmPublishCodec presentation =
     PublishCodec
         { pcPrepareSource = prepareNpmSource
         , pcPrepareUpload = \_ _ _ inventory metadata file bytes -> pure (prepareNpmUpload inventory metadata file bytes)
-        , pcMirrorCompanion = Nothing
         , pcNativeComplete = nativeNpmComplete
         , pcBuildsFromSource = \_ _ _ -> False
         , pcTargetRead = presentedRead readAs prepareNpmRead

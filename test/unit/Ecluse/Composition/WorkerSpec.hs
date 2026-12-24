@@ -14,13 +14,11 @@ import UnliftIO.Exception (throwIO)
 
 import Ecluse.Composition (PublishTarget (ptEcosystem, ptMirrorUrl, ptUploadUrl), planMounts, planPublishTargets)
 import Ecluse.Composition.MirrorRole (MirrorMintPlan (MintMirrorWrite))
-import Ecluse.Composition.MirrorState (MirrorStateBinding (MirrorStateBinding))
 import Ecluse.Composition.Support (cargoMirrorEnv, expectConfig, expectProviders, expectValidated, fixedNow, overrideEnv, pypiMirrorEnv, scopedName, staticEnvVars, testLimits)
-import Ecluse.Composition.Worker (mirrorTransportFor, workerPoliciesWithState)
+import Ecluse.Composition.Worker (mirrorTransportFor, workerPolicies)
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
 import Ecluse.Core.Fault (RetryAfter (RetryAfter))
-import Ecluse.Core.Mirror.State (MirrorState (..), stateTarget)
 import Ecluse.Core.Package (Artifact (artFilename, artUrl), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName)
 import Ecluse.Core.Package.Admission (ArtifactAdmission (AdmissionDenied))
 import Ecluse.Core.Registry.CachedDocument (pypiSimpleCached)
@@ -28,21 +26,17 @@ import Ecluse.Core.Registry.Cargo.Request (cargoArtifactHosts)
 import Ecluse.Core.Registry.Metadata (VersionDoc (vdDetails, vdRaw), VersionEvaluation (VersionCooling, VersionPresent))
 import Ecluse.Core.Registry.Publish (MirrorPublish (mpProbeInventory), MirrorTransport (ptLimits))
 import Ecluse.Core.Registry.PyPI.Document (simpleEnvelope, simpleFiles)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
 import Ecluse.Core.Registry.PyPI.Request (pypiArtifactHosts)
 import Ecluse.Core.Rules.Types (EvalContext (EvalContext))
 import Ecluse.Core.Security (Limits (maxMetadataBytes, maxMirrorArtifactBytes, progressFloor), defaultLimits, mkProgressFloor)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Admission.Meter (MeterSettings (MeterSettings), meterSnapshot, newMemoryMeter)
 import Ecluse.Core.Server.Admission.Types (MeterSnapshot (snChargedBytes))
-import Ecluse.Core.Server.Cache (StoreBudget (StoreBudget))
-import Ecluse.Core.Server.Cache.Backend.Local (newLocalPool)
 import Ecluse.Core.Server.Context (MountBinding (bindingPackumentDeps), PackumentDeps (pdFirstParty, pdLimits, pdMinIntegrity, pdUpstreams))
-import Ecluse.Core.Server.MirrorView (newMirrorRetention, newMirrorView)
 import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit), mountUpstreams)
 import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
-import Ecluse.Core.Worker (WorkerPolicy (wpArtifactLimits, wpFirstParty, wpMinIntegrity, wpMirrorState, wpNow, wpPublish, wpResolveVersion, wpRules))
-import Ecluse.Core.Worker.Types (WorkerMirrorState (..), WorkerStateBudget (..))
+import Ecluse.Core.Worker (WorkerPolicy (wpAdmission, wpArtifactLimits, wpFirstParty, wpMinIntegrity, wpNow, wpPublish, wpResolveVersion, wpRules))
+import Ecluse.Core.Worker.Types (WorkerAdmission (..), WorkerBudget (..))
 import Ecluse.Runtime.Env (Env (envMemoryMeter, envPublicControl))
 import Ecluse.Runtime.Test.Support (newTestEnv)
 import Ecluse.Service (mountBindingFor)
@@ -61,11 +55,11 @@ spec :: Spec
 spec = do
     pypiCapabilitiesSpec
     cargoCapabilitiesSpec
-    managedBudgetSpec
+    workerBudgetSpec
     policyInputsSpec
 
 policyInputsSpec :: Spec
-policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
+policyInputsSpec = describe "workerPolicies policy inputs" $ do
     it "reuses npm's selected release cache anonymously across worker jobs" $ do
         sourceBody <- newIORef "{}"
         withRoutedStubIO (const ((status200,[],) <$> readIORef sourceBody)) $ \source -> withSweeper $ \deadlines -> do
@@ -79,7 +73,7 @@ policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
                 initial = stubBaseUrl source <> "/thing/-/thing-1.0.0.tgz"
                 replacement = stubBaseUrl source <> "/changed/thing-1.0.0.tgz"
                 document location = encode (packumentValue "thing" "1.0.0" [("1.0.0", versionValue (versionSpec "thing" "1.0.0" location))] ["1.0.0" .= ("2020-01-01T00:00:00Z" :: Text)] [])
-            policy <- maybe (fail "missing composed npm policy") pure (Map.lookup Npm (workerPoliciesWithState env Map.empty (map bind bindings) targets testArtifactCap))
+            policy <- maybe (fail "missing composed npm policy") pure (Map.lookup Npm (workerPolicies env (map bind bindings) targets testArtifactCap))
             let resolve =
                     wpResolveVersion policy (const pass) thingName v1_0_0 >>= \case
                         VersionPresent doc _ -> map artUrl (toList (pkgArtifacts (vdDetails doc))) `shouldBe` [initial]
@@ -95,14 +89,14 @@ policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
 
     it "builds one bundle per served mount, keyed by its ecosystem" $ withSweeper $ \deadlines -> do
         (env, bindings, targets) <- composedFixtures deadlines
-        Map.keys (workerPoliciesWithState env Map.empty bindings targets testArtifactCap) `shouldBe` [Npm]
+        Map.keys (workerPolicies env bindings targets testArtifactCap) `shouldBe` [Npm]
 
     it "reuses the mount's own serve-side policy inputs on the bundle" $ withSweeper $ \deadlines -> do
         (env, bindings, targets) <- composedFixtures deadlines
         deps <- case bindings of
             [binding] -> pure (bindingPackumentDeps binding)
             _ -> fail "expected exactly one served binding"
-        case Map.lookup Npm (workerPoliciesWithState env Map.empty bindings targets testArtifactCap) of
+        case Map.lookup Npm (workerPolicies env bindings targets testArtifactCap) of
             Nothing -> expectationFailure "expected an npm bundle"
             Just policy -> do
                 wpMinIntegrity policy `shouldBe` pdMinIntegrity deps
@@ -114,7 +108,7 @@ policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
         deps <- case bindings of
             [binding] -> pure (bindingPackumentDeps binding)
             _ -> fail "expected exactly one served binding"
-        case Map.lookup Npm (workerPoliciesWithState env Map.empty bindings targets testArtifactCap) of
+        case Map.lookup Npm (workerPolicies env bindings targets testArtifactCap) of
             Nothing -> expectationFailure "expected an npm bundle"
             Just policy -> do
                 map (wpFirstParty policy) names `shouldBe` [True, False, False]
@@ -124,7 +118,7 @@ policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
         -- The pin below the deny would admit the version to a reader of the revocation rules alone.
         let rules = "{\"withdrawn\":{\"type\":\"DenyByIdentity\",\"identity\":\"thing\",\"appliesTo\":[\"admission\"]},\"pin\":{\"type\":\"AllowByIdentity\",\"identity\":\"thing\"}}"
         (env, bindings, targets) <- composedFixturesFrom deadlines (overrideEnv "ECLUSE_RULES" rules staticEnvVars) testLimits
-        case Map.lookup Npm (workerPoliciesWithState env Map.empty bindings targets testArtifactCap) of
+        case Map.lookup Npm (workerPolicies env bindings targets testArtifactCap) of
             Nothing -> expectationFailure "expected an npm bundle"
             Just policy -> do
                 now <- wpNow policy
@@ -135,11 +129,11 @@ policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
 
     it "contributes no bundle for an ecosystem without a resolved publish target" $ withSweeper $ \deadlines -> do
         (env, bindings, _) <- composedFixtures deadlines
-        Map.keys (workerPoliciesWithState env Map.empty bindings [] testArtifactCap) `shouldBe` []
+        Map.keys (workerPolicies env bindings [] testArtifactCap) `shouldBe` []
 
     it "sizes the bundle's artifact fetch cap from the supplied plan value" $ withSweeper $ \deadlines -> do
         (env, bindings, targets) <- composedFixtures deadlines
-        case Map.lookup Npm (workerPoliciesWithState env Map.empty bindings targets testArtifactCap) of
+        case Map.lookup Npm (workerPolicies env bindings targets testArtifactCap) of
             Nothing -> expectationFailure "expected an npm bundle"
             Just policy -> maxMirrorArtifactBytes (wpArtifactLimits policy) `shouldBe` testArtifactCap
 
@@ -158,7 +152,7 @@ policyInputsSpec = describe "workerPoliciesWithState policy inputs" $ do
     it "fetches a job's artifact under the mount's own progress floor, not the default one" $ withSweeper $ \deadlines -> do
         tightFloor <- either (fail . show) pure (mkProgressFloor 50 5 4096)
         (env, bindings, targets) <- composedFixturesWith deadlines defaultLimits{progressFloor = tightFloor}
-        case Map.lookup Npm (workerPoliciesWithState env Map.empty bindings targets testArtifactCap) of
+        case Map.lookup Npm (workerPolicies env bindings targets testArtifactCap) of
             Nothing -> expectationFailure "expected an npm bundle"
             Just policy -> do
                 progressFloor (wpArtifactLimits policy) `shouldBe` tightFloor
@@ -220,7 +214,7 @@ cargoCapabilitiesSpec = describe "composed Cargo worker capabilities" $
             let bind mount = mount{bindingPackumentDeps = deps{pdUpstreams = mountUpstreams cargoArtifactHosts Nothing (loopbackRegistryUrl (stubBaseUrl source)) (MirrorOnAdmit (loopbackRegistryUrl "http://mirror.test"))}}
                   where
                     deps = bindingPackumentDeps mount
-            policy <- maybe (fail "missing composed Cargo policy") pure (Map.lookup Cargo (workerPoliciesWithState env Map.empty (map bind bindings) targets testArtifactCap))
+            policy <- maybe (fail "missing composed Cargo policy") pure (Map.lookup Cargo (workerPolicies env (map bind bindings) targets testArtifactCap))
             charges <- newIORef ([] :: [Int])
             let resolve = do
                     writeIORef charges []
@@ -233,15 +227,13 @@ cargoCapabilitiesSpec = describe "composed Cargo worker capabilities" $
             length requests `shouldBe` 2
             map (headerValue "Authorization") requests `shouldBe` replicate 2 Nothing
 
-managedBudgetSpec :: Spec
-managedBudgetSpec = describe "composed managed worker budget" $ do
+workerBudgetSpec :: Spec
+workerBudgetSpec = describe "composed worker budget" $ do
     it "charges overlapping regions separately and returns the ticket after success" $ withSweeper $ \deadlines -> do
-        (env, binding) <- composedManagedBudget deadlines 1000
+        (env, admission) <- composedBudget deadlines 1000
         let charged = snChargedBytes <$> meterSnapshot (envMemoryMeter env)
-        wmsTarget binding `shouldBe` stateTarget "https://target.example.test/"
-        wmsLimits binding `shouldBe` testLimits{maxMirrorArtifactBytes = testArtifactCap}
-        wmsWithinBudget
-            binding
+        withinWorkerBudget
+            admission
             ( \budget -> do
                 charged `shouldReturn` 1
                 for_ (zip [1 ..] (budgetRegions budget)) $ \(position, region) -> do
@@ -250,36 +242,36 @@ managedBudgetSpec = describe "composed managed worker budget" $ do
                     region 5
                     region 10
                     charged `shouldReturn` position * 10
-                wsbState budget 20
-                charged `shouldReturn` 80
+                wbArtifacts budget 20
+                charged `shouldReturn` 50
                 pure "completed"
             )
             `shouldReturn` Just ("completed" :: Text)
         charged `shouldReturn` 0
-        wmsWithinBudget binding (const charged) `shouldReturn` Just 1
+        withinWorkerBudget admission (const charged) `shouldReturn` Just 1
         charged `shouldReturn` 0
 
-    it "returns the ticket when the managed action throws its typed failure" $ withSweeper $ \deadlines -> do
-        (env, binding) <- composedManagedBudget deadlines 1000
+    it "returns the ticket when the action throws its typed failure" $ withSweeper $ \deadlines -> do
+        (env, admission) <- composedBudget deadlines 1000
         reached <- newIORef False
-        let escaped = TestContractEscape "managed action escaped"
-        wmsWithinBudget
-            binding
+        let escaped = TestContractEscape "action escaped"
+        withinWorkerBudget
+            admission
             ( \budget -> do
                 traverse_ ($ 10) (budgetRegions budget)
-                snChargedBytes <$> meterSnapshot (envMemoryMeter env) `shouldReturn` 70
+                snChargedBytes <$> meterSnapshot (envMemoryMeter env) `shouldReturn` 40
                 writeIORef reached True
                 throwIO escaped :: IO ()
             )
             `shouldThrow` (== escaped)
         readIORef reached `shouldReturn` True
         snChargedBytes <$> meterSnapshot (envMemoryMeter env) `shouldReturn` 0
-        wmsWithinBudget binding (\_ -> pure ()) `shouldReturn` Just ()
+        withinWorkerBudget admission (\_ -> pure ()) `shouldReturn` Just ()
 
-    it "refuses entry without reaching the managed action when no ticket fits" $ withSweeper $ \deadlines -> do
-        (env, binding) <- composedManagedBudget deadlines 0
+    it "refuses entry without reaching the action when no ticket fits" $ withSweeper $ \deadlines -> do
+        (env, admission) <- composedBudget deadlines 0
         reached <- newIORef False
-        wmsWithinBudget binding (\_ -> writeIORef reached True) `shouldReturn` Nothing
+        withinWorkerBudget admission (\_ -> writeIORef reached True) `shouldReturn` Nothing
         readIORef reached `shouldReturn` False
         snChargedBytes <$> meterSnapshot (envMemoryMeter env) `shouldReturn` 0
 
@@ -294,34 +286,23 @@ composedPyPIAtWith deadlines changeEnv source target = do
             deps = bindingPackumentDeps mount
         retarget publish = publish{ptMirrorUrl = loopbackRegistryUrl target, ptUploadUrl = loopbackRegistryUrl (target <> "/legacy/")}
     maybe (fail "missing composed PyPI policy") pure $
-        Map.lookup PyPI (workerPoliciesWithState (changeEnv env) Map.empty (map bind bindings) (map retarget targets) testArtifactCap)
+        Map.lookup PyPI (workerPolicies (changeEnv env) (map bind bindings) (map retarget targets) testArtifactCap)
 
-composedManagedBudget :: Deadlines -> Int -> IO (Env, WorkerMirrorState)
-composedManagedBudget deadlines allowance = do
+composedBudget :: Deadlines -> Int -> IO (Env, WorkerAdmission)
+composedBudget deadlines allowance = do
     (original, bindings, targets) <- composedFixturesFrom deadlines pypiMirrorEnv testLimits
     meter <- newMemoryMeter deadlines (MeterSettings allowance 1 0 0)
-    pool <- newLocalPool 1 1024
-    retention <- newMirrorRetention pool 60 (StoreBudget 0 0)
     let env = original{envMemoryMeter = meter}
-        target = stateTarget "https://target.example.test/"
-        unexpected :: IO a
-        unexpected = throwIO (TestContractEscape "budget test reached durable storage")
-        store = MirrorState (\_ _ _ -> unexpected) (\_ _ _ _ -> unexpected) (\_ _ -> unexpected) (\_ _ -> unexpected)
-        view = newMirrorView testLimits target store retention pypiStateFormat pypiMirrorDocuments
-        states = Map.singleton PyPI (MirrorStateBinding store target view)
-        policy = Map.lookup PyPI (workerPoliciesWithState env states bindings targets testArtifactCap)
-    binding <- maybe (fail "missing composed managed PyPI policy") pure (policy >>= wpMirrorState)
-    pure (env, binding)
+        policy = Map.lookup PyPI (workerPolicies env bindings targets testArtifactCap)
+    admission <- maybe (fail "missing composed PyPI admission") pure (policy >>= wpAdmission)
+    pure (env, admission)
 
-budgetRegions :: WorkerStateBudget -> [Int -> IO ()]
+budgetRegions :: WorkerBudget -> [Int -> IO ()]
 budgetRegions budget =
-    [ wsbState budget
-    , wsbRecords budget
-    , wsbCompanions budget
-    , wsbArtifacts budget
-    , wsbArchive budget
-    , wsbSource budget
-    , wsbTargets budget
+    [ wbArtifacts budget
+    , wbArchive budget
+    , wbSource budget
+    , wbTargets budget
     ]
 
 firstPartyEnvVars :: [(String, String)]

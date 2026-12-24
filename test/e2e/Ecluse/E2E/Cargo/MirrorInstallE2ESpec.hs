@@ -43,13 +43,12 @@ type CargoCoordinates = [(Text, Text)]
 cargoCoordinates :: CargoCoordinates
 cargoCoordinates = sort [(crateName spec, crateVersion spec) | spec <- cargoCrates]
 
--- | Durable mirror state uses the ordinary S3 emulator. The private upstream reads the mirror target, as it must include it.
+-- | The private upstream reads the mirror target, as it must include it.
 cargoMirrorConfig :: E2EConfig
 cargoMirrorConfig =
     defaultE2EConfig
         { ecExtraEnv =
-            [ ("ECLUSE_MIRROR_STATE__URL", "s3://" <> advisoryBucket <> "/cargo-mirror")
-            , ("ECLUSE_MOUNTS__CARGO__PRIVATE_UPSTREAM__REGISTRY__URL", stubUrl CargoMirror)
+            [ ("ECLUSE_MOUNTS__CARGO__PRIVATE_UPSTREAM__REGISTRY__URL", stubUrl CargoMirror)
             , ("ECLUSE_MOUNTS__CARGO__MIRROR_TARGET__REGISTRY__URL", stubUrl CargoMirror)
             , ("ECLUSE_MOUNTS__CARGO__MIRROR_TARGET__REGISTRY__UPLOAD_URL", T.dropWhileEnd (== '/') (stubUrl CargoMirror))
             , ("ECLUSE_MOUNTS__CARGO__MIRROR_TARGET__REGISTRY__TOKEN", cargoRegistryToken)
@@ -57,10 +56,9 @@ cargoMirrorConfig =
                 <> ministackAwsEnv
         }
 
--- | Keep the target, remote state and original archives alive across product restarts.
+-- | Keep the target and original archives alive across product restarts.
 withCargoMirrorFixture :: GlobalDataPlane -> (CargoRegistry -> [CargoRelease] -> IO a) -> IO a
 withCargoMirrorFixture plane action = do
-    createAdvisoryBucket plane
     releases <- cargoFixtureReleases
     withCargoRegistry $ \registry ->
         withStubFault plane (CargoBackend (registryPort registry) False) (action registry releases)

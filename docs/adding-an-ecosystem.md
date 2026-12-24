@@ -40,7 +40,7 @@ npm's owner and unpublish writes under `/-rev/` are not routed yet and still ans
 Every name in a queue message or a store listing goes through the ecosystem's own name grammar before Écluse acts on it.
 The SQS mirror job reader and the CodeArtifact listing reader each switch on the ecosystem, so a new ecosystem adds an arm to each.
 The SQS reader's refusal keeps the parse error, and the CodeArtifact reader's names the ecosystem.
-Beside a private `404`, a recorded name is served from the public registry as an unrecorded one is, or answers `404` when that lacks it too, and `503` during a public outage. (#1939)
+Beside a private `404`, a name is served from the public registry, or answers `404` when that lacks it too, and `503` during a public outage. (#1939)
 
 A native publish codec also says which file of a version a client builds from (`pcBuildsFromSource`), so the worker copies it last.
 
@@ -123,7 +123,7 @@ A full listing read that keeps many small entries binds the origin's `ocChargeFu
 Discovery-based adapters prepare the pure `EcosystemRead` under the selected origin's existing authority.
 Prepare private reads after caller authentication and service reads after credential minting. Do not perform discovery at boot.
 Declare `AdmittedIndexedArtifactLocation` when private artifact selection requires discovery or a native workspace reservation.
-It requires metadata admission before the lookup. `IndexedArtifactLocation` retains static private lookups outside admission unless managed mirror state requires it.
+It requires metadata admission before the lookup. `IndexedArtifactLocation` retains static private lookups outside admission.
 [Metadata.Fetch](../core/src/Ecluse/Core/Registry/Metadata/Fetch.hs) owns the response lifetime, transport errors, tracing, full-read charge, source digest, and manifest.
 The adapter supplies requests, full and selected walks, and their finishes.
 Use the same production reader with held chunks for deterministic fixtures.
@@ -181,14 +181,8 @@ The shared worker owns orchestration over the complete version.
 [MirrorUpload](../core/src/Ecluse/Core/Registry/MirrorUpload.hs) carries checked membership and verified file facts, paired with required native metadata.
 Do not add a dormant codec or publish helper without an active caller.
 
-Declare `AdapterPublish.publishMirrorRequirements`, `publishUploadEndpoint` and `publishIdentity` in [Adapter.Capability](../core/src/Ecluse/Core/Registry/Adapter/Capability.hs).
-`MirrorRequirements` selects cached or charged worker reads and native or durable version state.
-It also carries the format's [MirrorStateFormat](../core/src/Ecluse/Core/Mirror/State/Format.hs), which every mirroring adapter declares beside its read format.
-The format says how mirror state stores, decodes, charges and weighs the retained read data, which project fields a record keeps once, and which files need a metadata companion.
-Durable version state also carries the format's [MirrorDocuments](../core/src/Ecluse/Core/Mirror/Documents.hs): the restore, ordering, entry rekeying and listing assembly of managed documents.
-Composition binds the state format to the mount's state store, mirror view and worker, and the documents to the mirror view. Mirror state names no ecosystem.
-Pin a new format's record bytes, decode charges and weights in the [state codec spec](../core/test/unit/Ecluse/Core/Mirror/State/CodecSpec.hs).
-Boot refuses a mirror target whose codec prepares native companions where the format requires none, or omits them where it requires them.
+Declare `AdapterPublish.publishWorkerRead`, `publishUploadEndpoint` and `publishIdentity` in [Adapter.Capability](../core/src/Ecluse/Core/Registry/Adapter/Capability.hs).
+`WorkerMetadataRead` selects cached or charged worker reads. A charged one also gives the worker its memory admission.
 `UploadEndpointRequirement` declares whether both write targets upload at the read root or at a separate `uploadUrl`.
 The configuration load reads it to require `uploadUrl` or refuse it.
 `UploadIdentityRequirement` declares token-only or named identity for static credentials.
@@ -202,31 +196,29 @@ Use `relayPublishRequest` in [Publish](../core/src/Ecluse/Core/Registry/Publish/
 
 | Responsibility | Reuse | Native work |
 |---|---|---|
-| Mirror input | Complete version inventory and verified file identities | Retained read data and required upload metadata |
+| Mirror input | Complete version inventory and verified file identities | Source fields and required upload metadata |
 | Copying and retries | Worker orchestration and existing authority limits | Native target reads and upload outcomes |
 | Completion | Expected membership and complete-view checks | Document which target facts prove every file exists |
-| Restart and outage | Existing [mirror state](../core/src/Ecluse/Core/Mirror/State.hs) where required | Preserve the source fields needed for later native reads, and declare the state format and how retained documents restore |
+| Restart and outage | The target's own inventory, compared with the public release again | State which fields the target can lose, because an outage listing shows the target's |
 | First-party publish | [Publish pipeline](../core/src/Ecluse/Core/Server/Pipeline/Publish.hs), bounded body, identity guard | Body framing, identity claims, content type, allowed methods, reply semantics |
 | Dredger | [Store maintenance interface](../core/src/Ecluse/Core/Registry/Maintenance.hs), policy, consent, deletion cap | Supported inventory and deletion operations from protocol or backend |
 | Telemetry | Existing spans and observations around the shared paths | Native outcomes through the same observations |
 
 A request for one file triggers the complete version, not that client's file subset.
 A target version name, successful upload, conflict response, or one present file does not prove completion.
-Preserve the complete authorised view during incremental uploads, or return explicit unavailability.
+List a half copy in full while the public registry can be read, and list what the mirror holds while it cannot.
 Completion must survive restart and permit completed private reads during public-source outage.
-These settled requirements come from [#1133](https://github.com/AlexaDeWit/Ecluse/issues/1133) and [#1639](https://github.com/AlexaDeWit/Ecluse/issues/1639).
+These settled requirements come from [#1133](https://github.com/AlexaDeWit/Ecluse/issues/1133) and [#1639](https://github.com/AlexaDeWit/Ecluse/issues/1639), as later ruled there.
 They do not promise atomic visibility to consumers that bypass Écluse.
 
-npm is the one-tarball instance. PyPI includes every wheel, sdist, and declared metadata companion required by its contract.
-Cargo pairs one verified archive with its retained original index row and source identity.
-Native target publication cannot prove those source fields. See [Cargo integration](architecture/registry-model.md#cargo-integration).
+npm is the one-tarball instance. PyPI includes every wheel and sdist of the version.
+Cargo pairs one verified archive with its index row.
+Native target publication can lose fields of that row. See [Cargo integration](architecture/registry-model.md#cargo-integration).
 Native archive extraction and publication formats stay separate when their meanings differ.
 Each mirroring adapter declares a [MirrorReadFormat](../core/src/Ecluse/Core/Registry/MirrorUpload/Internal.hs) in its own `Mirror` module, with a pattern synonym that wraps and matches its `MirrorReadData`.
-The format restores the retained native source document without encoding or reparsing, pairs it with an admitted snapshot, restricts it to selected coordinates, and validates it against the admitted facts.
+The format pairs the native source document with an admitted snapshot, restricts it to selected coordinates, and validates it against the admitted facts.
 Shared mirror code checks the ecosystem first and names no format, so a new ecosystem adds no constructor or branch there.
 Pin a new format's pairing, matching and refusals in the [mirror upload spec](../core/test/unit/Ecluse/Core/Registry/MirrorUpload/InternalSpec.hs).
-The [state codec](../core/src/Ecluse/Core/Mirror/State/Codec.hs) persists and restores native payloads through the declared state format.
-A durable-state declaration does not add another protocol's source reconstruction or completion proof.
 Neither the worker nor a completion mechanism gains Dredger's deletion authority.
 
 ## 7. Register evidence in the existing test system

@@ -20,10 +20,6 @@ import Test.Hspec
 
 import Ecluse.Core.Credential (mkSecret)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
-import Ecluse.Core.Mirror.State (ProjectMirrorRecord, StateRead (..), StateTarget, stateTarget)
-import Ecluse.Core.Mirror.State.Internal (StateRevision (..))
-import Ecluse.Core.Package (PackageName, mkPackageName)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoMirrorDocuments, cargoStateFormat)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Rule (AllowIfOlderThan, DenyExternalDependencies))
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
@@ -37,7 +33,6 @@ import Ecluse.Server.Pipeline.TestSupport (getPath, getPathWith, newTestEnvWithQ
 import Ecluse.Test.Contract.Catalogue (caseLabel)
 import Ecluse.Test.Contract.Serving (servingContract)
 import Ecluse.Test.Deadline (withSweeper)
-import Ecluse.Test.Mirror.State (cargoMirrorRecord, mirrorViewWith)
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Registry.Cargo.Fixtures qualified as Fixture
@@ -252,23 +247,21 @@ isolationSpec = describe "native source isolation" $ do
             simpleStatus archive `shouldBe` status200
             toStrict (simpleBody archive) `shouldBe` archiveBytes
             publicCalls proxy >>= (`shouldSatisfy` (not . null))
-    native "017" "serves unrecorded private rows as trusted content when no project source state exists" $
+    native "017" "serves private rows as trusted content when the public registry has no such crate" $
         withCargoProxy defaultReply (const (status404, [], "")) $ \proxy -> do
-            view <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> pure (Right StateAbsent))
-            let app = proxyWith proxy (\deps -> deps{pdMirrorState = Just view})
+            let app = proxyApp proxy
             listing <- getPath indexPath app
             observedRows listing `shouldReturn` [nativeRecord "1.2.3"]
             archive <- getPath archivePath app
             simpleStatus archive `shouldBe` status200
             toStrict (simpleBody archive) `shouldBe` archiveBytes
-    native "026" "serves unrecorded private rows while public evidence is unavailable" $ do
+    native "026" "serves private rows while the public registry is unavailable" $ do
         let unavailableIndex captured
                 | capPath captured == "/index/th/in/thing" = (status503, [], "public index unavailable")
                 | otherwise = defaultReply captured
         for_ [methodGet, methodHead] $ \method ->
             withCargoProxy defaultReply unavailableIndex $ \proxy -> do
-                view <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> pure (Right StateAbsent))
-                let app = proxyWith proxy (\deps -> deps{pdMirrorState = Just view})
+                let app = proxyApp proxy
                 listing <- requestAt method indexPath Wai.defaultRequest app
                 simpleStatus listing `shouldBe` status200
                 archive <- requestAt method archivePath Wai.defaultRequest app
@@ -278,22 +271,9 @@ isolationSpec = describe "native source isolation" $ do
                     else do
                         observedRows listing `shouldReturn` [nativeRecord "1.2.3"]
                         toStrict (simpleBody archive) `shouldBe` archiveBytes
-    native "018" "serves a completed managed version beside an unrecorded private sibling" $
-        withCargoProxy (indexReply (row "1.2.3" <> "\n" <> row "2.3.4")) (const (status404, [], "")) $ \proxy -> do
-            record <- nativeState (proxyTarget proxy) "2.3.4"
-            view <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> pure (Right (StateLoaded (StateRevision (proxyTarget proxy) packageName "complete") record)))
-            let app = proxyWith proxy (\deps -> deps{pdMirrorState = Just view})
-            listing <- getPath indexPath app
-            rows <- observedRows listing
-            rows `shouldMatchList` [nativeRecord "1.2.3", nativeRecord "2.3.4"]
-            archive <- getPath archivePath app
-            simpleStatus archive `shouldBe` status200
-            toStrict (simpleBody archive) `shouldBe` archiveBytes
-    native "019" "keeps the private row of a version that contradicts its record, never the public namesake's" $
+    native "019" "keeps a private version's own row, never that of a public namesake with other bytes" $
         for_ [const (status404, [], ""), defaultReply] $ \public -> withCargoProxy (indexReply (toStrict (encode (Object contradicting)))) public $ \proxy -> do
-            record <- nativeState (proxyTarget proxy) "1.2.3"
-            view <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> pure (Right (StateLoaded (StateRevision (proxyTarget proxy) packageName "incomplete") record)))
-            let app = proxyWith proxy (\deps -> deps{pdMirrorState = Just view})
+            let app = proxyApp proxy
             listing <- getPath indexPath app
             simpleStatus listing `shouldBe` status200
             observedRows listing `shouldReturn` [contradicting]
@@ -305,7 +285,6 @@ data CargoProxy = CargoProxy
     , proxyWith :: (PackumentDeps -> PackumentDeps) -> Application
     , publicCalls :: IO [Captured]
     , privateCalls :: IO [Captured]
-    , privateBase :: Text
     , proxyMemory :: MemoryMeter
     }
 
@@ -326,17 +305,13 @@ withCargoProxy privateReply publicReply action =
                     , pdEgressUrl = Right . loopbackRegistryUrl
                     }
             build configure = proxyApplication Cargo env (configure deps)
-        action (CargoProxy (build id) build (allCaptured public) (allCaptured private) (stubLocalhostUrl private) (envMemoryMeter env))
+        action (CargoProxy (build id) build (allCaptured public) (allCaptured private) (envMemoryMeter env))
   where
     now = UTCTime (fromGregorian 2026 6 20) 0
 
 -- The same mount with no private upstream, which reads and discovers like a public-only deployment.
 publicOnly :: CargoProxy -> Application
 publicOnly proxy = proxyWith proxy (withPrivateBaseUrl Nothing)
-
--- Durable mirror state is keyed by the private upstream that aggregates the mirror target.
-proxyTarget :: CargoProxy -> StateTarget
-proxyTarget proxy = stateTarget (privateBase proxy <> "/index")
 
 indexPath, archivePath :: ByteString
 indexPath = "/cargo/th/in/thing"
@@ -405,12 +380,6 @@ authenticatedReply captured
 unapprovedReply :: Reply
 unapprovedReply _ = (status200, [], "{\"dl\":\"https://unapproved.example.test/{crate}/{version}\"}")
 
-packageName :: PackageName
-packageName = mkPackageName Cargo Nothing "thing"
-
-nativeState :: StateTarget -> Text -> IO ProjectMirrorRecord
-nativeState target version = cargoMirrorRecord target packageName archiveBytes [(0, Object (nativeRecord version))]
-
 discoveryBytes :: Text -> Bool -> ByteString
 discoveryBytes dl authenticated = toStrict (encode (object ["dl" .= dl, "auth-required" .= authenticated]))
 
@@ -447,15 +416,3 @@ admissionSpec = describe "Cargo selected admission" $ do
             rules <- prepare inertRuleDeps [atDefaultPrecedence DenyExternalDependencies, atDefaultPrecedence (AllowIfOlderThan (7 * nominalDay))]
             response <- getPath indexPath (proxyWith proxy (\deps -> (withPrivateBaseUrl Nothing deps){pdRules = rules}))
             map (KeyMap.lookup "vers") <$> observedRows response `shouldReturn` [Just (String "1.2.3"), Just (String "2.2.0")]
-    native "025" "reads no durable mirror state for a declared first-party name" $
-        withCargoProxy defaultReply defaultReply $ \proxy -> do
-            stateReads <- newIORef (0 :: Int)
-            mirror <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> modifyIORef' stateReads (+ 1) $> Right StateAbsent)
-            let app = proxyWith proxy (\deps -> deps{pdFirstParty = const True, pdMirrorState = Just mirror})
-            listing <- getPathWith [("Authorization", "caller-token")] indexPath app
-            observedRows listing `shouldReturn` [nativeRecord "1.2.3"]
-            response <- getPathWith [("Authorization", "caller-token")] archivePath app
-            simpleStatus response `shouldBe` status200
-            toStrict (simpleBody response) `shouldBe` archiveBytes
-            readIORef stateReads `shouldReturn` 0
-            publicCalls proxy `shouldReturn` []

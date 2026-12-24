@@ -13,9 +13,10 @@ import Foreign.StablePtr (deRefStablePtr, freeStablePtr, newStablePtr)
 import Test.Hspec
 import UnliftIO.Exception (bracket, evaluate)
 
-import Ecluse.Core.Registry.JsonStream (StreamResult (streamValue), retainedValue)
+import Ecluse.Core.Registry.JsonStream (StreamResult (streamValue))
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit))
 import Ecluse.Test.Registry.JsonStream (parseJsonChunks, sliceChunks)
+import Ecluse.Test.Registry.JsonStream.Retained (retainedValue)
 import Ecluse.Test.Registry.Source (assertSourceHeld, awaitSourceRelease, trackedSource)
 import Ecluse.Test.Support (expectRight)
 

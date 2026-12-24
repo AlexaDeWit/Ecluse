@@ -145,7 +145,7 @@ upload registry request host fault answer respond =
                     (Just (String name), Just (String version)) -> do
                         let key = (host, name, version)
                             release = (minimalCargoRelease name version){releaseArchive = uploadArchive framed, releaseChecksum = hexSha256Of (uploadArchive framed)}
-                            -- Targets can reset source time and yank, so durable source proof must restore both.
+                            -- A target lists its own publication time and yank mark, not the source's.
                             row = case cargoIndexRecord release of
                                 Object fields -> Object (KeyMap.delete "ecluse-fixture" (KeyMap.insert "links" (fromMaybe Null (KeyMap.lookup "links" (uploadMetadata framed))) (KeyMap.insert "pubtime" (String "2099-01-01T00:00:00Z") (KeyMap.insert "deps" (nativeDependencies (uploadMetadata framed)) (KeyMap.insert "features2" (fromMaybe (Object mempty) (KeyMap.lookup "features" (uploadMetadata framed))) fields)))))
                                 other -> other

@@ -174,12 +174,6 @@ library ecluse-core
   import:          shared
   hs-source-dirs:  core/src
   exposed-modules:
-    Ecluse.Core.Mirror.Documents
-    Ecluse.Core.Mirror.State
-    Ecluse.Core.Mirror.State.Internal
-    Ecluse.Core.Mirror.State.Codec
-    Ecluse.Core.Mirror.State.Format
-    Ecluse.Core.Mirror.State.Weight
     Ecluse.Core.Registry.PyPI.Archive
     Ecluse.Core.Registry.Archive.Path
     Ecluse.Core.Registry.Archive.Inflate
@@ -261,7 +255,6 @@ library ecluse-core
     Ecluse.Core.Registry.Json.Walk
     Ecluse.Core.Registry.Json.Writer
     Ecluse.Core.Registry.JsonStream
-    Ecluse.Core.Registry.JsonStream.Internal
     Ecluse.Core.Registry.VersionList
     Ecluse.Core.Registry.Maintenance
     Ecluse.Core.Registry.Maintenance.Budget
@@ -405,7 +398,6 @@ library ecluse-core
     Ecluse.Core.Server.Cache.Store
     Ecluse.Core.Server.Cache.Types
     Ecluse.Core.Server.Cache.VersionWeight
-    Ecluse.Core.Server.Cache.VersionWeight.Fields
     Ecluse.Core.Server.Accept
     Ecluse.Core.Server.Admission
     Ecluse.Core.Server.Admission.Internal
@@ -427,7 +419,6 @@ library ecluse-core
     Ecluse.Core.Server.MemoryModel
     Ecluse.Core.Server.Metadata
     Ecluse.Core.Server.MetadataGzip
-    Ecluse.Core.Server.MirrorView
     Ecluse.Core.Server.Pipeline
     Ecluse.Core.Server.Pipeline.Diagnostics
     Ecluse.Core.Server.Pipeline.Origin
@@ -473,7 +464,6 @@ library ecluse-core
     Ecluse.Core.Worker
       Ecluse.Core.Worker.Fetch
       Ecluse.Core.Worker.Job
-      Ecluse.Core.Worker.Managed
       Ecluse.Core.Worker.Lease
       Ecluse.Core.Worker.Liveness
       Ecluse.Core.Worker.Loop
@@ -621,8 +611,6 @@ library
     Ecluse.Composition.MemoryPlan.Types
     Ecluse.Composition.MirrorQueue
     Ecluse.Composition.MirrorRole
-    Ecluse.Composition.MirrorState
-    Ecluse.Composition.MirrorState.Internal
     Ecluse.Composition.Plan
     Ecluse.Composition.Sizing
     Ecluse.Composition.Types
@@ -702,8 +690,6 @@ library ecluse-runtime
   import:          shared
   hs-source-dirs:  runtime/src
   exposed-modules:
-    Ecluse.Runtime.Mirror.State.S3
-    Ecluse.Runtime.Mirror.State.S3.Internal
     Ecluse.Runtime.Aws.Env
     Ecluse.Runtime.Aws.Env.Internal
     Ecluse.Runtime.Aws.Fault
@@ -902,8 +888,7 @@ library ecluse-test-support
   import:          shared
   hs-source-dirs:  test/support
   exposed-modules:
-    Ecluse.Test.Mirror.State
-    Ecluse.Test.Mirror.Read
+    Ecluse.Test.Mirror.Inventory
     Ecluse.Test.Registry.PyPI.Multipart
     Ecluse.Test.Registry.Archive
     Ecluse.Test.Registry.PyPI.Archive
@@ -957,6 +942,7 @@ library ecluse-test-support
     Ecluse.Test.Registry.Npm.Streaming
     Ecluse.Test.Registry.JsonBytes
     Ecluse.Test.Registry.JsonStream
+    Ecluse.Test.Registry.JsonStream.Retained
     Ecluse.Test.Registry.Source
     Ecluse.Test.Registry.Packed
     Ecluse.Test.Registry.Shape
@@ -972,7 +958,6 @@ library ecluse-test-support
     Ecluse.Test.Registry.RubyGems.Wire
     Ecluse.Test.Registry.RubyGems.Generated
     Ecluse.Test.Registry.RubyGems.Reference
-    Ecluse.Test.Mirror.RubyGems
     Ecluse.Test.Corpus.RubyGems
     Ecluse.Test.Registry.RubyGems.Fixtures
     Ecluse.Test.RegistryCapture
@@ -1190,9 +1175,6 @@ test-suite ecluse-core-unit
   hs-source-dirs:     core/test/unit
   other-modules:
     SpecHook
-    Ecluse.Core.Mirror.StateSpec
-    Ecluse.Core.Mirror.State.WeightSpec
-    Ecluse.Core.Mirror.State.CodecSpec
     Ecluse.Core.Registry.PyPI.ArchiveSpec
     Ecluse.Core.Registry.PyPI.Archive.PathSpec
     Ecluse.Core.Registry.PyPI.Archive.BZipSpec
@@ -1329,7 +1311,6 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.RubyGems.Handlers.CoordinateSpec
     Ecluse.Core.Registry.RubyGems.Handlers.Support
     Ecluse.Core.Registry.RubyGems.MetadataSpec
-    Ecluse.Core.Registry.RubyGems.MirrorSpec
     Ecluse.Core.Registry.RubyGems.PublishSpec
     Ecluse.Core.Registry.RubyGems.RequestSpec
     Ecluse.Core.Registry.RubyGems.RouteSpec
@@ -1418,7 +1399,6 @@ test-suite ecluse-core-unit
     Ecluse.Core.Server.MemoryModelSpec
     Ecluse.Core.Server.MetadataGzipSpec
     Ecluse.Core.Server.MetadataSpec
-    Ecluse.Core.Server.MirrorViewSpec
     Ecluse.Core.Server.PathSpec
     Ecluse.Core.Server.Pipeline.DiagnosticsSpec
     Ecluse.Core.Server.Pipeline.InternalSpec
@@ -1458,7 +1438,6 @@ test-suite ecluse-core-unit
     Ecluse.Core.WireSpec
     Ecluse.Core.Worker.FetchSpec
     Ecluse.Core.Worker.JobSpec
-    Ecluse.Core.Worker.ManagedSpec
     Ecluse.Core.Worker.LeaseSpec
     Ecluse.Core.Worker.LivenessSpec
     Ecluse.Core.Worker.LoopSpec
@@ -1571,7 +1550,6 @@ test-suite ecluse-unit
     Ecluse.Composition.MemoryPlanSpec
     Ecluse.Composition.MirrorQueueSpec
     Ecluse.Composition.MirrorRoleSpec
-    Ecluse.Composition.MirrorState.InternalSpec
     Ecluse.Composition.PlanSpec
     Ecluse.Composition.SizingSpec
     Ecluse.Composition.Support
@@ -1694,7 +1672,6 @@ test-suite ecluse-runtime-unit
     Ecluse.Runtime.Aws.Env.InternalSpec
     Ecluse.Runtime.Aws.FaultSpec
     Ecluse.Runtime.Aws.S3.ConditionalSpec
-    Ecluse.Runtime.Mirror.State.S3.InternalSpec
     Ecluse.Runtime.Pilot.ExportSpec
     Ecluse.Runtime.Credential.CodeArtifactSpec
     Ecluse.Runtime.Credential.CodeArtifact.PresentationSpec
@@ -1789,8 +1766,6 @@ test-suite ecluse-integration
   hs-source-dirs:     test/integration
   other-modules:
     Ecluse.Server.Pipeline.ServingDriver
-    Ecluse.Runtime.Mirror.State.S3.InternalIntegrationSpec
-    Ecluse.Runtime.Mirror.State.S3IntegrationSpec
     Ecluse.AwsEndToEndIntegrationSpec
     Ecluse.Core.Security.EgressIntegrationSpec
     Ecluse.Core.Server.Pipeline.OriginIntegrationSpec
@@ -1885,10 +1860,6 @@ test-suite ecluse-residency
     Ecluse.Core.Server.MemoryModel.ProbeModeResidencySpec
     Ecluse.Core.Server.MemoryModelResidencySpec
     Ecluse.Core.Server.MetadataGzipResidencySpec
-    Ecluse.Core.Server.MirrorViewResidencySpec
-    Ecluse.Core.Server.MirrorView.CompanionProbe
-    Ecluse.Test.Mirror.RubyGems.Residency
-    Ecluse.Core.Mirror.State.WeightResidencySpec
     Ecluse.Core.Server.Pipeline.PackumentResidencySpec
     Ecluse.Core.Server.Pipeline.TarballResidencySpec
     Ecluse.Server.Pipeline.TestSupport
@@ -1995,7 +1966,7 @@ library ecluse-e2e-test-support
     Ecluse.E2E.Harness.RubyGemsRegistry
     Ecluse.E2E.RubyGems.InstallE2ESpec
     Ecluse.E2E.Drivers.RubyGems
-    Ecluse.E2E.Harness.MirrorState
+    Ecluse.E2E.Harness.MirrorRetry
     Ecluse.E2E.RubyGems.MirrorInstallE2ESpec
     Ecluse.E2E.RubyGems.MirrorProofE2ESpec
     Ecluse.E2E.RubyGems.Profiles
@@ -2350,7 +2321,6 @@ benchmark ecluse-bench
     Ecluse.Core.CacheBench
     Ecluse.Core.ColdReadBench
     Ecluse.Core.DigestBench
-    Ecluse.Core.MirrorReadBench
     Ecluse.Core.MergeBench
     Ecluse.Core.MetadataGzipBench
     Ecluse.Core.PackedBench
@@ -2428,15 +2398,13 @@ executable bench-load
     Ecluse.BenchLoad.RubyGems.WorkerFixture
     Ecluse.BenchLoad.Cargo.Worker
     Ecluse.BenchLoad.Cargo.WorkerFixture
-    Ecluse.BenchLoad.ObjectStore
-    Ecluse.BenchLoad.WorkerState
+    Ecluse.BenchLoad.WorkerTarget
     Ecluse.BenchLoad.PyPI.WorkerFixture
     Ecluse.BenchLoad.Oha
     Ecluse.BenchLoad.Placement
     Ecluse.BenchLoad.ProxyProcess
     Ecluse.BenchLoad.ProxyServe
     Ecluse.BenchLoad.PyPI
-    Ecluse.BenchLoad.ManagedMirror
     Ecluse.BenchLoad.Replay
     Ecluse.BenchLoad.Report
     Ecluse.BenchLoad.RtsProbe

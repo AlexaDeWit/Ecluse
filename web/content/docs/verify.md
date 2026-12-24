@@ -53,7 +53,7 @@ Use a version absent from your private repositories for this check. Private copi
 
 Request an admitted public version that is absent from the mirror. Confirm that the worker copies it and completes the job.
 
-For PyPI, check the entire supported version inventory, including declared metadata companions. One uploaded wheel does not prove completion.
+For PyPI, check the entire supported version inventory. One uploaded wheel does not prove completion.
 
 In a controlled test, make the public source unavailable and request a completed copy through Écluse. Use fresh client state and valid private credentials.
 

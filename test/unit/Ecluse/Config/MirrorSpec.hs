@@ -16,10 +16,10 @@ import Ecluse.Core.Security.Egress (registryUrlText)
 
 spec :: Spec
 spec = describe "native mirror declarations" $ do
-    it "keeps mirror state independent from the advisory store" $ do
-        config <- expectConfig pypiMirrorEnv Nothing
-        fmap advisoryStoreUrlText (cfgMirrorState (configApp config)) `shouldBe` Just "s3://mirror-state/records"
-        fmap advisoryStoreUrlText (advUrl (cfgAdvisories (configApp config))) `shouldBe` Nothing
+    it "still loads a configuration that names the retired mirror record store, and ignores it" $ do
+        plain <- expectConfig pypiMirrorEnv Nothing
+        for_ ["s3://mirror-state/records", "no longer read"] $ \url ->
+            expectConfig (overrideEnv "ECLUSE_MIRROR_STATE__URL" url pypiMirrorEnv) Nothing `shouldReturn` plain
     it "preserves the separate upload endpoint and credential username" $ do
         config <- expectConfig pypiMirrorEnv Nothing
         let target = regMirrorTarget . mountRegistries =<< Map.lookup PyPI (configMounts config)
@@ -104,9 +104,7 @@ spec = describe "native mirror declarations" $ do
             it ("refuses a publication upload to another " <> identityPart) $
                 loadConfig (codeArtifactPublicationUploadEnv (codeArtifactHost <> path)) Nothing
                     `shouldBe` Left [ParseError "CodeArtifact publication uploadUrl must address the same read repository"]
-    it "refuses malformed state URLs through the existing object-store parser" $
-        loadConfig (overrideEnv stateKey "https://target.example.test/state" pypiMirrorEnv) Nothing `shouldSatisfy` isLeft
-    it "does not require state or upload settings for a serve-only mount" $
+    it "does not require upload settings for a serve-only mount" $
         loadConfig (pubUrlEnv <> [("ECLUSE_MOUNTS__PYPI__ENABLED", "true")]) Nothing `shouldSatisfy` isRight
     it "preserves an explicitly empty Basic username but refuses a delimiter" $ do
         loadConfig (overrideEnv usernameKey "" pypiMirrorEnv) Nothing `shouldSatisfy` isRight
@@ -120,8 +118,7 @@ spec = describe "native mirror declarations" $ do
         cap baseline `shouldBe` Just Nothing
         cap configured `shouldBe` Just (Just 52428800)
 
-stateKey, usernameKey :: String
-stateKey = "ECLUSE_MIRROR_STATE__URL"
+usernameKey :: String
 usernameKey = "ECLUSE_MOUNTS__PYPI__MIRROR_TARGET__REGISTRY__USERNAME"
 
 codeArtifactPrefix, codeArtifactHost :: String

@@ -259,7 +259,6 @@ unsealedCodec =
     PublishCodec
         { pcProbeRequest = \targetUrl _token _name -> unsealed (targetUrl <> "/probe")
         , pcVersionListWalk = pcVersionListWalk (npmPublishCodec nativePresentation)
-        , pcMirrorCompanion = Nothing
         , pcNativeComplete = pcNativeComplete (npmPublishCodec nativePresentation)
         , pcBuildsFromSource = \_ _ _ -> False
         , pcTargetReadPermille = pcTargetReadPermille (npmPublishCodec nativePresentation)
