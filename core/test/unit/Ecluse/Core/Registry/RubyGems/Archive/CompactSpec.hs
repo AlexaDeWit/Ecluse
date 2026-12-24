@@ -32,10 +32,11 @@ spec = describe "a compact specification built from its gem" $ do
         bytes <- readFileBS (toString gems <> "/ecluse-fixture-root-1.0.0.gem")
         whole <- member defaultLimits [bytes] >>= expectRight
         member defaultLimits (chunksOf 700 bytes) `shouldReturn` Right whole
+        -- Its size is no bound, because the worker mirrors gems far past the proxy's own artifact limit.
+        member defaultLimits{maxMirrorArtifactBytes = 1} [bytes] `shouldReturn` Right whole
         for_
             [ (defaultLimits, [BS.take 1024 bytes])
             , (defaultLimits, [BS.replicate 1024 0])
-            , (defaultLimits{maxMirrorArtifactBytes = BS.length bytes - 1}, [bytes])
             , (defaultLimits{maxMetadataBytes = 16}, [bytes])
             ]
             $ \(limits, chunks) -> member limits chunks >>= (`shouldSatisfy` isLeft)

@@ -70,12 +70,12 @@ inspectGemArchive limits charge bytes
         digest <- evaluate (sha256Hex bytes)
         evaluate (GemArchive bytes metadata inventory digest rawNames)
 
-{- | Pull a whole gem and keep only its compressed metadata, so memory does not grow with the gem. The caller hashes the
-bytes it supplies, and the pull reaches their end.
+{- | Pull a whole gem and keep only its compressed metadata, so memory does not grow with the gem. A gem of any size is
+read, as its download is relayed at any size. The caller hashes the bytes it supplies, and the pull reaches their end.
 -}
 gemMetadataMember :: Limits -> (Int -> IO ()) -> IO ByteString -> IO (Either ParseError ByteString)
 gemMetadataMember limits charge readChunk =
-    (>>= member) <$> scanTar limits charge (\parts -> Right (parts == ["metadata.gz"])) (\consume -> consume (sourceReader (Right <$> readChunk)))
+    (>>= member) <$> scanTar limits{maxMirrorArtifactBytes = maxBound} charge (\parts -> Right (parts == ["metadata.gz"])) (\consume -> consume (sourceReader (Right <$> readChunk)))
   where
     member = maybeToRight (ParseError "missing required gem envelope member") . Map.lookup "metadata.gz" . tarContents
 
