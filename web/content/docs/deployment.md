@@ -590,8 +590,8 @@ a separate metrics listener only when that exporter is selected.
 
 | Role | Registry or feed egress | Configured queue and advisory egress |
 |---|---|---|
-| `ecluse proxy` with embedded worker | Public/private discovery, metadata and artifact hosts, mirror repository, optional publication target | Queue send/receive/ack/visibility and redrive probe, advisory S3 read |
-| `ecluse proxy --no-worker` | Public/private discovery, metadata and artifact hosts, optional publication target | Queue send and redrive probe, advisory S3 read |
+| `ecluse proxy` with embedded worker | Public/private discovery, metadata and artifact hosts, on CodeArtifact the region's [asset bucket](@/docs/private-reads.md#file-bucket), mirror repository, optional publication target | Queue send/receive/ack/visibility and redrive probe, advisory S3 read |
+| `ecluse proxy --no-worker` | Public/private discovery, metadata and artifact hosts, on CodeArtifact the region's [asset bucket](@/docs/private-reads.md#file-bucket), optional publication target | Queue send and redrive probe, advisory S3 read |
 | `ecluse mirror` | Public discovery, metadata/artifact hosts and mirror repository | Queue receive/ack/visibility and redrive probe, advisory S3 read |
 | `ecluse pilot` | OSV export host and EPSS feed host | Advisory S3 upload, no mirror queue |
 | `ecluse dredger` | Mirror target and private cache metadata, and each one's maintenance API. On a mount whose `DenyIfYanked` or `DenyIfDeprecated` applies at revocation, also that mount's public metadata host | Advisory S3 read, no mirror queue |

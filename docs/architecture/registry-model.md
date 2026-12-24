@@ -145,8 +145,9 @@ The **private leg is a conventional stable read**. It fetches the tarball at
 `{private-base}/{pkg}/-/{file}` by the client's requested filename, the URL an `npm ci` issues,
 and never fetches the private packument first. A lockfile fan-out then pays one artifact
 round-trip instead of a per-tarball packument fetch it would discard. The proxy forwards the
-client's credential and disables redirect-following, so the leg never follows a `3xx`
-([Security posture](security.md#trust-assumptions--credential-posture)).
+client's credential and disables redirect-following
+([Security posture](security.md#trust-assumptions--credential-posture)), with
+[one exception](#the-one-redirect-écluse-follows).
 A `2xx` streams and a conditional `304` passes through. An explicit private `401` or `403`
 refuses the read, because public bytes can differ from a private patch under the same identity.
 A private `404` is a private miss. Any other failure refuses the read for every name, with the
@@ -157,7 +158,26 @@ refuse-weak-integrity stance, not tamper-evidence. The packument route's listing
 floor ([Integrity floors](security.md#integrity-floors)) stays in force. A private upstream that serves
 tarballs off-convention (a separate files host, or a presigned CDN URL the `/-/` path cannot
 rebuild) is a private miss only when its `/-/` path answers `404`. A redirect from that path to
-such a host refuses the read, as above.
+any host but the declared store's own refuses the read.
+
+#### The one redirect Écluse follows
+
+CodeArtifact is documented to answer a file download with a redirect to Amazon S3 for every format
+but Python and Swift, and small files have been recorded coming from the endpoint itself. Both are
+ordinary answers. The maintainer ruled on 24 December 2026 that Écluse follows that one redirect,
+only to CodeArtifact's own S3 bucket and without the login. Nothing wider was approved.
+
+`Ecluse.Core.Registry.FileStore` holds the rule. The backend tag supplies the hosts, from the
+bucket AWS documents for the endpoint's region
+([`AssetBucket`](../../runtime/src/Ecluse/Runtime/Credential/CodeArtifact/AssetBucket.hs)), so no
+setting names them and a region without a documented bucket follows nothing. The second request is
+built from the address alone and sealed like any other, so it carries no credential and follows no
+further redirect. The address is signed, so no log line, span or response holds it.
+
+It covers private file reads on the serve path: artifacts, metadata companions, and a gem's compact
+specification. The mirror worker proves a copy from the target's listing and downloads nothing from
+it, so it needs no such rule. A failure from the bucket is a failed private read and never absence,
+because the registry has just said that it holds the file.
 
 The **public leg** honours the `dist.tarball` the gated version declares and fetches exactly that
 URL, not a reconstructed `/-/` path. The proxy can then front a registry that serves bytes from a

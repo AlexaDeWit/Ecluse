@@ -67,6 +67,7 @@ PyPI indexes retain the supported installation fields: filename, URL, hashes, in
 constraint, size, upload time, yank status and provenance URL. The proxy also preserves the
 project name, API version, serial, tracking declarations, alternate locations and project status.
 It derives the served version list from the admitted releases.
+An index can name its files relative to its own URL, as CodeArtifact's does. Écluse resolves each against that URL, and holds the result to the same host rules as an absolute one.
 
 The proxy retains canonical `core-metadata` declarations, including their exact digest names and values.
 It omits unknown fields and the legacy `dist-info-metadata` and `data-dist-info-metadata` aliases.
@@ -285,6 +286,6 @@ Mirroring copies every supported platform artifact of an admitted raw version, a
 The worker verifies exact archives and native identities without executing Ruby, constructing YAML objects, or extracting files to disk.
 Target publication timestamps do not replace the original public age.
 The target's current inventory and verified digests prove completion. A duplicate upload response or version name does not.
-A mirrored gem's compact specification comes from the private registry, or from the public one for the same archive when the private one lacks it.
+A mirrored gem's compact specification comes from the private registry, or from the public one for the same archive when the private one lacks it. When neither supplies it, Écluse builds it from the private gem's own metadata, after checking that gem against its listed SHA-256. So `gem install` works in an outage from a registry that serves no compact specification.
 Registry management is separate: CodeArtifact inventory and physical deletion use existing worker authority, consent, and deletion caps.
 A native yank is not physical deletion.

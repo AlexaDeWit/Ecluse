@@ -94,9 +94,9 @@ mounts:
 Separate public mirrors from first-party publication where possible.
 Collapsed storage remains supported subject to existing endpoint checks and role-specific cleanup restrictions.
 
-## For RubyGems, check the compact specifications {#rubygems}
+## For RubyGems, declare the mirror alone {#rubygems}
 
-RubyGems mirroring needs only the mirror's `url`. During a public outage, `gem install` also reads a compact specification (`quick/Marshal.4.8/NAME-VERSION.gemspec.rz`) from the private registry, which builds it from the uploaded gem. Check that yours answers for one, because Bundler does not need it and hides the gap.
+RubyGems mirroring needs only the mirror's `url`. `gem install` also reads a compact specification (`quick/Marshal.4.8/NAME-VERSION.gemspec.rz`), and Écluse [builds it from the mirrored gem](@/docs/protocol-support.md#rubygems) when the private registry serves none.
 
 **Example: RubyGems mirror additions**
 
@@ -119,5 +119,7 @@ The [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes
 An admitted artifact download triggers background mirroring. The worker checks current policy before copying. For PyPI, it copies every supported distribution in the admitted version. For Cargo, it copies the `.crate` archive. For RubyGems, it copies every supported platform archive in the admitted version.
 
 Confirm completion before relying on the mirror during an outage. Then verify a private read with fresh client state.
+
+On CodeArtifact, read [what is tested and what is not](@/docs/mirror-behaviour.md#codeartifact) first.
 
 [Read the completion and recovery rules](@/docs/mirror-behaviour.md) for partial uploads, retries, and public outages.

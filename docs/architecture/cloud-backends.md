@@ -48,8 +48,8 @@ files alone while the public registry is out. A lost or restored mirror reposito
 what is held and nothing else.
 
 The cost is that an outage shows the target's own metadata. A registry assigns its own publication
-times and need not carry an upstream yank, and it decides whether it serves a wheel's Core Metadata or
-a gem's compact specification. These guarantees apply through Écluse, not to direct reads from the
+times and need not carry an upstream yank, and it decides whether it serves a wheel's Core Metadata. A
+gem's compact specification does not depend on it, because Écluse can build one from the held gem. These guarantees apply through Écluse, not to direct reads from the
 underlying registry, where physical uploads become visible one at a time.
 
 Versions before this one kept an S3 record per project. They needed it because the merge picked one

@@ -99,6 +99,7 @@ Extend the default configuration reference and operator manual when the supporte
 
 Put native paths, media types, and credential presentation in the adapter's modules.
 [Registry.Request](../core/src/Ecluse/Core/Registry/Request.hs) owns URL failures, redirect refusal, and outbound request identity.
+[Registry.FileStore](../core/src/Ecluse/Core/Registry/FileStore.hs) owns the one redirect a private file read may follow.
 Its `metadataGet` shares compressed metadata negotiation. Its `artifactGet` preserves artifact bytes without decompression.
 Use them where their HTTP contracts fit. A new protocol need not negotiate gzip merely because these adapters do.
 

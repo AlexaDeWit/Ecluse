@@ -284,8 +284,8 @@ crates.io versions beside its private ones. Declare every private crate name or 
 The private upstream is that name's one authority, so why it did not answer decides what your
 client sees. A `404` from it settles the question, and Écluse answers `404`. Any other failure
 leaves the question open, so the client treats the install as failed rather than missing. An
-upstream Écluse cannot reach, a `5xx` and a `429` answer `503`. A redirect, another unexpected
-status, and a body that does not decode or names another package answer `502`.
+upstream Écluse cannot reach, a `5xx` and a `429` answer `503`. A redirect Écluse does not
+follow, another unexpected status, and a body that does not decode or names another package answer `502`.
 
 This is a privilege over names, not authentication. It says which names are yours, never who may
 use them, so the private upstream stays the authority on every caller.

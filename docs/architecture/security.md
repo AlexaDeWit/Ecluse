@@ -38,7 +38,9 @@ credential ([credential flow](registry-model.md#credential-flow-and-authority)) 
 credential of its own, unless you configure a static publication token. It does hold every in-transit caller's credential in memory, transiently.
 The proxy runtime must protect those credentials. Verify its image through the
 [release supply chain](release-supply-chain.md). Token stripping and the prohibition on
-credential-bearing redirects prevent credentials from reaching an unintended origin.
+credential-bearing redirects prevent credentials from reaching an unintended origin. The
+[one redirect Écluse follows](registry-model.md#the-one-redirect-écluse-follows) leads to a private
+registry's own file bucket and carries no credential.
 
 **The outbound controls guard the downloads an attacker can influence.** The host allowlist and
 the internal-range block apply to the public packument and to every public `dist.tarball`.

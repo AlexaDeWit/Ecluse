@@ -36,7 +36,7 @@ The mirror repository's own listing is the only proof of a copy, and Écluse kee
 
 ## What a public outage changes {#outages}
 
-After current private authorisation, Écluse lists and serves the files the mirror holds. Every file of a completed version keeps installing. Metadata companions and RubyGems compact specifications come from the private registry too, so an outage install that needs one works only where that registry serves it. The held files are described by the private registry's own rows, so an upstream yank that it does not carry is not shown until the public registry returns.
+After current private authorisation, Écluse lists and serves the files the mirror holds. Every file of a completed version keeps installing. Metadata companions come from the private registry too, so an outage install that needs one works only where that registry serves it. Écluse builds a RubyGems compact specification from the held gem when the private registry serves none. The held files are described by the private registry's own rows, so an upstream yank that it does not carry is not shown until the public registry returns.
 
 A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. A listing carries it too when it omits a release that a rule refuses only until its advisory data arrives. A rule set to `onUnavailable: skip` has decided without that data, so its listing is an ordinary one. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
 
@@ -47,6 +47,30 @@ A release copied in part lists only the held files during an outage. A file publ
 A job that needs public metadata waits for the registry, even to confirm a copy that is already whole. npm versions hold one file, so an npm job confirms its copy from the mirror alone. A file that the public registry removes stays in the mirror, and Écluse keeps listing and serving it.
 
 {{ diagram(name="mirror-completion", alt="Mirror writes and completion, from the shared threat model.") }}
+
+## On CodeArtifact, what is tested and what is not {#codeartifact}
+
+Écluse has not been run against a real CodeArtifact. Its tests run the proxy and the mirror worker, for all four package formats, against a model of one built from the AWS user guide and from the checks AWS publishes as recorded on the service. Where neither says what CodeArtifact does, the tests run each plausible answer. Under all of them a fully mirrored package keeps installing with the public registry out, except as this list says:
+
+- **A release copied in parts while clients read it:** when a client downloads one of its files through a read repository that has the mirror as an upstream, CodeArtifact [keeps that repository's copy as it was](https://docs.aws.amazon.com/codeartifact/latest/ug/repo-upstream-behavior.html), without the files that arrive later. This is documented. Everything installs while the public registry is up. During an outage only the files in that early copy do. The same holds for a wheel published after the copy. To recover, delete the version from the read repository, not from the mirror. The next read finds the whole version upstream ([#1990](https://github.com/AlexaDeWit/Ecluse/issues/1990)).
+- **Gems for several platforms:** AWS does not say whether one gem version takes more than one platform's file. If it takes one, the first platform copied is the only one that installs during an outage.
+- **Gem checksums:** AWS does not say whether its RubyGems index carries them. Without them Écluse can read none of the mirror's gems. They install from the public registry while it is up, and answer `503` while it is out. Declare the gems you publish yourself as [first-party](@/docs/private-reads.md#names), or a public gem of the same name can answer for one.
+- **Python requirements:** one public report shows `requires-python` missing from a listing. If yours lacks it, an unpinned install during an outage can choose a release that does not support its Python version.
+
+AWS leaves these open as well. The tests pass whichever way each goes:
+
+- whether large files, crates and gems come from CodeArtifact itself or from its bucket, and with which redirect status
+- whether an expired token answers `401`, as a missing one does, or `403`
+- whether a listing shows an upload at once
+- which optional fields a Cargo index row keeps
+
+To check a deployment, mirror one package of each format, block the public registry in a test environment, and install it with a clean client cache.
+
+```sh
+# Free a release that the read repository copied too early.
+aws codeartifact delete-package-versions --domain DOMAIN --domain-owner ACCOUNT \
+  --repository internal --format pypi --package PACKAGE --versions VERSION
+```
 
 ## npm metadata has a supported subset {#npm}
 
@@ -62,6 +86,6 @@ Current private-upstream authorisation and discovery supply archive addresses. C
 
 ## RubyGems copies every platform {#rubygems}
 
-The worker verifies exact archives and native identities without running Ruby or extracting files to disk. It checks the specification inside each gem against the public `/info` row before it uploads that gem, and uploads the gem alone. The registry builds the compact specification it serves.
+The worker verifies exact archives and native identities without running Ruby or extracting files to disk. It checks the specification inside each gem against the public `/info` row before it uploads that gem, and uploads the gem alone. The compact specification is served as the [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes.
 
 The [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes which archives the mirror skips.
