@@ -464,6 +464,7 @@ halfCopies = describe "half copies and public outages" $ do
             , ("status-429", respondWith status429)
             , ("not-json", \_ respond -> respond (responseLBS status200 [("Content-Type", simpleJson)] "<html>"))
             , ("cut-body", cutBody)
+            , ("no-usable-file", \_ respond -> respond (responseLBS status200 [("Content-Type", simpleJson)] "{\"meta\":{\"api-version\":\"1.0\"},\"name\":\"demo\",\"files\":[{\"filename\":\"demo-1.0-1-py3-none-any.whl\"}]}"))
             ]
             $ \(cut, failing) ->
                 it (caseLabel ("integration/mirror-view/half-002/" <> identifier <> "/" <> cut) "lists only the held files while the public registry fails, as an answer no cache may keep") $ do
@@ -541,8 +542,11 @@ halfCopies = describe "half copies and public outages" $ do
 
     it (caseLabel "integration/mirror-view/half-006" "never adds a public namesake's files to a private release that shares none of them") $ do
         view <- unrecordedView
-        withMirroringProxy view (native status200 [9]) (native status200 [1, 2]) $ \_ app ->
+        withMirroringProxy view (native status200 [9]) (native status200 [1, 2]) $ \queued app -> do
             listedFiles app `shouldReturn` [mirrorFilename 9]
+            -- A lock file written before the private release existed can still name the public file.
+            recordedPathAnswers status404 (filePath 1) app
+            readIORef queued `shouldReturn` []
 
     it (caseLabel "integration/mirror-view/half-007" "installs a fully mirrored crate with the public registry off") $ do
         adapter <- requiredAdapter Cargo
@@ -722,6 +726,31 @@ halfCopies = describe "half copies and public outages" $ do
             response <- getPath "/rubygems/info/ecluse-fixture-platform" app
             rows <- either (fail . toString) pure (referenceInfo (toStrict (simpleBody response)))
             (length rows, lookup "Cache-Control" (simpleHeaders response)) `shouldBe` (1, Just "no-store")
+
+    for_ [("html", "<html>\n<body>\ndown for maintenance\n</body>\n</html>\n"), ("unusable-rows", "{\"name\":\"thing\"}\n")] $ \(identifier, page) ->
+        it (caseLabel ("integration/mirror-view/half-017/cargo/" <> identifier) "reads an index of nothing usable as a failed answer, never as an empty crate") $ do
+            adapter <- requiredAdapter Cargo
+            view <- viewAt cargoStateFormat cargoMirrorDocuments (stateTarget "https://private.test/cargo") (pure (Right StateAbsent)) (\_ -> pure (Left StateMissingCompanion))
+            let row = Cargo.cargoIndexRecord . Cargo.minimalCargoRelease "thing"
+                garbled request respond = case rawPathInfo request of
+                    "/th/in/thing" -> respond (responseLBS status200 [] page)
+                    _ -> crateDiscovery request respond
+            withMountProxy Cargo adapter (\deps -> deps{pdEgressUrl = Right . loopbackRegistryUrl}) view (crateIndex [row "1.0.0"]) garbled $ \app -> do
+                index <- getPath "/cargo/th/in/thing" app
+                rows <- traverse (expectRight . Reference.indexValue) (Reference.referenceIndex (toStrict (simpleBody index)))
+                (length rows, lookup "Cache-Control" (simpleHeaders index)) `shouldBe` (1, Just "no-store")
+                recordedPathAnswers status502 "/cargo/crates/thing/2.0.0/thing-2.0.0.crate" app
+
+    it (caseLabel "integration/mirror-view/half-017/rubygems" "reads an index of nothing usable as a failed answer, never as a gem without versions") $ do
+        view <- viewAt rubyGemsStateFormat rubyGemsMirrorDocuments (stateTarget "https://private.test/rubygems") (pure (Right StateAbsent)) (\_ -> pure (Left StateMissingCompanion))
+        adapter <- requiredAdapter RubyGems
+        releases <- filter ((== "ecluse-fixture-platform") . releaseName) <$> loadRubyReleasesFrom "test/fixtures/rubygems"
+        let held = encodeUtf8 ("---\n" <> unlines (map releaseInfoRow (take 1 releases)))
+        withMountProxy RubyGems adapter id view (gemInfo held) (gemInfo "---\n2.0.0 |checksum:invalid\n") $ \app -> do
+            response <- getPath "/rubygems/info/ecluse-fixture-platform" app
+            rows <- either (fail . toString) pure (referenceInfo (toStrict (simpleBody response)))
+            (length rows, lookup "Cache-Control" (simpleHeaders response)) `shouldBe` (1, Just "no-store")
+            recordedPathAnswers status502 "/rubygems/gems/ecluse-fixture-platform-2.0.0.gem" app
 
 respondWith :: Status -> Application
 respondWith status _ respond = respond (responseLBS status [] "unavailable")

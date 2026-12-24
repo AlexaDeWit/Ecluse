@@ -51,6 +51,7 @@ data NativeRecord = PackedRecord !Packed | SelectedRecord !Value
 data Scan = Scan
     { scanOrdinal :: !Int
     , scanCount :: !Int
+    , scanReadable :: !Bool
     , scanSeen :: !(Map Text Int)
     , scanRows :: ![NativeRow]
     , scanInvalid :: ![InvalidEntry]
@@ -64,9 +65,13 @@ readCargoIndexCharged pay discovery limits name mode bound _ =
 
 -- | Frame and project native records while reserving current and retained selected-row workspace.
 cargoIndexSteps :: (Monad m) => (Int -> m ()) -> CargoDiscovery -> Limits -> PackageName -> CargoRead -> Steps m CargoIndexResult
-cargoIndexSteps pay discovery limits name mode = recordSteps reserve consume (Finished . complete) initial
+cargoIndexSteps pay discovery limits name mode = recordSteps reserve consume finish initial
   where
-    initial = Scan 0 0 Map.empty [] [] 0
+    initial = Scan 0 0 False Map.empty [] [] 0
+    -- An error page is not an index with nothing in it, so a reply that names no version in any line fails the read.
+    finish scan
+        | scanCount scan > 0 && not (scanReadable scan) = Failed "no line of the Cargo index names a version"
+        | otherwise = Finished (complete scan)
     requestedIdentity = case mode of
         FullRead -> Nothing
         SelectedRead version -> cargoUniquenessKey <$> parseCargo (renderVersion version)
@@ -98,7 +103,7 @@ cargoIndexSteps pay discovery limits name mode = recordSteps reserve consume (Fi
                         seen = case nativeIdentity of
                             Just unique | trackIdentity unique -> Map.insertWith (+) unique 1 (scanSeen next)
                             _ -> scanSeen next
-                        observed = next{scanSeen = seen}
+                        observed = next{scanReadable = scanReadable next || isJust nativeIdentity, scanSeen = seen}
                     case projectCargoRecord name key discovery value of
                         Left invalid -> Right (rememberInvalid invalid observed)
                         Right details -> do

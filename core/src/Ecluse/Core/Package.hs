@@ -67,6 +67,7 @@ module Ecluse.Core.Package (
     mkInvalidEntry,
     InvalidEntryKind (..),
     renderInvalidEntryKind,
+    droppedEveryEntry,
     dropCountsByKind,
 ) where
 
@@ -298,3 +299,14 @@ data PackageInfo = PackageInfo
     -}
     }
     deriving stock (Eq, Show)
+
+-- | Whether a document listed version entries and dropped every one. A dropped tag, time or listing entry is no version.
+droppedEveryEntry :: PackageInfo -> Bool
+droppedEveryEntry info = null (infoVersions info) && any (dropsVersion . invalidKind) (infoInvalidEntries info)
+  where
+    dropsVersion = \case
+        InvalidVersionManifest -> True
+        InvalidIndexFile -> True
+        InvalidDistTag -> False
+        InvalidPublishTime -> False
+        InvalidVersionListing -> False

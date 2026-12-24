@@ -29,7 +29,7 @@ import Ecluse.Core.Package.Admission (
     admissionTransience,
     admitArtifactWithDecision,
  )
-import Ecluse.Core.Package.Merge (contradictoryReleases)
+import Ecluse.Core.Package.Merge (isOriginalOf)
 import Ecluse.Core.Queue (
     MirrorJob (MirrorJob, jobPackage, jobTraceContext, jobTriggerFilename, jobVersion),
     RemoteSpanContext,
@@ -98,16 +98,16 @@ import Ecluse.Core.Telemetry.Span (spanMirrorEnqueue, spanRuleEval)
 import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
 import Ecluse.Core.Version (renderVersion)
 
-{- | Gate the requested version under the mount's admission budget, then relay it. The private release is the one
-that lists the file without its bytes: a public release it contradicts is a namesake, and never stands in for it.
+{- | Gate the requested version under the mount's admission budget, then relay it. The held release is the private
+one that yielded no such file: only the public release its files were copied from may answer for it, as in the listing.
 -}
 servePublicArtifact :: ArtifactRequest response -> Maybe PackageDetails -> Handler ResponseReceived
-servePublicArtifact ctx listed = do
+servePublicArtifact ctx held = do
     advisoryEtag <- liftIO (pdAdvisoryEtag (arDeps ctx))
     withMetadataAdmission
         (arRuntime ctx)
         (\headers -> liftIO (arRespond ctx (tarballError (arReplies ctx) shedStatus headers (mkRefusal Nothing shedMessage))))
-        (\ticket -> withPublicMetadata (arRuntime ctx) (arDeps ctx) ticket (arPackage ctx) (arVersion ctx) (gatePublicVersion ctx listed advisoryEtag))
+        (\ticket -> withPublicMetadata (arRuntime ctx) (arDeps ctx) ticket (arPackage ctx) (arVersion ctx) (gatePublicVersion ctx held advisoryEtag))
         $ \case
             Admitted artifact skipped -> serveAdmitted ctx advisoryEtag artifact skipped
             Refused decision -> refusePublic ctx advisoryEtag decision
@@ -136,7 +136,7 @@ data PublicArtifactGate
       Refused ServeDecision
 
 gatePublicVersion :: ArtifactRequest response -> Maybe PackageDetails -> Maybe DbEtag -> IO (Either MetadataError VersionRead) -> Handler PublicArtifactGate
-gatePublicVersion ctx listed advisoryEtag readSelected = do
+gatePublicVersion ctx held advisoryEtag readSelected = do
     evalCtx <- liftIO (mkEvalContext (pdNow deps) (pure advisoryEtag))
     liftIO readSelected >>= \case
         -- An unusable public reply refuses 502, as the listing does on the same read. Only an
@@ -152,7 +152,7 @@ gatePublicVersion ctx listed advisoryEtag readSelected = do
         VersionCooling retry -> pure (Refused (upstreamCooling retry))
         VersionMetadataUnavailable -> pure (Refused upstreamUnavailable)
         VersionMissing -> pure (Refused versionAbsent)
-        VersionPresent doc _ | any (contradictoryReleases (vdDetails doc)) listed -> pure (Refused versionAbsent)
+        VersionPresent doc _ | not (all (isOriginalOf (vdDetails doc)) held) -> pure (Refused versionAbsent)
         VersionPresent doc _ ->
             liftIO $
                 spanRuleEval (srTracing rt) (arPackage ctx) (arVersion ctx) $ do

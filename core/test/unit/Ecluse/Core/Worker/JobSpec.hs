@@ -211,6 +211,15 @@ spec = do
                 readIORef (mfUploads fixture) `shouldReturn` []
                 allCaptured upstream `shouldReturn` []
 
+        it "adds nothing to a target release that shares no file with the public one" $
+            withStub status200 (toLazy tarballBytes) $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                other <- managedInventory (stubBaseUrl upstream) False [9]
+                writeIORef (mfTarget fixture) (toList (pkgArtifacts (inventoryDetails other)))
+                runManaged fixture `shouldReturn` Dropped "the mirror target holds another release of demo@1, with none of the public one's files"
+                readIORef (mfRecord fixture) `shouldReturn` Nothing
+                allCaptured upstream `shouldReturn` []
+
         it "recovers a lost publish response through current target identity" $
             withUpstream $ \url -> do
                 fixture <- managedFixture url False

@@ -18,7 +18,7 @@ An admitted public artifact GET can enqueue mirroring. The job identifies the ve
 For PyPI, the job covers every supported wheel and source distribution in the admitted version, plus declared metadata companions.
 For Cargo, it covers the version's `.crate` archive and its admitted index row. For RubyGems, it covers every supported platform archive of the admitted raw version, with its original compact specification.
 
-The worker copies past a file it cannot fetch or publish, logs why, and tries that file again on a later delivery. After three failures in a row that a retry could clear, it leaves the rest for that delivery, because the registry is then likely out. The file whose download queued the job is tried first, unless it is one a client would build from. Bytes or a mirror copy that contradict the public digest end the job at once, and the next download of a missing file starts a new one.
+The worker copies past a file it cannot fetch or publish, logs why, and tries that file again on a later delivery. After three failures in a row that a retry could clear, it leaves the rest, because the registry is then likely out. They are copied by a later delivery, or when each is first downloaded. The file whose download queued the job is tried first, unless it is one a client would build from. Bytes or a mirror copy that contradict the public digest end the job at once, and the next download of a missing file starts a new one.
 
 The file a client would build from, a source distribution or a generic gem, is copied last, and only once every other file is held. A release with a file that can never be mirrored, such as one above the size limit, so never gets its source build.
 
@@ -28,7 +28,7 @@ Every upload needs bytes that match the digest the public registry published. Du
 
 The registry can expose physical uploads one file at a time. Through Écluse, a half-copied release lists every file the public registry offers, and the first download of a missing file queues the rest of the copy.
 
-When a file the mirror holds matches the public release by SHA-256 or stronger, and none contradicts it, the public registry's own rows describe that release: its yank marks, publication times and Python requirements. A file that only the private registry holds is added beside them. A private release that shares no file with its public namesake stays as the private registry lists it, and takes no public file. npm keeps the mirrored document, which is the author's own.
+When a file the mirror holds matches the public release by SHA-256 or stronger, and none contradicts it, the public registry's own rows describe that release: its yank marks, publication times and Python requirements. A file that only the private registry holds is added beside them. A private release that shares no file with its public namesake stays as the private registry lists it. Écluse serves none of the namesake's files or metadata for it, and mirrors none into it. npm keeps the mirrored document, which is the author's own.
 
 The durable state records expected identities and verified upload evidence. A duplicate-upload response alone does not prove completion.
 
@@ -40,7 +40,7 @@ After current private authorisation, Écluse lists and serves the files the mirr
 
 A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
 
-A timeout, `5xx`, `429` or undecodable answer never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read, and so does a metadata companion the mirror retained and cannot return.
+A timeout, `5xx`, `429`, undecodable answer, or index with no usable entry never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read, and so does a metadata companion the mirror retained and cannot return.
 
 A release copied in part lists only the held files during an outage. A file published after the copy finished, and never downloaded through Écluse, is missing in the same way. If that file is the wheel a client needs and the mirror holds the source distribution, the client can build from source.
 

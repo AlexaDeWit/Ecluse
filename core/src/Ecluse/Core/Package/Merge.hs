@@ -19,7 +19,6 @@ module Ecluse.Core.Package.Merge (
     mergePackuments,
     withoutTrustedReleases,
     isOriginalOf,
-    contradictoryReleases,
 
     -- * The merge accumulator
     -- $accumulator
@@ -332,10 +331,6 @@ nothing, so an internal package never takes files from a public namesake.
 -}
 isOriginalOf :: PackageDetails -> PackageDetails -> Bool
 isOriginalOf public trusted = isOriginal (relationTo trusted (digestsByKey trusted) public)
-
--- | Whether two releases give any file they share contradicting digests.
-contradictoryReleases :: PackageDetails -> PackageDetails -> Bool
-contradictoryReleases a b = contradicts (digestsByKey a) (digestsByKey b)
 
 -- What the digests of two copies of a release say of each other.
 data Relation = Relation

@@ -241,11 +241,12 @@ sidecarSpec = describe "the metadata companion" $ do
             mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldSatisfy` all (== hexSha256Of (LBS.toStrict (simpleBody response)))
             metadataDigest `shouldNotBe` sha256Digest
 
-    for_ [("absent", Nothing), ("false", Just (Bool False)), ("empty", Just (object [])), ("null", Just Null), ("invalid-digest", Just (object ["sha256" .= True]))] $ \(declarationId, declaration) ->
+    -- A malformed declaration drops its file, and an index left with no usable file is a failed read, not an absence.
+    for_ [("absent", Nothing, 404), ("false", Just (Bool False), 404), ("empty", Just (object []), 404), ("null", Just Null, 502), ("invalid-digest", Just (object ["sha256" .= True]), 502)] $ \(declarationId, declaration, expected) ->
         it (caseLabel ("integration/pypi/native-028/" <> declarationId) (toText (("does not fetch an absent or unusable companion " <> show declaration) :: String))) $
             withPyPIProxyOver (alterDeclarations declaration) publicPypiDeps $ \proxy -> do
                 response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
-                statusOf response `shouldBe` 404
+                statusOf response `shouldBe` expected
                 hits <- privateHits proxy
                 map fst hits `shouldNotContain` [sdistPath <> ".metadata"]
 

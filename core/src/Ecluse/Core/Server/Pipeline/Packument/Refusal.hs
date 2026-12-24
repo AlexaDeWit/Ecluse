@@ -11,7 +11,6 @@ module Ecluse.Core.Server.Pipeline.Packument.Refusal (
     collectDecisions,
     privateDecision,
     malformedEntries,
-    droppedEveryEntry,
 
     -- * A name no upstream holds
     notFoundReply,
@@ -24,7 +23,7 @@ module Ecluse.Core.Server.Pipeline.Packument.Refusal (
 
 import Data.Map.Strict qualified as Map
 
-import Ecluse.Core.Package (InvalidEntry (invalidKind), InvalidEntryKind (InvalidDistTag, InvalidIndexFile, InvalidPublishTime, InvalidVersionListing, InvalidVersionManifest), PackageInfo (infoInvalidEntries, infoVersions), PackageName, renderPackageName)
+import Ecluse.Core.Package (PackageInfo (infoVersions), PackageName, renderPackageName)
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo))
 import Ecluse.Core.Server.Context (PackumentDeps, pdPrivateBaseUrl)
 import Ecluse.Core.Server.Pipeline.Internal (recordDenials, serveDecisionClass)
@@ -69,18 +68,6 @@ collectDecisions privResult pubResult exclusions =
 malformedEntries :: [Text] -> ServeDecision
 malformedEntries upstreams =
     Reject (Rejection UpstreamInvalid ("every version entry from " <> mconcat (intersperse " and " upstreams) <> " was malformed or unusable"))
-
--- | Whether a document listed version entries and dropped every one. A dropped tag, time or listing entry is no version.
-droppedEveryEntry :: Manifest -> Bool
-droppedEveryEntry manifest = Map.null (infoVersions info) && any (dropsVersion . invalidKind) (infoInvalidEntries info)
-  where
-    info = manifestInfo manifest
-    dropsVersion = \case
-        InvalidVersionManifest -> True
-        InvalidIndexFile -> True
-        InvalidDistTag -> False
-        InvalidPublishTime -> False
-        InvalidVersionListing -> False
 
 -- | The refusal a private read contributes to a listing with no survivor.
 privateDecision :: OriginResult -> [ServeDecision]

@@ -43,7 +43,7 @@ import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Cve.Types (DbEtag)
 import Ecluse.Core.Mirror.Documents (MirrorDocuments)
 import Ecluse.Core.Mirror.State (ProjectMirrorRecord, StateRevision)
-import Ecluse.Core.Package (Artifact (artFilename, artHashes), PackageDetails (pkgArtifacts), PackageInfo (infoInvalidEntries, infoVersions), PackageName, renderPackageName)
+import Ecluse.Core.Package (Artifact (artFilename, artHashes), PackageDetails (pkgArtifacts), PackageInfo (infoInvalidEntries, infoVersions), PackageName, droppedEveryEntry, renderPackageName)
 import Ecluse.Core.Package.Filter (filterPlanFromDecisions, fpDecisions, fpSurvivors, restrictToSurvivors)
 import Ecluse.Core.Package.Integrity (IntegrityFloor, MinTrustedIntegrity, VersionIntegrity (BelowFloor, MeetsFloor, NoIntegrity), classifyDigests)
 import Ecluse.Core.Package.Merge (MergePlan (mpDivergences, mpSurvivors), Provenance (GatedSource, TrustedSource), integrityDivergences, mergePackuments, withoutTrustedReleases)
@@ -66,7 +66,7 @@ import Ecluse.Core.Server.Pipeline.Diagnostics (logVersionlessRefusal, warnDiver
 import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict, vvDecision), admitByIntegrity, evalTier, logDenials, packumentServeDecision, recordDenials, recordEffectfulFailures, statusServeDecision)
 import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), OriginResult (OriginAbsent, OriginAuthorisationFailure, OriginBudgetExceeded, OriginNotFound), ReadFailure, fetchPrivateOriginObserved, fetchPublicOriginObserved, originManifest, originMiss, publicFailure)
 import Ecluse.Core.Server.Pipeline.Packument.Answer (PackumentServe (..), answerDigestedMetadataBytes, answerMetadataBytes, answerMetadataConditional)
-import Ecluse.Core.Server.Pipeline.Packument.Refusal (collectDecisions, droppedEveryEntry, firstPartyMissDecision, firstPartyMissReply, malformedEntries, noSurvivors, notFoundReply, privateDecision, unheldMessage)
+import Ecluse.Core.Server.Pipeline.Packument.Refusal (collectDecisions, firstPartyMissDecision, firstPartyMissReply, malformedEntries, noSurvivors, notFoundReply, privateDecision, unheldMessage)
 import Ecluse.Core.Server.Pipeline.Packument.Replies (PackumentReplies (..), mapPackumentReplies, uncacheable)
 import Ecluse.Core.Server.Pipeline.Packument.Representation (Contribution (Contribution, srcBodyBytes, srcDigest, srcInfo, srcProvenance), assembleServedBody, fingerprintPiece, outputBasisBytes, packumentETag)
 import Ecluse.Core.Server.Pipeline.Shared (edgeTokenMatches, flightOf, forwardedCredential, integrityBelowFloor, integrityMissing, privateAuthorisationRefusal, shedMessage, trustedIntegrityBelowFloor, trustedIntegrityMissing, unauthorisedMessage, withListingAdmission)
@@ -363,7 +363,7 @@ serveMergedPackument serving evalCtx record privResult pubResult
     notFound message = maybe (liftIO (notFoundReply (servingMetrics serving) (psvReplies serving) (pdHelp deps) message)) pure (psvAbsent serving)
     -- With no other cause, documents that dropped every version entry refuse the request, each named in one line beside
     -- its read's log of the entries. Documents that list no version leave a 404.
-    unlisted refused = case [(upstream, url, manifest) | (upstream, url, result) <- origins, Just manifest <- [originManifest result], droppedEveryEntry manifest] of
+    unlisted refused = case [(upstream, url, manifest) | (upstream, url, result) <- origins, Just manifest <- [originManifest result], droppedEveryEntry (manifestInfo manifest)] of
         [] -> notFound "no upstream lists a version of the requested package"
         dropped -> do
             for_ dropped $ \(upstream, url, manifest) -> logVersionlessRefusal name upstream url (length (infoInvalidEntries (manifestInfo manifest)))

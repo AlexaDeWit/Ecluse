@@ -241,11 +241,13 @@ integrationObligations =
         , "integration/mirror-view/half-002/recorded/status-429"
         , "integration/mirror-view/half-002/recorded/not-json"
         , "integration/mirror-view/half-002/recorded/cut-body"
+        , "integration/mirror-view/half-002/recorded/no-usable-file"
         , "integration/mirror-view/half-002/unrecorded/status-500"
         , "integration/mirror-view/half-002/unrecorded/status-503"
         , "integration/mirror-view/half-002/unrecorded/status-429"
         , "integration/mirror-view/half-002/unrecorded/not-json"
         , "integration/mirror-view/half-002/unrecorded/cut-body"
+        , "integration/mirror-view/half-002/unrecorded/no-usable-file"
         , "integration/mirror-view/half-003"
         , "integration/mirror-view/half-004"
         , "integration/mirror-view/half-005"
@@ -270,6 +272,9 @@ integrationObligations =
         , "integration/mirror-view/half-015/public-cut"
         , "integration/mirror-view/half-015/public-oversize"
         , "integration/mirror-view/half-016"
+        , "integration/mirror-view/half-017/cargo/html"
+        , "integration/mirror-view/half-017/cargo/unusable-rows"
+        , "integration/mirror-view/half-017/rubygems"
         ]
     , required
         "integration/egress"

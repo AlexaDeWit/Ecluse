@@ -19,6 +19,7 @@ import Control.Monad.Except (throwError)
 import Data.Aeson (object, (.=))
 import Data.List (partition)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Traversable (for)
 import Katip (Severity (DebugS, ErrorS, InfoS, WarningS), SimpleLogPayload, katipAddContext, katipAddNamespace, logFM, ls, sl)
 import UnliftIO (withRunInIO)
@@ -184,6 +185,12 @@ completePass charge policy job attempts target previous = do
     admitted <- ExceptT (reevaluatePolicy charge policy job)
     -- A target that contradicts the public release can be another project's, so no record may claim it.
     for_ (raLocations admitted) (refuseConflict job target Nothing . fst)
+    -- One that shares no file with it proves nothing either way, so it takes none, as in the listing.
+    let offered = Set.fromList (map (artFilename . expectedArtifact . fst) (toList (raLocations admitted)))
+        recorded = maybe mempty (Map.keysSet . versionFiles) (previous >>= recordVersion (jobVersion job))
+        held = Set.fromList (map artFilename (targetFiles job target))
+    unless (Set.null held || not (Set.disjoint held (offered <> recorded))) $
+        throwError (Dropped ("the mirror target holds another release of " <> renderJob job <> ", with none of the public one's files"))
     record <- stateAction (persistInventory charge (wpMirrorFormat policy) (wpArtifactLimits policy) (wpMirrorState policy) (pmvInventory (raPrepared admitted)) previous)
     copied <- copyRecorded charge policy job target admitted record
     finalTarget <- ExceptT (probeInventory charge policy job)
@@ -430,9 +437,10 @@ data CopyPass = CopyPass
 {- Each fragment requires current admission before the pass copies its admitted files. A file that cannot be
 fetched or published does not hold back the others, so one unmirrorable file cannot keep the rest of its
 version out. Retryable failures one after another look like an outage, so the pass stops there. The file whose
-download queued the job goes first, so no other file can keep it out. Bytes or a target that
-contradict the public release end the pass at once, because the target may hold another project's release. The files a client builds from go last, and only once every other file is held:
-offline, a client that finds no prebuilt file for its platform would otherwise build from source without a word.
+download queued the job goes first, so no other prebuilt file can keep it out. Bytes or a target that contradict
+the public release end the pass at once, because the target may hold another project's release. The files a client
+builds from go last, even when one of them queued the job, and only once every other file is held: offline, a
+client that finds no prebuilt file for its platform would otherwise build from source without a word.
 -}
 copyRecorded :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> PackageInfo -> Readmitted -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
 copyRecorded charge policy job target latest record = do

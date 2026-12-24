@@ -23,7 +23,7 @@ import Data.Map.Strict qualified as Map
 import Data.Primitive.PrimVar (PrimVar)
 import Data.Set qualified as Set
 
-import Ecluse.Core.Package (Artifact (artEntryKey), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName)
+import Ecluse.Core.Package (Artifact (artEntryKey), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName, droppedEveryEntry)
 import Ecluse.Core.Package.Filter (enforceArtifactLocations, enforceArtifactLocationsOf)
 import Ecluse.Core.Registry.CachedDocument (CachedDoc, pypiPacked, pypiSimpleCached)
 import Ecluse.Core.Registry.Json.Intern (InternTable, tableTexts)
@@ -31,7 +31,7 @@ import Ecluse.Core.Registry.Json.Packed (docTable)
 import Ecluse.Core.Registry.Json.Walk (Step, Steps, Walked (..), readJsonWalk)
 import Ecluse.Core.Registry.Json.Writer (Writer, newWriter)
 import Ecluse.Core.Registry.JsonStream (StreamResult (..))
-import Ecluse.Core.Registry.Metadata (MetadataError, VersionDoc (..), VersionRead (..))
+import Ecluse.Core.Registry.Metadata (MetadataError (MetadataUndecodable), VersionDoc (..), VersionRead (..))
 import Ecluse.Core.Registry.Metadata.EntryFloor (ReleaseCheck, RetainedEntries (retainedReleases), countingEntries, readFlooredWalk, releaseCheck)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (PrepareRead))
 import Ecluse.Core.Registry.Metadata.Fetch.Types (DocumentWalk, EcosystemRead (..))
@@ -124,6 +124,7 @@ finishPyPIFull limits name base streamed =
 finishPyPIVersion :: (PackageDetails -> SimpleDocument -> Maybe CachedDoc) -> Limits -> PackageName -> Text -> Version -> StreamResult PyPIProjection -> Either MetadataError VersionRead
 finishPyPIVersion retain limits name base version streamed = do
     (info, document) <- projectPyPIStream limits name streamed
+    when (droppedEveryEntry info) (Left MetadataUndecodable)
     pure
         VersionRead
             { vrVersion = do
