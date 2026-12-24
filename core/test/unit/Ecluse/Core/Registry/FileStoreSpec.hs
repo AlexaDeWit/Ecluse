@@ -32,7 +32,7 @@ spec = describe "a private registry's file store" $ do
             settle (decide status [(hLocation, encodeUtf8 signed)]) `shouldReturn` (False, [])
     it "refuses any other target and names its host and port alone"
         $ for_
-            [ ("http://" <> bucket <> secretTail, bucket <> ":443")
+            [ ("http://" <> bucket <> secretTail, bucket <> ":80")
             , ("https://" <> bucket <> ":444" <> secretTail, bucket <> ":444")
             , ("https://" <> bucket <> ".evil.test" <> secretTail, bucket <> ".evil.test:443")
             , ("https://evil-" <> bucket <> secretTail, "evil-" <> bucket <> ":443")
@@ -41,17 +41,20 @@ spec = describe "a private registry's file store" $ do
             , ("https://" <> bucket <> "@evil.test" <> secretTail, "evil.test:443")
             , ("https://user:secret@" <> bucket <> secretTail, bucket <> ":443")
             , ("https://user@" <> bucket <> secretTail, bucket <> ":443")
-            , ("https://" <> bucket <> ":65979" <> secretTail, "")
+            , ("https://" <> bucket <> ":65979" <> secretTail, "<unresolved>")
             , ("https://" <> bucket <> "." <> secretTail, bucket <> ".:443")
             , ("https://169.254.169.254" <> secretTail, "169.254.169.254:443")
-            , ("//" <> bucket <> secretTail, "")
-            , (secretTail, "")
-            , ("", "")
+            , ("https://" <> bucket <> ":18446744073709552059" <> secretTail, "<unresolved>")
+            , ("//" <> bucket <> secretTail, "<unresolved>")
+            , ("/download?endpoint=https://" <> bucket <> "&X-Amz-Signature=secret", "<unresolved>")
+            , ("https://" <> bucket <> "&X-Amz-Signature=secret", "<unresolved>")
+            , ("file.tgz?signature=secret", "<unresolved>")
+            , (secretTail, "<unresolved>")
+            , ("", "<unresolved>")
             ]
         $ \(location, named) -> do
             (asked, refused) <- settle (decide status307 [(hLocation, encodeUtf8 location)])
-            (location, asked, length refused) `shouldBe` (location, False, 1)
-            unless (T.null named) (refused `shouldBe` [named])
+            (location, asked, refused) `shouldBe` (location, False, [named])
             refused `shouldSatisfy` not . any ("secret" `T.isInfixOf`)
     it "refuses a redirect with no single readable target" $
         for_ [[], [(hLocation, "\xff\xfe")], [(hLocation, encodeUtf8 signed), (hLocation, encodeUtf8 signed)]] $ \headers ->

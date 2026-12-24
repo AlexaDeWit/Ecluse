@@ -101,7 +101,7 @@ fileStoreAmong deps hosts validators = withRunInIO $ \run -> pure (fileStore (pd
             logFM WarningS $ case failure of
                 StoreUnknown -> "the private registry redirected a file read to a host that is not its known file store, so the read failed"
                 StoreAnswered status -> ls ("the private registry's file store answered " <> show (statusCode status) <> ", so the read failed" :: Text)
-                StoreUnreachable fault -> ls ("the private registry's file store could not be reached, so the read failed: " <> renderTransportFault fault)
+                StoreUnreachable fault -> ls ("the private registry's file store could not be read, so the read failed: " <> renderTransportFault fault)
 
 -- | Relay a public artifact or companion after shared authority admission.
 relayPublicResult :: PublicControl -> PublicReadKind -> ArtifactServe -> ExchangeClient -> ProgressFloor -> HTTP.Request -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (UpstreamResult (verdict, response))

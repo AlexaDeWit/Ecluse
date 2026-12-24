@@ -18,6 +18,7 @@ module Ecluse.Core.Registry.FileStore (
     storeHeaders,
 ) where
 
+import Data.Char (isAlphaNum, isAscii)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Network.HTTP.Client (Request (requestHeaders))
@@ -27,8 +28,10 @@ import Network.HTTP.Types (RequestHeaders, ResponseHeaders, Status, hAuthorizati
 import Ecluse.Core.Fault (TransportFault)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecTrace), untracedExchange)
 import Ecluse.Core.Registry.Request (artifactGet, credentialMapping, parseRequestEither)
-import Ecluse.Core.Security (AllowedHostPorts, HostPort (HostPort), authorityLabel, isAllowedUpstreamHost)
+import Ecluse.Core.Security (AllowedHostPorts, HostPort (HostPort), authorityLabel, hostPortAddress, isAllowedUpstreamHost)
+import Ecluse.Core.Security.Authority (dialledAuthorityLabel)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
+import Ecluse.Core.Text (httpPrefix, httpsPrefix, isPrefixOfLowered)
 
 -- | Decides whether an answer sends the read to the registry's file store, and hears why a read that left the registry failed.
 data FileStore = FileStore
@@ -36,13 +39,15 @@ data FileStore = FileStore
     , fsReport :: Text -> StoreFailure -> IO ()
     }
 
--- | Why a redirected read failed. The store's own read has no span, so this is its only record.
+{- | Why a redirected read failed. The store's own read has no span, so nothing else names the store when one fails
+before the client is answered.
+-}
 data StoreFailure
     = -- | The registry redirected to a host that is not its known store.
       StoreUnknown
     | -- | The store answered this status.
       StoreAnswered Status
-    | -- | The store could not be reached.
+    | -- | The store could not be reached, or stopped before its answer was read.
       StoreUnreachable TransportFault
     deriving stock (Eq, Show)
 
@@ -55,10 +60,20 @@ fileStore egress hosts report validators = FileStore{fsFollow = follow, fsReport
     follow status headers
         | statusCode status `notElem` [301, 302, 303, 307, 308] = pure Nothing
         | otherwise = case locationOf headers of
-            Nothing -> Nothing <$ report (authorityLabel "") StoreUnknown
+            Nothing -> Nothing <$ report (storeLabel "") StoreUnknown
             Just location -> case storeRequest egress hosts validators location of
-                Nothing -> Nothing <$ report (authorityLabel location) StoreUnknown
+                Nothing -> Nothing <$ report (storeLabel location) StoreUnknown
                 followed -> pure followed
+
+-- The host and port of an absolute address alone. Anything else could put a part of its path or query in the label.
+storeLabel :: Text -> Text
+storeLabel location
+    | absolute && T.all named label = label
+    | otherwise = authorityLabel ""
+  where
+    absolute = isPrefixOfLowered httpsPrefix location || isPrefixOfLowered httpPrefix location
+    label = dialledAuthorityLabel location
+    named c = isAscii c && isAlphaNum c || c `elem` (".-:[]" :: String)
 
 -- | The request the store is sent, or 'Nothing' for an answer that is the registry's own.
 storeRead :: FileStore -> Status -> ResponseHeaders -> IO (Maybe Request)
@@ -80,9 +95,10 @@ storeRequest egress declared validators location = do
     hosts <- declared
     url <- rightToMaybe (egress location)
     parsed <- rightToMaybe (parseRequestEither (registryUrlText url))
-    -- http-client accepts a port past 65535 and dials what is left of it.
-    guard (Client.port parsed <= 65535)
-    guard (isAllowedUpstreamHost hosts (HostPort (decodeUtf8 (Client.host parsed)) (fromIntegral (Client.port parsed))))
+    let dialled = HostPort (decodeUtf8 (Client.host parsed)) (fromIntegral (Client.port parsed))
+    -- http-client accepts a port past 65535 and dials what is left of it, so the address has to say the same.
+    guard (hostPortAddress location == Just dialled)
+    guard (isAllowedUpstreamHost hosts dialled)
     -- http-client turns userinfo into a Basic credential. A store address never carries any.
     guard (not ("@" `T.isInfixOf` T.takeWhile (`notElem` ("/?#" :: String)) (T.drop 2 (snd (T.breakOn "//" location)))))
     let request = artifactGet anonymous Nothing parsed
