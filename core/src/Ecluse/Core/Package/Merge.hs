@@ -180,8 +180,9 @@ data Merge = Merge
     resolves every tag to the trusted source.
     -}
     , mergeHasPublic :: Bool
-    {- ^ Whether a 'GatedSource' contributed, with or without a @latest@. Admission strips a tag whose
-    target it refused, so a missing public @latest@ alone never hands the tag to a stale private one.
+    {- ^ Whether a 'GatedSource' contributed a version, with or without a @latest@. Admission strips a tag
+    whose target it refused, so a missing public @latest@ beside admitted versions never hands the tag to a
+    stale private one. A public document that admits no version contributes nothing.
     -}
     , mergeName :: Maybe PackageName
     {- ^ The package identity. Every contribution carries the same name, because a check upstream

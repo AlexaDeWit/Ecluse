@@ -488,7 +488,8 @@ noServeableVersions ::
 noServeableVersions serving etag verdicts decisions = do
     liftIO (mpServeDecision metrics (statusServeDecision status))
     liftIO (recordDenials metrics decisions)
-    when (status == PackumentDenied) $ logRefusedListing (psvName serving) etag decisions
+    -- A coordinate lookup refuses one artifact, not a listing.
+    when (status == PackumentDenied && isNothing (psvAbsent serving)) $ logRefusedListing (psvName serving) etag decisions
     logDenials (psvName serving) etag verdicts
     pure (noSurvivors (psvReplies serving) (pdHelp (psvDeps serving)) status decisions)
   where

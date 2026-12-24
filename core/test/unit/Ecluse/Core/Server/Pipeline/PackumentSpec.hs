@@ -594,6 +594,14 @@ distTagSpec = describe "served dist-tags.latest" $ do
                     KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
                     servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
 
+    it "keeps the private registry's own latest while the gate admits no public version" $ do
+        denyAll <- prepare inertRuleDeps []
+        withConflictOrigins (publicAppOver ["2.0.0", "3.0.0"] "3.0.0" id) (privateAppOver ["1.0.0", "2.0.0"] "1.0.0") $ \rt base _divergences _ -> do
+            resp <- captureServe npmPackumentContract rt (mountWith base{pdRules = denyAll}) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            fields <- servedFields resp
+            KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
+            servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
+
 sharedCacheSpec :: Spec
 sharedCacheSpec = describe "the shared metadata cache across the two origins" $
     it "re-fetches both origins without retaining full metadata" $ do

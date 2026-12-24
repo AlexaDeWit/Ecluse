@@ -72,8 +72,9 @@ The [Cargo protocol contract](@/docs/protocol-support.md#cargo) defines its disc
    Private versions must meet the trusted integrity floor. A version the mirror holds in part lists its public files too, or only the held ones while the public registry is out.
    The policy filters public versions before the listing is merged. For npm, `dist-tags.latest` follows an admitted
    public tag, otherwise the highest admitted version, with stable versions before prereleases.
-   A private or mirror store's own `latest` tag never competes with the public one. It applies only when the public registry
-   contributes nothing: a first-party name, a name only your private registry holds, or a public outage.
+   A private or mirror store's own `latest` tag never competes with the public one. It applies only when no public
+   version is served: a first-party name, a name only your private registry holds, a public outage, or a package whose
+   every public version your policy refuses.
 2. **The artifact.** Private files use the trusted path, read under the caller's credential on every request. A private `404` uses current
    public metadata and policy, and a failed private read refuses the download.
    An admitted public request delivers the file and queues a whole-version job
@@ -140,8 +141,8 @@ highest prerelease when no stable version is present. Mirroring one version neve
 version `latest` by itself, so back-filling an old version does not change what an unqualified
 install resolves. Écluse owns `latest` on every public package it mirrors and overwrites a value
 it did not set. That stored tag governs a client pointed straight at the mirror. It reaches the listing
-Écluse serves only while the public registry contributes nothing, such as during an outage. First-party names never reach the mirror worker, and their release tags are
-untouched.
+Écluse serves only while no public version is admitted, such as during an outage. First-party names
+never reach the mirror worker, and their release tags are untouched.
 
 A mirror job whose target metadata cannot be read is not published, because the tag cannot be
 chosen without the current inventory. It follows the worker's usual fault handling instead, which
