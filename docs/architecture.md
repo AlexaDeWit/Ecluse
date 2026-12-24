@@ -2,7 +2,7 @@
 
 Central platform, DevOps, and IT teams run Écluse between package clients and public registries.
 Public versions pass admission policy. Private registries remain trusted sources, with caller
-authorisation and applicable integrity and completion checks.
+authorisation and applicable integrity checks.
 
 The [operator manual](https://ecluse-proxy.com/docs/) explains deployment and operation.
 These documents explain the design choices and interface contracts behind that behaviour.

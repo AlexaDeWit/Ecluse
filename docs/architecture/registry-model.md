@@ -597,7 +597,7 @@ RubyGems merges caller-authorised private gems with admitted public gems. It dis
 The public directory shares bounded retention. Caller-authorised private discovery remains fresh and separate from public retention.
 Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit cannot break RubyGems discovery.
 The public directory follows public availability, except that a bound breach refuses the request as an exceeded input bound does.
-Per-gem `/info/<gem>` rows follow the shared merge, admission and mirror restoration paths.
+Per-gem `/info/<gem>` rows follow the shared merge, admission and mirroring paths.
 Unknown transformed info-file MD5 values use explicit blank hints in the supported clients.
 This keeps detailed metadata acquisition on demand without publishing a false checksum.
 Selected compact specifications and archives use exact native coordinates.

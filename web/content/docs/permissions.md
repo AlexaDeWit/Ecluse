@@ -37,4 +37,4 @@ The cleanup full-walk cursor needs restricted tag-write permission. That permiss
 
 {{ task_link(path="@/docs/dredger.md#permissions", title="Cleanup permissions", description="Inventory, deletion, consent, and cursor scopes for each maintained target.") }}
 
-{{ task_link(path="@/docs/pypi-setup.md#assign-credentials-and-roles", title="PyPI state permissions", description="Read and conditional-write access for completion state.") }}
+{{ task_link(path="@/docs/pypi-setup.md#assign-credentials-and-roles", title="PyPI roles", description="Which identity reads and which uploads for a PyPI mirror.") }}

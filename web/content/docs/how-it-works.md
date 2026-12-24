@@ -19,8 +19,8 @@ scores meet the configured ceilings and gaps. Missing or old advisory evidence c
 admission. Higher-ranked denies still apply. The
 [rule policy](@/docs/configuration.md#rule-policy) defines the evidence, precedence, and override conditions.
 
-If you run a private registry, Écluse treats its packages as trusted, subject to integrity and
-managed-mirror completion checks. Any https registry that speaks the ecosystem's protocol serves
+If you run a private registry, Écluse treats its packages as trusted, subject to
+integrity checks. Any https registry that speaks the ecosystem's protocol serves
 in that role. Écluse can also mirror admitted public versions into a registry you nominate.
 A complete mirrored version survives a public outage or yank.
 
