@@ -9,7 +9,6 @@ module Ecluse.BenchLoad.ProxyProcess (
     proxySettings,
     AdvisoryFeed (..),
     advisoryBucket,
-    mirrorStateBucket,
     publicStubHost,
     privateStubHost,
     podShapeFromEnv,
@@ -124,8 +123,6 @@ import Ecluse.BenchLoad.RtsProbe (rtsStatsFlag)
 import Ecluse.BenchLoad.RtsWindow (Collection (MajorCollection), RtsSnapshot, collectionName)
 import Ecluse.BenchLoad.Verdict (ProxyEnding, classifyEnding)
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
-import Ecluse.Core.Registry.Adapter (uploadEndpointFor)
-import Ecluse.Core.Registry.Adapter.Capability (UploadEndpointRequirement (ExplicitUploadEndpoint))
 import Ecluse.Core.Server.Encoding (MetadataCompression (IdentityOnly))
 import Ecluse.Rts.Cgroup (parseMemoryMax, readIfExists)
 import Ecluse.Runtime.Server (listeningPrefix, proxyListener)
@@ -149,8 +146,6 @@ data ProxySettings = ProxySettings
     , psPrivateConnections :: Maybe Int
     , psClock :: Maybe UTCTime
     -- ^ A fixed evaluation clock for the rules, 'Nothing' for the wall clock.
-    , psMirrorStatePort :: Maybe Int
-    -- ^ An optional S3-compatible fixture for durable managed mirror reads.
     , psAdvisories :: Maybe AdvisoryFeed
     , psTuning :: ProxyTuning
     }
@@ -168,7 +163,6 @@ proxySettings ecosystem ttl =
         , psPublicConnections = Nothing
         , psPrivateConnections = Nothing
         , psClock = Nothing
-        , psMirrorStatePort = Nothing
         , psAdvisories = Nothing
         , psTuning = noTuning
         }
@@ -179,10 +173,6 @@ data AdvisoryFeed = AdvisoryFeed
     , afRules :: [Pair]
     }
     deriving stock (Eq, Show)
-
--- | The bucket holding the managed-read fixture's project record.
-mirrorStateBucket :: Text
-mirrorStateBucket = "ecluse-bench-mirror-state"
 
 {- | The name the proxy dials the public stub by. The internal-range block refuses a public artifact URL at a
 loopback literal, and boot refuses a mirror target on the public upstream's host, so it differs from 'privateStubHost'.
@@ -439,14 +429,6 @@ proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort)
         [ ("ECLUSE_ADVISORIES__URL", "s3://" <> advisoryBucket)
         ]
             <> [("ECLUSE_RULES", decodeUtf8 (encode (object (afRules feed)))) | not (null (afRules feed))]
-    mirrorState =
-        [ ("ECLUSE_MIRROR_STATE__URL", "s3://" <> mirrorStateBucket)
-        , ("ECLUSE_MOUNTS__" <> mount <> "__MIRROR_TARGET__REGISTRY__TOKEN", "fixture-token")
-        , ("ECLUSE_MOUNTS__" <> mount <> "__MIRROR_TARGET__REGISTRY__USERNAME", "fixture-user")
-        ]
-            <> foldMap (\p -> upstream "MIRROR_TARGET" p : [("ECLUSE_MOUNTS__" <> mount <> "__MIRROR_TARGET__REGISTRY__UPLOAD_URL", upstreamUrl "MIRROR_TARGET" p <> "/upload") | separateUpload]) privatePort
-    -- A protocol that derives its upload address from url refuses an uploadUrl at load.
-    separateUpload = uploadEndpointFor (psEcosystem settings) == Just ExplicitUploadEndpoint
     pinned =
         catMaybes
             [ upstream "PRIVATE_UPSTREAM" <$> privatePort
@@ -462,8 +444,7 @@ proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort)
             , ("ECLUSE_RUNTIME__MAX_HEAP_BYTES",) . show <$> ptMaxHeapBytes tuning
             ]
             <> foldMap advisories (psAdvisories settings)
-            <> foldMap (const mirrorState) (psMirrorStatePort settings)
-            <> foldMap storeEnvironment (psMirrorStatePort settings <|> (afStorePort <$> psAdvisories settings))
+            <> foldMap (storeEnvironment . afStorePort) (psAdvisories settings)
     storeEnvironment endpoint =
         ("AWS_ENDPOINT_URL", "http://127.0.0.1:" <> show endpoint) : map (bimap toText toText) ambientAwsEntries
 

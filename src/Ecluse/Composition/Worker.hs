@@ -6,18 +6,17 @@
 The composition root owns adapter lookup and credential binding.
 -}
 module Ecluse.Composition.Worker (
-    workerPoliciesWithState,
+    workerPolicies,
     mirrorTransportFor,
 ) where
 
 import Data.Map.Strict qualified as Map
 
 import Ecluse.Composition (PublishTarget (ptCredentials, ptEcosystem, ptMirrorUrl, ptPresentation, ptUploadUrl, ptUsername))
-import Ecluse.Composition.MirrorState (MirrorStateBinding (msbStore, msbTarget))
 import Ecluse.Core.Credential (ClientCredential (ClientCredential), mintSecret)
 import Ecluse.Core.Ecosystem (Ecosystem, parseEcosystem)
 import Ecluse.Core.Registry.Adapter (adapterFor, adapterPublish)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors, metadataRead), AdapterPublish (publishCodec, publishMirrorRequirements), MirrorRequirements (mirrorStateFormat, mirrorWorkerRead), WorkerMetadataRead (..))
+import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors, metadataRead), AdapterPublish (publishCodec, publishWorkerRead), WorkerMetadataRead (..))
 import Ecluse.Core.Registry.Metadata (fetchVersionDetails)
 import Ecluse.Core.Registry.Metadata.Fetch (chargingSelectedReads)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..), prepareRead)
@@ -50,54 +49,46 @@ import Ecluse.Core.Server.MemoryModel (decodedDocumentCharge)
 import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, publicMetadataClient, uncachedPublicMetadataClient)
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind (WorkerMetadata))
 import Ecluse.Core.Worker (WorkerPolicies, WorkerPolicy (..))
-import Ecluse.Core.Worker.Types (WorkerMirrorState (..), WorkerStateBudget (..))
+import Ecluse.Core.Worker.Types (WorkerAdmission (..), WorkerBudget (..))
 import Ecluse.Runtime.Env (Env, envMemoryMeter, envMetadataCache, envMetrics, envPrivateClient, envPublicClient, envPublicControl, envTelemetry)
 import Ecluse.Runtime.Server (MountBinding (bindingPackumentDeps, bindingPrefix))
 import Ecluse.Runtime.Telemetry.Instruments (metricsPortOf)
 import Ecluse.Runtime.Telemetry.Tracing (tracingPortOf)
 
--- | Hold one ticket across managed retries, with separate charges for overlapping state and byte regions.
-workerPoliciesWithState :: Env -> Map Ecosystem MirrorStateBinding -> [MountBinding] -> [PublishTarget] -> Int -> WorkerPolicies
-workerPoliciesWithState env states bindings targets artifactMaxBytes =
+-- | One policy per activated mount. A job holds one memory ticket, with a charge region for each part that overlaps another.
+workerPolicies :: Env -> [MountBinding] -> [PublishTarget] -> Int -> WorkerPolicies
+workerPolicies env bindings targets artifactMaxBytes =
     Map.fromList
-        [ (eco, (workerPolicyFor env requirements deps publish artifactMaxBytes){wpMirrorState = managedState eco deps})
+        [ (eco, workerPolicyFor env workerRead deps publish artifactMaxBytes)
         | binding <- bindings
         , let prefixHead :| _ = bindingPrefix binding
         , let deps = bindingPackumentDeps binding
         , Just eco <- [parseEcosystem prefixHead]
-        , Just (publish, requirements) <- [mirrorPublishFor env deps targetsByEcosystem artifactMaxBytes eco]
+        , Just (publish, workerRead) <- [mirrorPublishFor env deps targetsByEcosystem artifactMaxBytes eco]
         ]
   where
-    managedState eco deps = do
-        binding <- Map.lookup eco states
-        let limits = (pdLimits deps){maxMirrorArtifactBytes = artifactMaxBytes}
-        pure
-            WorkerMirrorState
-                { wmsStore = msbStore binding
-                , wmsTarget = msbTarget binding
-                , wmsLimits = limits
-                , wmsWithinBudget = \action ->
-                    fmap rightToMaybe . withMemoryEntry (metricsPortOf (envMetrics env)) (envMemoryMeter env) $ \ticket -> do
-                        stateCharge <- newChargeRegion (charge ticket)
-                        recordCharge <- newChargeRegion (charge ticket)
-                        companionCharge <- newChargeRegion (charge ticket)
-                        artifactCharge <- newChargeRegion (charge ticket)
-                        archiveCharge <- newChargeRegion (charge ticket)
-                        sourceCharge <- newChargeRegion (charge ticket)
-                        targetCharge <- newChargeRegion (charge ticket)
-                        action WorkerStateBudget{wsbState = stateCharge, wsbRecords = recordCharge, wsbCompanions = companionCharge, wsbArtifacts = artifactCharge, wsbArchive = archiveCharge, wsbSource = sourceCharge, wsbTargets = targetCharge}
-                }
     targetsByEcosystem = Map.fromList [(ptEcosystem target, target) | target <- targets]
 
--- Resolve the publication bundle once, including its worker read obligations.
-mirrorPublishFor :: Env -> PackumentDeps -> Map.Map Ecosystem PublishTarget -> Int -> Ecosystem -> Maybe (MirrorPublish, MirrorRequirements)
+-- A cached read pays for its own entry, so only a job that reads for itself reserves memory.
+workerAdmission :: Env -> WorkerMetadataRead -> Maybe WorkerAdmission
+workerAdmission env = \case
+    CachedWorkerRead -> Nothing
+    ChargedWorkerRead _ -> Just metered
+    NativeChargedWorkerRead _ -> Just metered
+  where
+    metered = WorkerAdmission $ \action ->
+        fmap rightToMaybe . withMemoryEntry (metricsPortOf (envMetrics env)) (envMemoryMeter env) $ \ticket ->
+            action =<< WorkerBudget <$> newChargeRegion (charge ticket) <*> newChargeRegion (charge ticket) <*> newChargeRegion (charge ticket) <*> newChargeRegion (charge ticket)
+
+-- Resolve the publication bundle once, with the worker's metadata read.
+mirrorPublishFor :: Env -> PackumentDeps -> Map.Map Ecosystem PublishTarget -> Int -> Ecosystem -> Maybe (MirrorPublish, WorkerMetadataRead)
 mirrorPublishFor env deps targets artifactMaxBytes eco = do
     target <- Map.lookup eco targets
     adapter <- adapterFor eco
     publish <- adapterPublish adapter
     let transport = mirrorTransportFor env deps target
         bounded = transport{ptLimits = (ptLimits transport){maxMirrorArtifactBytes = artifactMaxBytes}}
-    pure (newMirrorPublish bounded (ptMirrorUrl target) (ptUploadUrl target) (publishCodec publish (ptPresentation target)), publishMirrorRequirements publish)
+    pure (newMirrorPublish bounded (ptMirrorUrl target) (ptUploadUrl target) (publishCodec publish (ptPresentation target)), publishWorkerRead publish)
 
 -- | Use the mount's metadata limits for mirror presence probes and publication.
 mirrorTransportFor :: Env -> PackumentDeps -> PublishTarget -> MirrorTransport
@@ -110,8 +101,8 @@ mirrorTransportFor env deps target =
         }
 
 -- The public client is anonymous. Worker jobs own their logs and share the mount's artifact host gate.
-workerPolicyFor :: Env -> MirrorRequirements -> PackumentDeps -> MirrorPublish -> Int -> WorkerPolicy
-workerPolicyFor env requirements deps publish artifactMaxBytes =
+workerPolicyFor :: Env -> WorkerMetadataRead -> PackumentDeps -> MirrorPublish -> Int -> WorkerPolicy
+workerPolicyFor env workerRead deps publish artifactMaxBytes =
     WorkerPolicy
         { wpFirstParty = pdFirstParty deps
         , wpResolveVersion = \pay name version -> client pay >>= \metadata -> fetchVersionDetails metadata name version
@@ -122,13 +113,12 @@ workerPolicyFor env requirements deps publish artifactMaxBytes =
         , wpArtifact = pdArtifact deps
         , wpEgressUrl = pdEgressUrl deps
         , wpPublish = publish
-        , wpMirrorFormat = mirrorStateFormat requirements
         , wpArtifactLimits = (pdLimits deps){maxMirrorArtifactBytes = artifactMaxBytes}
-        , wpMirrorState = Nothing
+        , wpAdmission = workerAdmission env workerRead
         , wpNow = pdNow deps
         }
   where
-    client pay = case mirrorWorkerRead requirements of
+    client pay = case workerRead of
         ChargedWorkerRead nativeRead ->
             pure . uncachedPublicMetadataClient . readCapability publicOrigin $
                 PrepareRead (fmap (fmap (chargingSelectedReads decodedDocumentCharge pay)) . prepareRead nativeRead)

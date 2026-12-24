@@ -8,7 +8,6 @@ module Ecluse.Core.Registry.Publish.Internal (
     PreparedMirrorVersion (..),
     PreparedMirrorUpload (..),
     PublishCodec (..),
-    MirrorCompanion (..),
     fetchVersionList,
     relayPublishRequest,
     MirrorTransport (..),
@@ -56,21 +55,12 @@ newtype PreparedMirrorUpload = PreparedMirrorUpload
     { runPreparedUpload :: PublishPlan -> IO (Either PublishFault ())
     }
 
--- | Native companions retain source metadata under the artifact's existing authority.
-data MirrorCompanion = MirrorCompanion
-    { mcLocation :: ExpectedMirrorFile -> Text -> Either PublishFault Text
-    -- ^ Derive a companion location from an authorised artifact location.
-    , mcValidate :: Deadlines -> Limits -> (Int -> IO ()) -> MirrorInventory -> ExpectedMirrorFile -> ByteString -> IO (Either PublishFault ByteString)
-    -- ^ Validate native facts and return the original bounded bytes.
-    }
-
 -- | The codec owns source and upload metadata while the worker owns whole-version orchestration.
 data PublishCodec = forall source metadata. PublishCodec
     { pcPrepareSource :: PackageName -> Version -> VersionDoc -> Either PublishFault (MirrorInventory, source)
     , pcPrepareUpload :: Deadlines -> Limits -> (Int -> IO ()) -> MirrorInventory -> source -> ExpectedMirrorFile -> VerifiedArtifactBytes -> IO (Either PublishFault (MirrorUploadData metadata))
-    , pcMirrorCompanion :: Maybe MirrorCompanion
     , pcNativeComplete :: PackageName -> Version -> PackageInfo -> Bool
-    -- ^ Atomic native inventories may prove completion without retained external source state.
+    -- ^ Whether the target's inventory alone proves this version complete, without a public read.
     , pcBuildsFromSource :: PackageName -> Version -> Text -> Bool
     -- ^ Whether a file of this version, by its name, is one a client builds from when no prebuilt file fits it.
     , pcTargetRead :: PrepareRead
@@ -95,8 +85,7 @@ data MirrorTransport = MirrorTransport
 
 -- | A target-bound version reader and checked upload preparation capability.
 data MirrorPublish = MirrorPublish
-    { mpMirrorCompanion :: Maybe MirrorCompanion
-    , mpProbeInventory :: Maybe (Int -> IO ()) -> PackageName -> IO (Either MetadataError PackageInfo)
+    { mpProbeInventory :: Maybe (Int -> IO ()) -> PackageName -> IO (Either MetadataError PackageInfo)
     {- ^ Read the target's inventory, paying the memory meter that holds the read when there is one.
     With none, an npm or PyPI read counts its versions or files against 'maxVersionCount'.
     -}
@@ -107,10 +96,9 @@ data MirrorPublish = MirrorPublish
 
 -- | The read and upload endpoints are explicit because native upload routes need not share the read root.
 newMirrorPublish :: MirrorTransport -> RegistryUrl -> RegistryUrl -> PublishCodec -> MirrorPublish
-newMirrorPublish transport readTarget uploadTarget PublishCodec{pcPrepareSource, pcPrepareUpload, pcMirrorCompanion, pcNativeComplete, pcBuildsFromSource, pcTargetRead, pcTargetReadPermille, pcPrepareTarget, pcPublishRequest, pcPublishOutcome} =
+newMirrorPublish transport readTarget uploadTarget PublishCodec{pcPrepareSource, pcPrepareUpload, pcNativeComplete, pcBuildsFromSource, pcTargetRead, pcTargetReadPermille, pcPrepareTarget, pcPublishRequest, pcPublishOutcome} =
     MirrorPublish
-        { mpMirrorCompanion = pcMirrorCompanion
-        , mpProbeInventory = probeInventory transport readTarget pcTargetRead pcTargetReadPermille
+        { mpProbeInventory = probeInventory transport readTarget pcTargetRead pcTargetReadPermille
         , mpNativeComplete = pcNativeComplete
         , mpBuildsFromSource = pcBuildsFromSource
         , mpPrepareVersion = \name version doc -> do

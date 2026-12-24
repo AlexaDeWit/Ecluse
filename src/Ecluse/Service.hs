@@ -35,14 +35,13 @@ import Ecluse.Composition.MemoryPlan (
 import Ecluse.Composition.MemoryPlan.Transient (brakeBounds, meterStepBytes)
 import Ecluse.Composition.MirrorQueue (MirrorRuntimePlan (MirrorWith, NoMirroring))
 import Ecluse.Composition.MirrorRole (enqueuesJobs, spawnsWorker)
-import Ecluse.Composition.MirrorState (bindMirrorStates, newMirrorStates)
 import Ecluse.Composition.Plan (
-    BootPlan (bpCacheConfig, bpLimits, bpMemoryPlan, bpMirrorRuntime, bpS3Endpoint, bpValidated),
+    BootPlan (bpCacheConfig, bpMemoryPlan, bpMirrorRuntime, bpValidated),
  )
 import Ecluse.Composition.Sizing qualified as Composition
 import Ecluse.Composition.Types (MirrorRole)
-import Ecluse.Composition.Validate (ValidatedPlan (vpMounts, vpSettings))
-import Ecluse.Composition.Worker (workerPoliciesWithState)
+import Ecluse.Composition.Validate (ValidatedPlan (vpSettings))
+import Ecluse.Composition.Worker (workerPolicies)
 import Ecluse.Config (AppConfig)
 import Ecluse.Core.Credential.Refresh (CredentialError (Unconfigured))
 import Ecluse.Core.Deadline (Deadlines)
@@ -122,7 +121,7 @@ withServiceRuntime bootEnv plan mirror action = do
         memoryPlan = bpMemoryPlan bootPlan
         deferredMetrics = mwDeferredMetrics mirror
         cveSyncPlan = mwCveSync mirror
-        baseBindings = bwBindings (mwBootWiring mirror)
+        bindings = bwBindings (mwBootWiring mirror)
 
     -- Only the boot turns the overflow queue on, with the sweeper it supervises. A test-built runtime refuses a full room at once.
     serveAdmission <- newServeAdmission deadlines (mpAdmissionCapacity memoryPlan)
@@ -133,8 +132,6 @@ withServiceRuntime bootEnv plan mirror action = do
     let cacheConfig = bpCacheConfig bootPlan
     pool <- newLocalPool (cacheMaxEntries cacheConfig) (cacheMaxBytes cacheConfig)
     metadataCache <- localCacheProviderWithPool pool cacheConfig >>= newMetadataCacheWithProvider
-    states <- newMirrorStates (bpS3Endpoint bootPlan) deadlines appConfig (vpMounts (bpValidated bootPlan)) (bpLimits bootPlan) cacheConfig pool
-    let bindings = bindMirrorStates states baseBindings
 
     (manager, privateManager) <- dataPlaneManagers bootPlan
     withEnvWithAdmission serveAdmission memoryMeter queue manager privateManager deadlines metadataCache logEnv telemetry heartbeat $ \builtEnv -> do
@@ -153,7 +150,7 @@ withServiceRuntime bootEnv plan mirror action = do
                 , svcEnv = builtEnv
                 , svcAppConfig = appConfig
                 , svcBindings = bindings
-                , svcWorkerPolicies = workerPoliciesWithState builtEnv states bindings (bwPublishTargets (mwBootWiring mirror)) workerArtifactMaxBytes
+                , svcWorkerPolicies = workerPolicies builtEnv bindings (bwPublishTargets (mwBootWiring mirror)) workerArtifactMaxBytes
                 , svcMirrorDrain = superviseBackground "mirror-enqueue-drain" (envLogEnv builtEnv) <$> mirrorDrain
                 , svcSyncTasks =
                     cveSyncTasks

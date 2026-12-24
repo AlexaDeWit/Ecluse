@@ -33,7 +33,7 @@ import Ecluse.Core.Registry.RubyGems.CompactSpec (checkGemSpecification)
 import Ecluse.Core.Registry.RubyGems.Credential
 import Ecluse.Core.Registry.RubyGems.Document (GemRow (..))
 import Ecluse.Core.Registry.RubyGems.Metadata (prepareGemRead)
-import Ecluse.Core.Registry.RubyGems.Mirror (mirrorRow, rubyGemsMirrorDocuments, rubyGemsStateFormat, rubyMirrorCompanion, pattern RubyGemsMirrorRead)
+import Ecluse.Core.Registry.RubyGems.Mirror (mirrorRow, pattern RubyGemsMirrorRead)
 import Ecluse.Core.Registry.RubyGems.Request (gemInfoUrl)
 import Ecluse.Core.Security.Limits (Limits)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (cfFullReadPermille))
@@ -48,7 +48,7 @@ rubyPublish factors =
         , publishRequestExtras = rubyPublishExtras
         , publishUploadClaims = uploadClaims
         , publishCodec = rubyPublishCodec factors
-        , publishMirrorRequirements = MirrorRequirements (NativeChargedWorkerRead prepareGemRead) rubyGemsStateFormat (DurableVersionState rubyGemsMirrorDocuments)
+        , publishWorkerRead = NativeChargedWorkerRead prepareGemRead
         , publishUploadEndpoint = ReadRootUpload
         , publishIdentity = TokenIdentity
         }
@@ -69,7 +69,6 @@ rubyPublishCodec factors presentation =
                 checked <- first (PublishSourceUnavailable . parseErrorMessage) (checkGemArchive (grCoordinate row) (hashValue (grChecksum row)) archive)
                 _ <- first (PublishSourceUnavailable . parseErrorMessage) (checkGemSpecification (grCoordinate row) row (gemArchiveSpecification checked))
                 checkedMirrorUploadData inventory file verified checked
-        , pcMirrorCompanion = Just rubyMirrorCompanion
         , pcNativeComplete = \_ _ _ -> False
         , -- A generic gem's filename carries no platform. It is the only file of a pure Ruby release.
           pcBuildsFromSource = \name version file -> file == renderPackageName name <> "-" <> renderVersion version <> ".gem"

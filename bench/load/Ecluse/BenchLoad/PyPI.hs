@@ -29,7 +29,6 @@ import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, selectPinnedArtifacts, selfHosted, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), cacheEvictsLoad, cacheFitsLoad, listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
-import Ecluse.BenchLoad.ManagedMirror (managedMirrorScenarios, pypiManaged)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
 import Ecluse.BenchLoad.PrivateCopy (PrivateCopy (..))
 import Ecluse.BenchLoad.ProxyProcess (ProxyProcess)
@@ -51,7 +50,7 @@ import Ecluse.Test.Wai (localhost, selfBaseUrl)
 
 -- | Recurring PyPI reads and whole-version worker measurements through native upstream fixtures.
 pypiFixture :: UpstreamFixture
-pypiFixture = readLoadContract pypiReadDriver (managedMirrorScenarios pypiManaged <> [pypiWorkerScenario])
+pypiFixture = readLoadContract pypiReadDriver [pypiWorkerScenario]
 
 pypiReadDriver :: LoadReadDriver
 pypiReadDriver =

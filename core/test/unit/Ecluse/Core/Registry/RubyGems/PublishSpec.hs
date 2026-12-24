@@ -167,8 +167,7 @@ spec = describe "RubyGems publication" $ do
                             capBody writeRequest `shouldBe` archive
                         _ -> expectationFailure "expected one authorised native write"
 
-    it "requires durable native state and an independent proof after every publication reply" $ do
-        isJust (durableMirrorDocuments (mirrorStateRequirement (publishMirrorRequirements publisher))) `shouldBe` True
+    it "takes only a success status as written, and leaves the proof to the target's inventory" $ do
         classifyPublish 200 "written" `shouldBe` Right ()
         classifyPublish 409 "already present" `shouldSatisfy` isLeft
         classifyPublish 403 "refused" `shouldSatisfy` isLeft

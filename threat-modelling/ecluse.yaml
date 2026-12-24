@@ -2,7 +2,7 @@ formatVersion: 3
 metadata:
   title: Écluse
   owner: Alexandra de Wit
-  description: STRIDE threat model for Écluse, a supply-chain policy proxy for npm, PyPI, Cargo, and RubyGems. Focused diagrams share the same processes, stores, flows and threat records. They show registry trust, metadata admission, downloads, publication, mirroring, retained native source state, advisory publication and distribution, and Dredger cleanup. The canonical deployment separates first-party publication, the public-derived mirror, and the private read endpoint. Role identities and caller credentials carry distinct authority. Edge access control and storage-layer scanning remain operator responsibilities. This YAML file is the source for the diagrams and threat register in the documentation.
+  description: STRIDE threat model for Écluse, a supply-chain policy proxy for npm, PyPI, Cargo, and RubyGems. Focused diagrams share the same processes, stores, flows and threat records. They show registry trust, metadata admission, downloads, publication, mirroring, advisory publication and distribution, and Dredger cleanup. The canonical deployment separates first-party publication, the public-derived mirror, and the private read endpoint. Role identities and caller credentials carry distinct authority. Edge access control and storage-layer scanning remain operator responsibilities. This YAML file is the source for the diagrams and threat register in the documentation.
   contributors:
     - Alexandra de Wit
 assumptions:
@@ -46,7 +46,7 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-00000000010a
     appliesToModel: true
   - id: as-least-privilege-grants
-    prose: The operator gives each role its own identity with the least privilege the role needs, and Écluse cannot check these grants. Under `codeArtifact` the mirror worker's role policy allows reads of the mirror repository and package publication only, so the policy sets the scope of the minted token. Under `registry` and `verdaccio` the worker's static token belongs to a dedicated user whose package rights cover the mirror store only. This scoping is defence in depth behind Écluse's endpoint checks. The Dredger's delete grant covers the mirror repository and, where the operator enables cleanup of the private read repository, package-scoped deletion there, with its read and consent permissions granted separately and no permission over the publication target. The Dredger guide documents these permissions. A role-minted credential is preferred over a static secret, and for protocol stores the Dredger uses separate dedicated accounts for the mirror and private cache, each scoped to its own target. Pilot holds `s3:GetObject` and `s3:PutObject` on the advisory prefix and `s3:ListBucket` limited to that prefix, the proxy holds `s3:GetObject` only, and the advisory bucket is private. The publisher's credential for the publication target is least privilege too. The independent mirror-state prefix permits proxy reads and prefix listing, plus worker conditional writes. It grants the worker no deletion and has no expiry policy for referenced records or companions.
+    prose: The operator gives each role its own identity with the least privilege the role needs, and Écluse cannot check these grants. Under `codeArtifact` the mirror worker's role policy allows reads of the mirror repository and package publication only, so the policy sets the scope of the minted token. Under `registry` and `verdaccio` the worker's static token belongs to a dedicated user whose package rights cover the mirror store only. This scoping is defence in depth behind Écluse's endpoint checks. The Dredger's delete grant covers the mirror repository and, where the operator enables cleanup of the private read repository, package-scoped deletion there, with its read and consent permissions granted separately and no permission over the publication target. The Dredger guide documents these permissions. A role-minted credential is preferred over a static secret, and for protocol stores the Dredger uses separate dedicated accounts for the mirror and private cache, each scoped to its own target. Pilot holds `s3:GetObject` and `s3:PutObject` on the advisory prefix and `s3:ListBucket` limited to that prefix, the proxy holds `s3:GetObject` only, and the advisory bucket is private. The publisher's credential for the publication target is least privilege too.
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-000000000106
@@ -56,12 +56,6 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000111
       - c12bddfe-96d4-47c6-92e0-a961abadb5b2
       - 987569ac-0a3a-4b7f-8b0a-7b67ee234097
-    appliesToModel: false
-  - id: as-mirror-state-durability
-    prose: "The configured mirror-state store provides strong reads and conditional create and replace operations. The operator preserves expected records and referenced companions across process restarts, without expiry or deletion by another role. Confirmed absence means an unmanaged project, so loss of previously committed history is outside this storage contract. Cargo serves unrecorded target content that reaches it through the private upstream as trusted private content, as PyPI and RubyGems do. Missing state cannot prove an original-source copy during outage."
-    status: valid
-    threats:
-      - 0ec10e5e-0000-4000-8000-000000000107
     appliesToModel: false
   - id: as-queue-access-control
     prose: The mirror queue sits inside the operator's trust boundary and is isolated at the infrastructure level. A job is unauthenticated data that tells the worker to fetch and publish, so the right to send a job is the right to write the trusted store. Écluse relies on the queue's access control for message authenticity, not on signatures, which is the usual pattern for an internal queue with one producer and one consumer. The queue grant lets the serve role send and lets the worker receive and acknowledge. With that grant in place the admission gate is the one sender, so the trusted store holds what the gate admits.
@@ -76,7 +70,7 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000108
     appliesToModel: false
   - id: as-private-origin-trusted
-    prose: "Écluse trusts the private upstream to hold content it admitted before or first-party content, and a private read does not repeat public admission. Newly MAL-denied copies remain readable until eligible Dredger deletion. When the private and public copies disagree, the disagreement proves neither copy correct, and a damaged private copy can stay served on client-verified streaming paths. Client checksum verification checks byte agreement, not the honesty of the private metadata assertion. Écluse keeps no persistent conflict state, does not revalidate the public copy on each read, and does not delete on divergence alone. Cargo merges private and public content like the other ecosystems. A Cargo mirror row without a durable record is trusted private content, served with the target's republished publication time and yank state."
+    prose: "Écluse trusts the private upstream to hold content it admitted before or first-party content, and a private read does not repeat public admission. Newly MAL-denied copies remain readable until eligible Dredger deletion. When the private and public copies disagree, the disagreement proves neither copy correct, and a damaged private copy can stay served on client-verified streaming paths. Client checksum verification checks byte agreement, not the honesty of the private metadata assertion. Écluse keeps no persistent conflict state, does not revalidate the public copy on each read, and does not delete on divergence alone. Cargo merges private and public content like the other ecosystems. A Cargo row the mirror holds is trusted private content. Without a matching public row it is served with the target's own publication time and yank state."
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-00000000010b
@@ -610,13 +604,6 @@ diagrams:
         size:
           width: 160
           height: 90
-      - element: 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
-        position:
-          x: 330
-          y: 480
-        size:
-          width: 160
-          height: 90
       - element: 1fd354fb-84eb-483d-8c56-2b8e3820115e
         waypoints: []
         source:
@@ -635,12 +622,6 @@ diagrams:
           side: right
         target:
           side: left
-      - element: 9f3d5702-9eb6-4a45-899b-6f50127b1562
-        waypoints: []
-        source:
-          side: bottom
-        target:
-          side: top
       - element: note-mirror-completion-12
         position:
           x: 320
@@ -649,7 +630,7 @@ diagrams:
           width: 500
           height: 125
   - id: pypi-inventory
-    title: PyPI inventory and companions
+    title: PyPI inventory
     placements:
       - element: 0ec10e5e-0000-4000-8000-000000000001
         shape:
@@ -697,13 +678,6 @@ diagrams:
         size:
           width: 160
           height: 90
-      - element: 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
-        position:
-          x: 330
-          y: 65
-        size:
-          width: 160
-          height: 90
       - element: listing-request
         waypoints: []
         source:
@@ -722,12 +696,6 @@ diagrams:
           side: top
         target:
           side: bottom
-      - element: a0e683b0-63a0-43b7-b5c2-d548b82f72f8
-        waypoints: []
-        source:
-          side: bottom
-        target:
-          side: top
       - element: note-pypi-inventory-13
         position:
           x: 30
@@ -1038,7 +1006,6 @@ elements:
       - 0ec10e5e-0000-4000-8000-000000000034
       - f1646094-9885-422a-b7e7-7888c72905ef
       - c8455307-cef2-4843-a821-ff90db9643d2
-      - 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
       - f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
     crossingFlows:
       - 0ec10e5e-0000-4000-8000-000000000040
@@ -1105,7 +1072,7 @@ elements:
   - kind: process
     id: 0ec10e5e-0000-4000-8000-000000000021
     name: Mirror worker
-    description: The demand-driven worker copies every supported file of an admitted version. It verifies exact source bytes, records expected PyPI, Cargo, and RubyGems identities and source read data before upload, and prepares bounded native metadata without executing it. Current file and companion proof precedes completion acknowledgement.
+    description: The demand-driven worker copies every supported file of an admitted version. It re-reads the public release, compares it with what the target holds, verifies exact source bytes against the public digests before upload, and prepares bounded native metadata without executing it. It acknowledges a job only after the target's own listing shows every file of the release.
     outOfScope: false
     reasonOutOfScope: ""
   - kind: store
@@ -1313,19 +1280,6 @@ elements:
     reasonOutOfScope: ""
     providesAuthentication: false
   - kind: store
-    id: 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
-    name: |-
-      Mirror state
-      (S3-compatible)
-    description: Monotonic expected file identities, preserved source fields and declared companions. The configured target partitions project keys. Only the worker conditionally extends records, and the proxy validates them after private authorisation. No mirror role deletes this history.
-    outOfScope: false
-    reasonOutOfScope: ""
-    isALog: false
-    isEncrypted: false
-    isSigned: false
-    storesCredentials: false
-    storesInventory: true
-  - kind: store
     id: c8455307-cef2-4843-a821-ff90db9643d2
     name: |-
       Advisory store
@@ -1493,7 +1447,7 @@ elements:
     name: |-
       Version triggers /
       acknowledgements
-    description: The queue delivers version triggers to the worker. The worker renews visibility while working and acknowledges only after current target and companion evidence proves completion. Incomplete work follows retry or terminal-fault handling.
+    description: The queue delivers version triggers to the worker. The worker renews visibility while working and acknowledges only after the target's current listing proves completion. Incomplete work follows retry or terminal-fault handling.
     outOfScope: false
     reasonOutOfScope: ""
     protocol: AWS SQS
@@ -1553,8 +1507,8 @@ elements:
     id: 029fb3b3-40df-4197-bac2-142912c50fe5
     name: |-
       Admitted source
-      files and companions
-    description: The worker fetches newly admitted source files and declared companions anonymously over allowed HTTPS locations. It verifies each distribution against its expected digest assertions before publication. Companion bytes must satisfy their own recorded declarations.
+      files
+    description: The worker fetches newly admitted source files anonymously over allowed HTTPS locations. It verifies each distribution against its expected digest assertions before publication.
     outOfScope: false
     reasonOutOfScope: ""
     protocol: HTTPS
@@ -1569,44 +1523,6 @@ elements:
     target:
       kind: attached
       element: 0ec10e5e-0000-4000-8000-000000000021
-    bidirectional: false
-  - kind: flow
-    id: 9f3d5702-9eb6-4a45-899b-6f50127b1562
-    name: |-
-      Expected identities
-      and companions
-    description: The worker records expectations before uploading new files, retains verified companions, and validates current records before acknowledging completion. Conditional writes cannot discard concurrent admitted files.
-    outOfScope: false
-    reasonOutOfScope: ""
-    protocol: HTTPS
-    isEncrypted: true
-    isPublicNetwork: false
-    trustBoundaryIds: []
-    source:
-      kind: attached
-      element: 0ec10e5e-0000-4000-8000-000000000021
-    target:
-      kind: attached
-      element: 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
-    bidirectional: true
-  - kind: flow
-    id: a0e683b0-63a0-43b7-b5c2-d548b82f72f8
-    name: |-
-      Expected view
-      and companions
-    description: The proxy conditionally reads one project record after private authorisation. Retention holds source fields and revisions, never private responses or permission decisions. Unreadable state refuses the managed read. Confirmed absence keeps unmanaged private handling under the declared durability contract.
-    outOfScope: false
-    reasonOutOfScope: ""
-    protocol: HTTPS
-    isEncrypted: true
-    isPublicNetwork: false
-    trustBoundaryIds: []
-    source:
-      kind: attached
-      element: 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
-    target:
-      kind: attached
-      element: 0ec10e5e-0000-4000-8000-000000000020
     bidirectional: false
   - kind: text
     id: note-registry-topology-0
@@ -1713,9 +1629,9 @@ elements:
     reasonOutOfScope: ""
     text: |-
       npm: try the conventional private artifact path first. A private 401 or 403 refuses the request.
-      PyPI: select the file and any companion from authorised metadata and the managed inventory proof.
-      Cargo: select the exact archive using current authorised discovery and retained source proof for managed copies.
-      RubyGems: select the exact raw version and platform from admitted rows or a complete authorised managed inventory.
+      PyPI: select the file and any companion from authorised metadata.
+      Cargo: select the exact archive using current authorised discovery.
+      RubyGems: select the exact raw version and platform from admitted rows.
       First-party names never fall back to public, and no name falls back after a failed private read.
       Only admitted public artifact GETs enqueue mirroring.
   - kind: flow
@@ -1763,8 +1679,8 @@ elements:
     outOfScope: false
     reasonOutOfScope: ""
     text: |-
-      For new copying: resolve current metadata, re-evaluate policy, retain expected files, verify bytes, then upload.
-      A proven complete retry needs no new public admission. A queued trigger carries no trusted artifact URL.
+      For new copying: resolve current metadata, re-evaluate policy, verify bytes against the public digests, then upload.
+      The target's own listing says what is missing and proves completion. No copy is recorded anywhere else. A queued trigger carries no trusted artifact URL.
   - kind: text
     id: note-pypi-inventory-13
     name: Visibility through the proxy
@@ -1772,11 +1688,9 @@ elements:
     outOfScope: false
     reasonOutOfScope: ""
     text: |-
-      Read C under the caller credential before reading retained state.
-      Retained fields need current target identities that prove the complete expected version. Any other copy keeps its private rows, as a private release without a record does.
+      Read C under the caller credential on every request.
       Public rows describe a release only when a held file matches by SHA-256 or stronger and none contradicts. A namesake adds no file.
-      Unreadable state fails closed. Confirmed absence means unmanaged content.
-      Held files and retained companions remain usable during a public outage. A listing built without the public registry is marked no-store.
+      Held files, and the companions the private registry serves for them, remain usable during a public outage. A listing built without the public registry is marked no-store.
   - kind: flow
     id: advisory-metadata
     name: |-
@@ -1876,7 +1790,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-000000000102
   - id: mit-response-limits
     title: Fail-closed document limits
-    prose: "Fail-closed limits still bound metadata body bytes, source entry positions and retained structure depth (`ECLUSE_LIMITS__MAX_RESPONSE_BYTES`, `ECLUSE_LIMITS__MAX_VERSION_COUNT`, `ECLUSE_LIMITS__MAX_NESTING_DEPTH`). A structural count remains only where no byte, memory or deadline bound covers the work. Fixed ceilings in code bound multipart parts and mirror-state files. Archive entries and compression members have no count, because their bytes and per-member charges bound them, and a Marshal or YAML decode may do node work up to an eighth of `limits.maxMetadataBytes`. The reader counts decompressed bytes and stops an oversized response. Dredger reads store package documents under the same body bound. npm and PyPI extract supported fields by walking the tokens of the maintained json-stream lexer instead of projecting a complete source document first. A full read under memory admission, every served listing among them, has no version count, because the per-entry floor below charges every entry it retains. A full read outside memory admission, such as the Dredger's read of a store document or a mirror worker's target probe without managed mirror state, and a PyPI selected read still count the versions or files they retain, and a count breach ends the read where it occurs. Skipped fields do not become decoded values. A release or file the projection drops, and each repeat of a member within an object, never enters the read's table of shared strings, and a repeated member is dropped as it arrives. A repeated PyPI `alternate-locations` array, `meta` object or `tracks` member is read item by item and none of it is kept. Extraction does not establish whole-document JSON validity. Supported fields still materialise, and listings retain useful release and artifact results. Body limits and structural limits remain separate from memory admission, which charges npm and PyPI full reads, as the read reaches each retained entry, at least 1,152 bytes for each npm version and PyPI file and at least 512 bytes for each npm timestamp and dist-tag and each PyPI dropped version entry and `alternate-locations` and `meta.tracks` item. A completed read keeps those floors for the entries its finished document keeps until its response renders, and its cache entry carries the same count. Each floor covers, with a 25% margin, the largest per-entry heap the residency tier measures for the entries it charges, versions and files with minimal valid bodies included. Neither streaming nor the response cap proves a bound on the resulting heap. Advisory-backed rules still perform work for each evaluated version. Companion selection uses the same bounded selected-version metadata read. Companion bytes use the streaming relay without a new whole-body size cap. Cargo frames bounded native records and keeps physical record coordinates. Full and selected reads scan through EOF, quarantining malformed and duplicate identities. Transport, body, deadline, count, and structure failures fail the whole read. RubyGems Compact Index directory and per-gem reads use bounded source and output bytes with a whole-request deadline. The discovery directory bounds distinct gem names with a fixed ceiling in code and does not read the per-package version count. A malformed public directory row is dropped and logged and the rest serves, but a public directory with no well-formed row fails its read. A malformed private directory row fails the private read. A directory bound breach refuses the request. Native Marshal decoding bounds references, nesting, nodes and strings. Per-gem nonblank source rows count against the version limit before selection, so malformed rows cannot bypass it."
+    prose: "Fail-closed limits still bound metadata body bytes, source entry positions and retained structure depth (`ECLUSE_LIMITS__MAX_RESPONSE_BYTES`, `ECLUSE_LIMITS__MAX_VERSION_COUNT`, `ECLUSE_LIMITS__MAX_NESTING_DEPTH`). A structural count remains only where no byte, memory or deadline bound covers the work. Fixed ceilings in code bound multipart parts. Archive entries and compression members have no count, because their bytes and per-member charges bound them, and a Marshal or YAML decode may do node work up to an eighth of `limits.maxMetadataBytes`. The reader counts decompressed bytes and stops an oversized response. Dredger reads store package documents under the same body bound. npm and PyPI extract supported fields by walking the tokens of the maintained json-stream lexer instead of projecting a complete source document first. A full read under memory admission, every served listing among them, has no version count, because the per-entry floor below charges every entry it retains. A full read outside memory admission, such as the Dredger's read of a store document or a mirror worker's npm target probe, and a PyPI selected read still count the versions or files they retain, and a count breach ends the read where it occurs. Skipped fields do not become decoded values. A release or file the projection drops, and each repeat of a member within an object, never enters the read's table of shared strings, and a repeated member is dropped as it arrives. A repeated PyPI `alternate-locations` array, `meta` object or `tracks` member is read item by item and none of it is kept. Extraction does not establish whole-document JSON validity. Supported fields still materialise, and listings retain useful release and artifact results. Body limits and structural limits remain separate from memory admission, which charges npm and PyPI full reads, as the read reaches each retained entry, at least 1,152 bytes for each npm version and PyPI file and at least 512 bytes for each npm timestamp and dist-tag and each PyPI dropped version entry and `alternate-locations` and `meta.tracks` item. A completed read keeps those floors for the entries its finished document keeps until its response renders, and its cache entry carries the same count. Each floor covers, with a 25% margin, the largest per-entry heap the residency tier measures for the entries it charges, versions and files with minimal valid bodies included. Neither streaming nor the response cap proves a bound on the resulting heap. Advisory-backed rules still perform work for each evaluated version. Companion selection uses the same bounded selected-version metadata read. Companion bytes use the streaming relay without a new whole-body size cap. Cargo frames bounded native records and keeps physical record coordinates. Full and selected reads scan through EOF, quarantining malformed and duplicate identities. Transport, body, deadline, count, and structure failures fail the whole read. RubyGems Compact Index directory and per-gem reads use bounded source and output bytes with a whole-request deadline. The discovery directory bounds distinct gem names with a fixed ceiling in code and does not read the per-package version count. A malformed public directory row is dropped and logged and the rest serves, but a public directory with no well-formed row fails its read. A malformed private directory row fails the private read. A directory bound breach refuses the request. Native Marshal decoding bounds references, nesting, nodes and strings. Per-gem nonblank source rows count against the version limit before selection, so malformed rows cannot bypass it."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000102
@@ -2007,15 +1921,15 @@ mitigations:
     threats:
       - 0ec10e5e-0000-4000-8000-000000000107
   - id: mit-mirror-completeness
-    title: Durable whole-version proof before managed native reads
-    prose: "The worker conditionally persists the complete supported expected file set and paired source fields before new uploads. Verified SHA-256 evidence remains separate from unverified source assertions. Current target filenames and compatible authoritative digests plus declared retained companions prove completion. Duplicate responses and version presence do not prove a PyPI version complete. The foreground validates one project record after caller-authorised private metadata and retains no private authorisation decision. Unreadable expected history refuses the read. A copy short of a recorded file lists the files the private registry holds, joined with the public release when one held file matches it by SHA-256 or stronger and none contradicts. A listing built while the public registry is unread carries Cache-Control: no-store and an ETag that cannot validate the complete listing. The worker copies the file a client builds from last, once every other file is held, so an interrupted copy does not steer a client to a source build. First-party names bypass mirror reconciliation. Referenced objects require durable storage without lifecycle expiry, and the worker has no delete operation. Cargo retains the exact original admitted index row, source identity, and checksum-verified archive. Target publication can reset time or yank and omit fields. Target presence alone cannot complete an original-source read. Missing or corrupt state cannot supply a managed original-source copy during outage. An unrecorded target row reached through the private upstream is trusted private content. Retained fields reflect first admission, without continuous yank synchronisation or target-yank mutation. RubyGems binds every supported platform artifact to original rows, public times, checksums and validated compact specifications in durable state. Current target membership, verified archive digests and all required retained companions precede completion. A reset target time or duplicate upload response cannot replace original source facts. Missing or corrupt state cannot prove a faithful mirror during public outage."
+    title: Copies proven by the target's own listing
+    prose: "The worker keeps no record of a copy. For PyPI, Cargo and RubyGems, each job re-reads the public release and the target's current listing, copies the files the target lacks, and verifies every file's bytes against a public digest of SHA-256 or stronger before it uploads them. A job is complete only when a fresh read of the target lists every file that public read offered and admission accepts, each with a matching digest, so a duplicate upload response or the presence of the version proves nothing. A failed or cut read of either registry never reads as absence. The job is retried, or goes to the dead-letter queue when a bound was exceeded. A single malformed public row is skipped, so its file waits for the next download of it. An npm version is one file, so a listed version with well-formed digests is complete. A target that holds a file contradicting the public release, or files of another release under the same name and version, is left alone. The worker copies the file a client builds from last, once every other file is held, so an interrupted copy does not steer a client to a source build. A copy short of a file lists the files the private registry holds, joined with the public release when one held file matches it by SHA-256 or stronger and none contradicts. A listing built while the public registry is unread carries Cache-Control: no-store and an ETag that cannot validate the complete listing. During that outage yank marks and publication times are the target's own, which publication can reset or omit. First-party names never join a public release. The worker has no delete operation."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000107
       - 0ec10e5e-0000-4000-8000-00000000010d
   - id: mit-worker-integrity-check
     title: Worker integrity verification
-    prose: Before publication, the worker verifies each distribution against its expected source digest assertions for npm, PyPI, Cargo, and RubyGems. It refuses an unsupported strongest digest instead of falling back to a weaker one. Native preparation uses those verified bytes and never executes archive content. The check proves agreement with the admitted assertion. It detects changed bytes, not a hostile authoritative source or a compromised worker. Admission, role grants, queue access control, and durable state bound those other risks.
+    prose: Before publication, the worker verifies each distribution against its expected source digest assertions for npm, PyPI, Cargo, and RubyGems. It refuses an unsupported strongest digest instead of falling back to a weaker one. Native preparation uses those verified bytes and never executes archive content. The check proves agreement with the admitted assertion. It detects changed bytes, not a hostile authoritative source or a compromised worker. Admission, role grants, and queue access control bound those other risks.
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000107
@@ -2068,7 +1982,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-000000000126
   - id: mit-private-failure-refuses
     title: A failing private upstream refuses the request
-    prose: "A configured privateUpstream whose read fails refuses listings, metadata, artifact decisions and PyPI companions on every ecosystem, for every name. The cause sets the status, and no public outcome changes it. A transport error, a timeout, a 5xx or a 429 refuses with 503 and forwards the private Retry-After. A redirect Écluse does not follow, another unexpected status, a private document that names another package, and a private document that cannot be decoded or exceeds its bound refuse with 502. A private 404 lets admitted public content serve, a private 401 or 403 still refuses, and a public outage with a healthy private side still serves the private-only union. When the public upstream also answers 404, no upstream holds the name and every ecosystem answers 404, as a mount with no privateUpstream does on a public 404. A name the mirror state records answers 404 on its listing too once no recorded version survives in the mirror. Its artifact answers 404 once the private upstream answers 404 for the name or for the stored artifact and the public upstream lacks the version, 503 while the public upstream is unavailable, and 502 while the public reply is invalid. When the private upstream answers 404 for the name, its listing drops a recorded version the public document lacks and serves the versions the public upstream still holds. A private release that shares no file with its public namesake receives none of the namesake's bytes. A private 404 beside a public document whose every version the gate refuses answers 404 on the listing with the deciding rules, and 403 on an artifact request for one of those versions. A failed public read beside a private 404 answers by its cause: 503 for an outage, with the public Retry-After, and 502 for an invalid reply, a public 401 or 403 included. A public document that names another package still drops out of the merge. First-party declarations cannot close this gap, because most registries give no reliable mechanism to establish a complete first-party naming system, and a missed name fails silently."
+    prose: "A configured privateUpstream whose read fails refuses listings, metadata, artifact decisions and PyPI companions on every ecosystem, for every name. The cause sets the status, and no public outcome changes it. A transport error, a timeout, a 5xx or a 429 refuses with 503 and forwards the private Retry-After. A redirect Écluse does not follow, another unexpected status, a private document that names another package, and a private document that cannot be decoded or exceeds its bound refuse with 502. A private 404 lets admitted public content serve, a private 401 or 403 still refuses, and a public outage with a healthy private side still serves the private-only union. When the public upstream also answers 404, no upstream holds the name and every ecosystem answers 404, as a mount with no privateUpstream does on a public 404. An artifact answers 404 once the private upstream answers 404 for the name or for the stored artifact and the public upstream lacks the version, 503 while the public upstream is unavailable, and 502 while the public reply is invalid. A private release that shares no file with its public namesake receives none of the namesake's bytes. A private 404 beside a public document whose every version the gate refuses answers 404 on the listing with the deciding rules, and 403 on an artifact request for one of those versions. A failed public read beside a private 404 answers by its cause: 503 for an outage, with the public Retry-After, and 502 for an invalid reply, a public 401 or 403 included. A public document that names another package still drops out of the merge. First-party declarations cannot close this gap, because most registries give no reliable mechanism to establish a complete first-party naming system, and a missed name fails silently."
     status: implemented
     threats:
       - 86831e7c-7191-4076-b8fb-6375d77b3855
@@ -2302,7 +2216,7 @@ mitigations:
       - b74d9df0-8947-4e67-bf50-1c5e688a09f1
   - id: mit-outage-evidence-reporting
     title: Outage reporting and skipped-check evidence
-    prose: "Each admission carries the configured checks it did not benefit from: a check that ran and could not vet under `onUnavailable: skip`, kept apart from a check a higher-precedence allow pre-empted, so no consumer reads an unreached check as passed. The public artifact gate logs a skipped check with the package, version, rule, and cause, once per package, version, and skipped rule set for the life of the advisory outage, cleared when the source recovers and capped at 4096 identities per ecosystem, and a trusted read of a mirrored copy runs no rules and logs nothing. The worker records each skipped check once per successful re-admission. A job attempt can re-admit more than once as its expected inventory expands. Retries can also repeat this evidence. It preserves the shared admission policy and verifies artifact integrity before publication. A skipped check alone never grants an allow. The evidence lives in the decision and the log only, never in registry metadata. Apart from that, each ecosystem's advisory source has an outage monitor: the first evaluation that cannot consult the database (none loaded, an expired push, a lookup fault, or an open breaker) logs at ERROR, a continuing outage logs at ERROR again at most every 15 minutes, and recovery logs at INFO. The remediation fast lane reports to that monitor as the advisory denies do. A failed poll of the advisory store logs at ERROR at the first failure and again at most every 15 minutes, with recovery at INFO. A request never adds an outage line."
+    prose: "Each admission carries the configured checks it did not benefit from: a check that ran and could not vet under `onUnavailable: skip`, kept apart from a check a higher-precedence allow pre-empted, so no consumer reads an unreached check as passed. The public artifact gate logs a skipped check with the package, version, rule, and cause, once per package, version, and skipped rule set for the life of the advisory outage, cleared when the source recovers and capped at 4096 identities per ecosystem, and a trusted read of a mirrored copy runs no rules and logs nothing. The worker records each skipped check once per successful re-admission. Retries can repeat this evidence. It preserves the shared admission policy and verifies artifact integrity before publication. A skipped check alone never grants an allow. The evidence lives in the decision and the log only, never in registry metadata. Apart from that, each ecosystem's advisory source has an outage monitor: the first evaluation that cannot consult the database (none loaded, an expired push, a lookup fault, or an open breaker) logs at ERROR, a continuing outage logs at ERROR again at most every 15 minutes, and recovery logs at INFO. The remediation fast lane reports to that monitor as the advisory denies do. A failed poll of the advisory store logs at ERROR at the first failure and again at most every 15 minutes, with recovery at INFO. A request never adds an outage line."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000010d
@@ -2447,8 +2361,6 @@ threats:
     description: The mirror worker's role identity is the Écluse identity meant to write the mirror store (Registry B), which feeds the trusted read path. A worker compromise, or any bypass of the admission gate, could write attacker-chosen bytes into the trusted store and poison future reads. A mirror job is unauthenticated data that directs the worker to fetch and publish, so whoever can send to the queue can direct that write. On a store whose only control plane is the ecosystem protocol, the same credential also deletes versions, so a worker compromise can empty the mirror as well as poison it. What bounds the poisoning of future reads is the soundness of the admission gate, the role's blast radius, and queue access control, not the integrity check.
     elements:
       - 0ec10e5e-0000-4000-8000-00000000004a
-      - 4c9f308e-7725-42f7-b7d1-8f131a53c5a8
-      - 9f3d5702-9eb6-4a45-899b-6f50127b1562
   - id: 0ec10e5e-0000-4000-8000-000000000108
     number: 8
     title: SSRF to the instance-metadata credential endpoint
@@ -2524,7 +2436,7 @@ threats:
       category: elevation-of-privilege
     severity: low
     status: mitigated
-    description: The worker fetches public files without returning their bytes to a caller. An attacker-controlled artifact or companion location can make that fetch reach an internal service. Source metadata and queued demand remain untrusted. Location and egress checks apply before these anonymous requests, and verified distribution bytes are required before publication. Timing and authoritative-source residuals remain recorded separately.
+    description: The worker fetches public files without returning their bytes to a caller. An attacker-controlled artifact location can make that fetch reach an internal service. Source metadata and queued demand remain untrusted. Location and egress checks apply before these anonymous requests, and verified distribution bytes are required before publication. Timing and authoritative-source residuals remain recorded separately.
     elements:
       - 029fb3b3-40df-4197-bac2-142912c50fe5
   - id: 0ec10e5e-0000-4000-8000-00000000010f
@@ -2909,8 +2821,6 @@ threats:
       - public-artifact
       - 029fb3b3-40df-4197-bac2-142912c50fe5
       - 0ec10e5e-0000-4000-8000-00000000004a
-      - 9f3d5702-9eb6-4a45-899b-6f50127b1562
-      - a0e683b0-63a0-43b7-b5c2-d548b82f72f8
       - 1fd354fb-84eb-483d-8c56-2b8e3820115e
       - bc70f625-f86a-405c-97a1-8b0fb156965f
       - 4e565871-45cc-4987-abba-24859ee2cf60

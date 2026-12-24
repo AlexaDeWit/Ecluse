@@ -15,8 +15,8 @@ reference = "/docs/deployment/#role-identities-and-least-privilege"
 
 | Service | Needs |
 | --- | --- |
-| Proxy without a worker | Queue send and queue attributes when mirroring. Advisory reads when configured. Configured mirror-state reads and prefix listing (PyPI, Cargo, RubyGems). CodeArtifact repository descriptions for private topology checks. |
-| Mirror worker | Queue receive, delete, visibility changes, and attributes. Mirror repository reads and publication. Advisory reads. Configured mirror-state reads, prefix listing, and conditional writes (PyPI, Cargo, RubyGems). |
+| Proxy without a worker | Queue send and queue attributes when mirroring. Advisory reads when configured. CodeArtifact repository descriptions for private topology checks. |
+| Mirror worker | Queue receive, delete, visibility changes, and attributes. Mirror repository reads and publication. Advisory reads. |
 | Advisory publisher | Advisory object read/write and prefix-scoped listing. Access to OSV and EPSS feeds. |
 | Cleanup service | Inventory and metadata reads for both maintained stores. Consent inspection. Deletion only on those targets. Advisory reads and private topology inspection. |
 | Caller | Read permission on the private read repository. Publication permission on the first-party repository if they publish. |
@@ -37,4 +37,4 @@ The cleanup full-walk cursor needs restricted tag-write permission. That permiss
 
 {{ task_link(path="@/docs/dredger.md#permissions", title="Cleanup permissions", description="Inventory, deletion, consent, and cursor scopes for each maintained target.") }}
 
-{{ task_link(path="@/docs/pypi-setup.md#assign-credentials-and-roles", title="PyPI state permissions", description="Read and conditional-write access for completion state.") }}
+{{ task_link(path="@/docs/pypi-setup.md#assign-credentials-and-roles", title="PyPI roles", description="Which identity reads and which uploads for a PyPI mirror.") }}

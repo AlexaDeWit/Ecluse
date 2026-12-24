@@ -18,9 +18,9 @@ import UnliftIO.Exception (evaluate)
 
 import Ecluse.Core.Registry.Json.Intern (InternTable, SipKey (SipKey), newInternTable)
 import Ecluse.Core.Registry.Json.Walk (Step, Steps, readJsonWalk, readJsonWalkST)
-import Ecluse.Core.Registry.JsonStream (StreamResult (..), isNestingLimit, readJsonStream, readStepsWithEnd, retainedObjectWith)
-import Ecluse.Core.Registry.JsonStream.Internal (Members (NamedMembers))
+import Ecluse.Core.Registry.JsonStream (StreamResult (..), isNestingLimit, readStepsWithEnd)
 import Ecluse.Core.Security (BodyLimit, LimitError)
+import Ecluse.Test.Registry.JsonStream.Retained (Members (NamedMembers), readJsonStream, retainedObjectWith)
 
 -- | Run the same incremental driver against explicit chunks for pure callers and boundary tests.
 parseJsonChunks :: BodyLimit -> J.Parser a -> (s -> a -> Either LimitError s) -> s -> [ByteString] -> Either LimitError (StreamResult s)

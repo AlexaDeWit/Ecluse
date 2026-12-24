@@ -48,17 +48,14 @@ data Limits = Limits
     , maxVersionCount :: Int
     {- ^ Source entry positions in one Cargo or RubyGems package's metadata, the npm versions or
     PyPI files a full read outside memory admission retains (a Dredger store read, or a mirror
-    worker's target probe without managed mirror state), the files a PyPI selected read retains,
-    the entries of one version list or store inventory across Dredger pages, and one mirror-state
-    record's versions. An npm or PyPI full read under memory admission has no count: its bytes and
+    worker's target probe outside it), the files a PyPI selected read retains, and the entries of
+    one version list or store inventory across Dredger pages. An npm or PyPI full read under memory admission has no count: its bytes and
     per-entry floor bound it.
     -}
     , maxNestingDepth :: Int
     -- ^ Retained JSON nesting depth. Skipped metadata fields do not use this bound.
     , multipartPartCeiling :: Int
     -- ^ Parts of one multipart upload.
-    , mirrorStateFileCeiling :: Int
-    -- ^ Files, and each per-file dimension, of one durable mirror-state record.
     , progressFloor :: ProgressFloor
     -- ^ The body bytes an upstream exchange must deliver per window, and the serve path's cap.
     }
@@ -74,7 +71,6 @@ defaultLimits =
         , maxVersionCount = 1_000_000
         , maxNestingDepth = 64
         , multipartPartCeiling = 1_000_000
-        , mirrorStateFileCeiling = 1_000_000
         , progressFloor = ProgressFloor (fromInteger (toMicros 10)) (1024 * 1024) (fromInteger (toMicros (fromIntegral serveCapSeconds)))
         }
 
@@ -101,8 +97,6 @@ data LimitError
       BodyTooLarge BodyLimit
     | -- | More entries than 'maxVersionCount', or a fixed name ceiling, allows. Carries the count seen and the ceiling.
       TooManyVersions Int Int
-    | -- | More files in a mirror-state record than 'mirrorStateFileCeiling'. Carries the count seen and the ceiling.
-      TooManyArtifacts Int Int
     | -- | JSON nesting exceeded 'maxNestingDepth'. Carries the ceiling.
       TooDeeplyNested Int
     deriving stock (Eq, Show)

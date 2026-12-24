@@ -20,7 +20,7 @@ import Ecluse.Test.Contract.Telemetry
 -- | Bind two independent projects to the shared domain-span and private-miss-to-hit laws.
 pypiMirrorTelemetryFamily :: ConcreteFixture FamilyMetadata -> FamilyFixture MirrorTelemetryFixture
 pypiMirrorTelemetryFamily fixture = concreteFamily fixture $ \recorder action plane ->
-    timedFixture recorder (withMirrorProjects PreserveUploadFields [domainProject, privateProject] plane . curry) $ \(target, distributions) -> do
+    timedFixture recorder (withMirrorProjects [domainProject, privateProject] plane . curry) $ \(target, distributions) -> do
         ((_, platform), _) <- either (fail . toString) pure mirrorArchitectures
         version <- canonicalVersion mirrorVersion
         let filename = mirrorWheelFile privateProject platform

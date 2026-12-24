@@ -152,6 +152,5 @@ metadataFetchError fault = case fault of
     FetchBoundExceeded limit -> case limit of
         BodyTooLarge _ -> MetadataFetch fault
         TooManyVersions _ _ -> MetadataBoundExceeded limit
-        TooManyArtifacts _ _ -> MetadataBoundExceeded limit
         TooDeeplyNested _ -> MetadataBoundExceeded limit
     _ -> MetadataFetch fault

@@ -149,7 +149,7 @@ publicationConfig =
 withPublicationFixture :: GlobalDataPlane -> (NativeTarget -> [Distribution] -> IO a) -> IO a
 withPublicationFixture plane action = do
     distributions <- filter builtByCurrentTool <$> buildNativeProjects (gdpWorkDir plane </> "pypi") ["e2e-published", "e2e-unowned", retainedProject]
-    withNativeTarget PreserveUploadFields distributions $ \target ->
+    withNativeTarget distributions $ \target ->
         withStubFault plane (PyPIMirrorBackend (ntPort target) False) (action target distributions)
 
 sendUpload :: E2E -> Distribution -> [(Text, Text)] -> IO Int

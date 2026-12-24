@@ -20,12 +20,10 @@ import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
 import Ecluse.Core.Fault (TransportCause (TransportUnreachable), transportFault)
-import Ecluse.Core.Mirror.State
 import Ecluse.Core.Osv.Types (UpperBound (LastAffected))
 import Ecluse.Core.Package (
-    Artifact (artCoreMetadata, artFilename, artHashes),
+    Artifact (artFilename, artHashes),
     Availability (Deprecated, Yanked),
-    CoreMetadata (MetadataDigests),
     Hash,
     HashAlg (Blake2b, SHA1, SHA256, SHA512, SRI),
     PackageDetails (pkgArtifacts, pkgAvailability, pkgPublishedAt),
@@ -49,33 +47,32 @@ import Ecluse.Core.Registry.Metadata (
     VersionEvaluation (VersionMetadataUnavailable, VersionMissing, VersionPresent),
  )
 import Ecluse.Core.Registry.MirrorUpload (MirrorInventory, inventoryDetails)
-import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
+import Ecluse.Core.Registry.MirrorUpload.Internal (validatedMirrorInventory)
 import Ecluse.Core.Registry.Npm.Publish (npmPublishCodec)
 import Ecluse.Core.Registry.Publish (
     MirrorPublish (mpBuildsFromSource, mpProbeInventory),
     PublishPlan (ppLatest),
  )
-import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
 import Ecluse.Core.Registry.Request (nativePresentation)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Decision (Undecidable), DenyIfCveParams (DenyIfCveParams), FailureAlignment (FailDeny, FailNoDecision), Inability (NoDatabaseLoaded, RuleThrew), Reason (RuleUnable), Rule (AllowIfOlderThan, DenyIfCve, DenyIfDeprecated, DenyIfKnownMalicious, DenyIfYanked), Transience (WillResolve, WontResolve), ruleName)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit, MirrorArtifactBodyLimit), LimitError (BodyTooLarge), Limits (maxMirrorArtifactBytes), defaultLimits, hostPortAddress)
+import Ecluse.Core.Security (BodyLimit (MirrorArtifactBodyLimit), LimitError (BodyTooLarge), Limits (maxMirrorArtifactBytes), defaultLimits, hostPortAddress)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Version (Version, mkVersion, renderVersion)
 import Ecluse.Core.Worker (
     JobOutcome (DeadLettered, Dropped, Retried, Succeeded),
     RetryLeg (AfterPublish, BeforePublish),
     WorkerPolicies,
-    WorkerPolicy (wpArtifact, wpArtifactHostHonoured, wpArtifactLimits, wpFirstParty, wpMirrorState, wpNow, wpPublish, wpRules),
+    WorkerPolicy (wpAdmission, wpArtifact, wpArtifactHostHonoured, wpArtifactLimits, wpFirstParty, wpNow, wpPublish, wpRules),
     processJob,
  )
 import Ecluse.Core.Worker.Job (holdsAnotherRelease, mirrorLatest, outcomeOfAdmission, outcomeOfFetchFault)
-import Ecluse.Core.Worker.Types (WorkerMirrorState (..))
+import Ecluse.Core.Worker.Types (WorkerAdmission (..))
 import Ecluse.Test.Cve (fakeCveLookup)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Json (fieldAt)
 import Ecluse.Test.Log (captureJsonLog, captureJsonLogAt)
-import Ecluse.Test.Mirror.State
+import Ecluse.Test.Mirror.Inventory
 import Ecluse.Test.Package (hexSha256Of, npmVersion, unsafeFilename, unsafeHash)
 import Ecluse.Test.Port (noopWorkerMetricsPort)
 import Ecluse.Test.Queue (newTestMemoryQueue)
@@ -96,64 +93,14 @@ spec = do
     describe "processJob: complete managed releases" $ do
         it "copies every file with exactly two native inventory probes" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 runManaged fixture `shouldReturn` Succeeded
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
                 readIORef (mfProbes fixture) `shouldReturn` 2
 
-        it "does not treat unavailable state as a smaller expected inventory" $ do
-            fixture <- managedFixture unreachableUrl False
-            writeIORef (mfStateFault fixture) (Just StateRevisionMismatch)
-            runManaged fixture >>= (`shouldSatisfy` isRetried)
-            readIORef (mfUploads fixture) `shouldReturn` []
-            readIORef (mfRecord fixture) `shouldReturn` Nothing
-
-        it "does not upload before the expected record persists" $
-            withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                let binding = mfBinding fixture
-                    store = (wmsStore binding){msWriteProject = \_ _ _ _ -> pure (Left StateRetryExhausted)}
-                    policy = (mfPolicy fixture){wpMirrorState = Just binding{wmsStore = store}}
-                runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isRetried)
-                readIORef (mfUploads fixture) `shouldReturn` []
-
-        for_
-            [ ("dead-letters a bounded state read", StateBound (BodyTooLarge (MetadataBodyLimit 1024)), DeadLettered)
-            , ("dead-letters a state identity mismatch", StateIdentityMismatch, DeadLettered)
-            , ("retries a state transport failure before publication", StateTransport (transportFault TransportUnreachable "connection reset"), Retried BeforePublish)
-            ]
-            $ \(label, fault, expected) ->
-                it label $
-                    withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                        fixture <- managedFixture (stubBaseUrl upstream) False
-                        writeIORef (mfStateFault fixture) (Just fault)
-                        runManaged fixture `shouldReturn` expected ("mirror state unavailable: " <> show fault)
-                        readIORef (mfProbes fixture) `shouldReturn` 1
-                        readIORef (mfResolves fixture) `shouldReturn` 0
-                        readIORef (mfUploads fixture) `shouldReturn` []
-                        readIORef (mfRecord fixture) `shouldReturn` Nothing
-                        allCaptured upstream `shouldReturn` []
-
-        it "drops a companion retention conflict without publishing the remaining files" $
-            withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) True
-                let fault = StateCompanionConflict (mirrorFilename 1)
-                    binding = mfBinding fixture
-                    store = (wmsStore binding){msRetainCompanion = \_ _ -> pure (Left fault)}
-                    policy = (mfPolicy fixture){wpMirrorState = Just binding{wmsStore = store}}
-                runManaged fixture{mfPolicy = policy} `shouldReturn` Dropped ("mirror state unavailable: " <> show fault)
-                readIORef (mfProbes fixture) `shouldReturn` 1
-                readIORef (mfUploads fixture) `shouldReturn` [mirrorFilename 1]
-                readIORef (mfCompanions fixture) `shouldReturn` mempty
-                recorded <- readIORef (mfRecord fixture)
-                fmap versionCompanions (recordVersion mirrorVersion =<< recorded)
-                    `shouldBe` Just (Map.fromList [(mirrorFilename number, CompanionPending) | number <- [1, 2, 3]])
-                requests <- allCaptured upstream
-                map capPath requests `shouldBe` map encodeUtf8 ["/" <> mirrorFilename 1, "/" <> mirrorFilename 1 <> ".metadata"]
-
         it "copies past a rejected file, then fetches only the missing distribution" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
+                fixture <- managedFixture (stubBaseUrl upstream)
                 writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 writeIORef (mfRejectFile fixture) Nothing
@@ -163,8 +110,8 @@ spec = do
 
         it "leaves the rest of a version for a later delivery after three failures in a row" $
             withStub status500 "unavailable" $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 8]
+                fixture <- managedFixture (stubBaseUrl upstream)
+                inventory <- managedInventory (stubBaseUrl upstream) [1 .. 8]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
                 (outcome, logs) <- captureJsonLogAt InfoS (\logEnv -> runManagedWithLog logEnv managedJob fixture)
                 outcome `shouldSatisfy` isRetried
@@ -174,8 +121,8 @@ spec = do
 
         it "tries the file whose download queued the job first" $
             withStub status500 "unavailable" $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 8]
+                fixture <- managedFixture (stubBaseUrl upstream)
+                inventory <- managedInventory (stubBaseUrl upstream) [1 .. 8]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
                 runManagedWith managedJob{jobTriggerFilename = Just (unsafeFilename (mirrorFilename 8))} fixture >>= (`shouldSatisfy` isRetried)
                 map capPath <$> allCaptured upstream `shouldReturn` [encodeUtf8 ("/" <> mirrorFilename number) | number <- [8, 1, 2]]
@@ -184,8 +131,8 @@ spec = do
             let oversized = [encodeUtf8 ("/" <> mirrorFilename number) | number <- [1 .. 4]]
                 bodies captured = (status200, [], if capPath captured `elem` oversized then toLazy (tarballBytes <> "more") else toLazy tarballBytes)
             withRoutedStub bodies $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 6]
+                fixture <- managedFixture (stubBaseUrl upstream)
+                inventory <- managedInventory (stubBaseUrl upstream) [1 .. 6]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
                 let policy = (mfPolicy fixture){wpArtifactLimits = defaultLimits{maxMirrorArtifactBytes = B.length tarballBytes}}
                 (outcome, logs) <- captureJsonLogAt InfoS (\logEnv -> runManagedWithLog logEnv managedJob fixture{mfPolicy = policy})
@@ -196,36 +143,34 @@ spec = do
 
         it "refuses a file whose published size exceeds the bound without fetching it" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                inventory <- mirrorSample [1, 2, 3, 4, 5] False (stubBaseUrl upstream <> "/") "source"
+                fixture <- managedFixture (stubBaseUrl upstream)
+                inventory <- mirrorSample [1, 2, 3, 4, 5] (stubBaseUrl upstream <> "/") "source"
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
                 let policy = (mfPolicy fixture){wpArtifactLimits = defaultLimits{maxMirrorArtifactBytes = 4}}
                 runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isDeadLettered)
                 allCaptured upstream `shouldReturn` []
 
-        it "records nothing for a target release that contradicts the public one" $
+        it "adds nothing to a target release that contradicts the public one" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                inventory <- managedInventory (stubBaseUrl upstream) False [1]
+                fixture <- managedFixture (stubBaseUrl upstream)
+                inventory <- managedInventory (stubBaseUrl upstream) [1]
                 writeIORef (mfTarget fixture) [file{artHashes = [unsafeHash SHA256 someSha256]} | file <- toList (pkgArtifacts (inventoryDetails inventory))]
                 runManaged fixture `shouldReturn` Dropped ("mirror target identity conflicts: " <> mirrorFilename 1)
-                readIORef (mfRecord fixture) `shouldReturn` Nothing
                 readIORef (mfUploads fixture) `shouldReturn` []
                 allCaptured upstream `shouldReturn` []
 
         it "adds nothing to a target release that shares no file with the public one" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                other <- managedInventory (stubBaseUrl upstream) False [9]
+                fixture <- managedFixture (stubBaseUrl upstream)
+                other <- managedInventory (stubBaseUrl upstream) [9]
                 writeIORef (mfTarget fixture) (toList (pkgArtifacts (inventoryDetails other)))
                 runManaged fixture `shouldReturn` Dropped "the mirror target holds another release of demo@1"
-                readIORef (mfRecord fixture) `shouldReturn` Nothing
                 allCaptured upstream `shouldReturn` []
 
         it "adds nothing beside a held file it cannot prove is the public one" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) False
-                inventory <- managedInventory (stubBaseUrl upstream) False [2]
+                fixture <- managedFixture (stubBaseUrl upstream)
+                inventory <- managedInventory (stubBaseUrl upstream) [2]
                 writeIORef (mfTarget fixture) [file{artHashes = []} | file <- toList (pkgArtifacts (inventoryDetails inventory))]
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 readIORef (mfUploads fixture) `shouldReturn` []
@@ -243,60 +188,73 @@ spec = do
 
         it "recovers a lost publish response through current target identity" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 writeIORef (mfLoseReply fixture) True
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 writeIORef (mfLoseReply fixture) False
                 runManaged fixture `shouldReturn` Succeeded
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
 
-        it "acknowledges a complete restart without public reads or current admission" $
-            withUpstream $ \url -> do
-                fixture <- managedFixture url False
+        it "proves a complete copy from the target's own listing, with nothing fetched or uploaded again" $
+            withStub status200 (toLazy tarballBytes) $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream)
                 runManaged fixture `shouldReturn` Succeeded
-                resolved <- readIORef (mfResolves fixture)
-                writeIORef (mfSource fixture) VersionMetadataUnavailable
-                let policy = (mfPolicy fixture){wpRules = [denyRule]}
-                (outcome, logs) <- captureJsonLogAt InfoS (\logEnv -> runManagedWithLog logEnv managedJob fixture{mfPolicy = policy})
-                outcome `shouldBe` Succeeded
-                logs `shouldBe` ""
-                readIORef (mfResolves fixture) `shouldReturn` resolved
+                (outcome, logs) <- captureJsonLogAt InfoS (\logEnv -> runManagedWithLog logEnv managedJob fixture)
+                (outcome, logs) `shouldBe` (Succeeded, "")
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
+                readIORef (mfProbes fixture) `shouldReturn` 3
+                length <$> allCaptured upstream `shouldReturn` 3
 
-        it "extends an already complete record for an explicitly requested later file" $
+        it "waits for the public registry before it calls a copy complete" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                initial <- managedInventory url False [1, 2]
+                fixture <- managedFixture url
+                runManaged fixture `shouldReturn` Succeeded
+                writeIORef (mfSource fixture) VersionMetadataUnavailable
+                runManaged fixture >>= (`shouldSatisfy` isRetried)
+                writeIORef (mfSource fixture) VersionMissing
+                runManaged fixture >>= (`shouldSatisfy` isDropped)
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
+
+        it "completes on the files the public registry still offers" $
+            withUpstream $ \url -> do
+                fixture <- managedFixture url
+                writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
+                runManaged fixture >>= (`shouldSatisfy` isRetried)
+                reduced <- managedInventory url [1]
+                writeIORef (mfSource fixture) (VersionPresent (sourceDocument reduced) Nothing)
+                runManaged fixture `shouldReturn` Succeeded
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
+
+        it "extends a complete copy for an explicitly requested later file" $
+            withUpstream $ \url -> do
+                fixture <- managedFixture url
+                initial <- managedInventory url [1, 2]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument initial) Nothing)
                 runManaged fixture `shouldReturn` Succeeded
-                added <- managedInventory url False [1, 2, 3]
+                added <- managedInventory url [1, 2, 3]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument added) Nothing)
                 let requested = managedJob{jobTriggerFilename = Just (unsafeFilename (mirrorFilename 3))}
                 runManagedWith requested fixture `shouldReturn` Succeeded
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
                 readIORef (mfResolves fixture) `shouldReturn` 2
-                writeIORef (mfSource fixture) VersionMetadataUnavailable
-                runManagedWith requested fixture `shouldReturn` Succeeded
-                readIORef (mfResolves fixture) `shouldReturn` 2
 
         it "does not call a denied later filename complete or alter the earlier mirrored files" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                initial <- managedInventory url False [1, 2]
+                fixture <- managedFixture url
+                initial <- managedInventory url [1, 2]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument initial) Nothing)
                 runManaged fixture `shouldReturn` Succeeded
-                priorRecord <- readIORef (mfRecord fixture)
-                added <- managedInventory url False [1, 2, 3]
+                added <- managedInventory url [1, 2, 3]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument added) Nothing)
                 let requested = managedJob{jobTriggerFilename = Just (unsafeFilename (mirrorFilename 3))}
                     policy = (mfPolicy fixture){wpRules = [denyRule]}
                 runManagedWith requested fixture{mfPolicy = policy} >>= (`shouldSatisfy` isDropped)
-                readIORef (mfRecord fixture) `shouldReturn` priorRecord
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2]
                 readIORef (mfResolves fixture) `shouldReturn` 2
 
         it "keeps a partial release incomplete during a public outage" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 writeIORef (mfSource fixture) VersionMetadataUnavailable
@@ -311,7 +269,7 @@ spec = do
                         then respond (responseLBS status200 [] (toLazy tarballBytes))
                         else respond (responseRaw (\_ send -> send "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\ncut") (responseLBS status500 [] ""))
             testWithApplication (pure cutBodies) $ \port -> do
-                fixture <- managedFixture ("http://localhost:" <> show port) False
+                fixture <- managedFixture ("http://localhost:" <> show port)
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 3]
                 writeIORef up True
@@ -320,7 +278,7 @@ spec = do
 
         it "copies the file a client builds from last, and only once every other file is held" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 let policy = mfPolicy fixture
                     sourceFirst = fixture{mfPolicy = policy{wpPublish = (wpPublish policy){mpBuildsFromSource = \_ _ file -> file == mirrorFilename 1}}}
                 writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
@@ -332,26 +290,22 @@ spec = do
 
         it "shares a verified SHA-256 bridge with completion for a SHA-512-only source" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                initial <- managedInventory url False [1, 2, 3]
+                fixture <- managedFixture url
+                initial <- managedInventory url [1, 2, 3]
                 changed <- sha512Source initial
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
                 writeIORef (mfTargetTransform fixture) (\file -> file{artHashes = [unsafeHash SHA256 trueSha256]})
                 runManaged fixture `shouldReturn` Succeeded
-                writeIORef (mfSource fixture) VersionMetadataUnavailable
-                runManaged fixture `shouldReturn` Succeeded
 
         it "verifies a pre-existing SHA-256 target without republishing SHA-512 source files" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                initial <- managedInventory url False [1, 2, 3]
+                fixture <- managedFixture url
+                initial <- managedInventory url [1, 2, 3]
                 changed <- sha512Source initial
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
                 writeIORef (mfTarget fixture) (toList (pkgArtifacts (inventoryDetails initial)))
                 runManaged fixture `shouldReturn` Succeeded
                 readIORef (mfUploads fixture) `shouldReturn` []
-                writeIORef (mfSource fixture) VersionMetadataUnavailable
-                runManaged fixture `shouldReturn` Succeeded
 
         for_
             [ ("drops a conflicting SHA-256 target after verifying SHA-512 source bytes", unsafeHash SHA256 someSha256, Dropped ("mirror target identity conflicts: " <> mirrorFilename 1), [1])
@@ -360,8 +314,8 @@ spec = do
             $ \(label, targetHash, expected, verified) ->
                 it label $
                     withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                        fixture <- managedFixture (stubBaseUrl upstream) False
-                        initial <- managedInventory (stubBaseUrl upstream) False [1, 2, 3]
+                        fixture <- managedFixture (stubBaseUrl upstream)
+                        initial <- managedInventory (stubBaseUrl upstream) [1, 2, 3]
                         changed <- sha512Source initial
                         let target = map (\file -> file{artHashes = [targetHash]}) (toList (pkgArtifacts (inventoryDetails initial)))
                         writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
@@ -373,135 +327,46 @@ spec = do
                         readIORef (mfTarget fixture) `shouldReturn` target
                         requests <- allCaptured upstream
                         map capPath requests `shouldBe` [encodeUtf8 ("/" <> mirrorFilename number) | number <- verified]
-                        recorded <- readIORef (mfRecord fixture)
-                        fmap versionVerifiedIdentities (recordVersion mirrorVersion =<< recorded)
-                            `shouldBe` Just (Map.fromList [(mirrorFilename number, unsafeHash SHA256 trueSha256) | number <- verified])
 
         it "refuses conflicting target bytes without repeated publication" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                initial <- managedInventory url False [1, 2, 3]
+                fixture <- managedFixture url
+                initial <- managedInventory url [1, 2, 3]
                 let changed file = file{artHashes = [unsafeHash SHA256 "0000000000000000000000000000000000000000000000000000000000000000"]}
                 writeIORef (mfTarget fixture) (map changed (toList (pkgArtifacts (inventoryDetails initial))))
                 runManaged fixture >>= (`shouldSatisfy` isDropped)
                 runManaged fixture >>= (`shouldSatisfy` isDropped)
                 readIORef (mfUploads fixture) `shouldReturn` []
 
-        it "rereads and unions a conflicting state update before any upload" $
-            withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                competing <- managedInventory url False [4]
-                collided <- newIORef False
-                let binding = mfBinding fixture
-                    original = wmsStore binding
-                    store =
-                        original
-                            { msWriteProject = \charge name revision record -> do
-                                already <- atomicModifyIORef' collided (True,)
-                                if already
-                                    then msWriteProject original charge name revision record
-                                    else do
-                                        _ <- recordExpectedInventory pypiStateFormat defaultLimits (const (pure ())) (wmsTarget binding) original competing >>= expectRight
-                                        pure (Right StateConflict)
-                            }
-                    policy = (mfPolicy fixture){wpMirrorState = Just binding{wmsStore = store}}
-                runManaged fixture{mfPolicy = policy} `shouldReturn` Succeeded
-                sort <$> readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3, 4]
-
         it "refuses digestless target listings despite successful physical writes" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 writeIORef (mfTargetTransform fixture) (\file -> file{artHashes = []})
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 readIORef (mfProbes fixture) `shouldReturn` 2
 
         it "refuses a contradictory final target digest" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 writeIORef (mfTargetTransform fixture) (\file -> file{artHashes = [unsafeHash SHA256 someSha256]})
                 runManaged fixture >>= (`shouldSatisfy` isDropped)
                 readIORef (mfProbes fixture) `shouldReturn` 2
 
         it "refuses a missing final file without repeated upload passes" $
             withUpstream $ \url -> do
-                fixture <- managedFixture url False
+                fixture <- managedFixture url
                 writeIORef (mfOnProbe fixture) $ \number ->
                     when (number == 2) $
                         modifyIORef' (mfTarget fixture) (filter ((/= mirrorFilename 3) . artFilename))
                 runManaged fixture >>= (`shouldSatisfy` isRetried)
                 readIORef (mfProbes fixture) `shouldReturn` 2
 
-        it "retains and validates declared companions before whole-version success" $
-            withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) True
-                runManaged fixture `shouldReturn` Succeeded
-                length <$> allCaptured upstream `shouldReturn` 6
-                writeIORef (mfSource fixture) VersionMetadataUnavailable
-                runManaged fixture `shouldReturn` Succeeded
-                length <$> allCaptured upstream `shouldReturn` 6
-
-        for_ ["missing", "corrupt"] $ \failure ->
-            it ("refuses a " <> failure <> " retained companion after restart") $
-                withUpstream $ \url -> do
-                    fixture <- managedFixture url True
-                    runManaged fixture `shouldReturn` Succeeded
-                    modifyIORef' (mfCompanions fixture) (if failure == "missing" then const mempty else fmap (const "corrupt"))
-                    runManaged fixture >>= (`shouldSatisfy` (\outcome -> isRetried outcome || isDeadLettered outcome))
-
-        it "recovers pending companions without fetching an already copied archive" $
-            withStub status200 (toLazy tarballBytes) $ \upstream -> do
-                fixture <- managedFixture (stubBaseUrl upstream) True
-                let binding = mfBinding fixture
-                    store = (wmsStore binding){msRetainCompanion = \_ _ -> pure (Left StateRetryExhausted)}
-                    policy = (mfPolicy fixture){wpMirrorState = Just binding{wmsStore = store}}
-                runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isRetried)
-                runManaged fixture `shouldReturn` Succeeded
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
-                requests <- allCaptured upstream
-                length (filter ((== encodeUtf8 ("/" <> mirrorFilename 1)) . capPath) requests) `shouldBe` 1
-
-        it "adds a bounded pass for a concurrent expected file missing from the final target" $
-            withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                added <- managedInventory url False [1, 2, 3, 4]
-                let binding = mfBinding fixture
-                writeIORef (mfOnProbe fixture) $ \number -> when (number == 2) $ do
-                    _ <- recordExpectedInventory pypiStateFormat defaultLimits (const (pure ())) (wmsTarget binding) (wmsStore binding) added >>= expectRight
-                    writeIORef (mfSource fixture) (VersionPresent (sourceDocument added) Nothing)
-                runManaged fixture `shouldReturn` Succeeded
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3, 4]
-                readIORef (mfProbes fixture) `shouldReturn` 3
-
-        it "does not add a pass when concurrent expected files already have target proof" $
-            withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                added <- managedInventory url False [1, 2, 3, 4]
-                let binding = mfBinding fixture
-                writeIORef (mfOnProbe fixture) $ \number -> when (number == 2) $ do
-                    _ <- recordExpectedInventory pypiStateFormat defaultLimits (const (pure ())) (wmsTarget binding) (wmsStore binding) added >>= expectRight
-                    writeIORef (mfTarget fixture) (toList (pkgArtifacts (inventoryDetails added)))
-                runManaged fixture `shouldReturn` Succeeded
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
-                readIORef (mfProbes fixture) `shouldReturn` 2
-
-        it "uses original admitted locations when a later public snapshot moves them" $
-            withStub status200 (toLazy tarballBytes) $ \original ->
-                withStub status404 "unavailable" $ \moved -> do
-                    fixture <- managedFixture (stubBaseUrl original) False
-                    writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
-                    runManaged fixture >>= (`shouldSatisfy` isRetried)
-                    changed <- managedInventory (stubBaseUrl moved) False [1, 2, 3]
-                    writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
-                    writeIORef (mfRejectFile fixture) Nothing
-                    runManaged fixture `shouldReturn` Succeeded
-                    allCaptured moved `shouldReturn` []
-
         it "recovers missing files from newly admitted locations when the original source disappears" $
             withStub status404 "unavailable" $ \original ->
                 withStub status200 (toLazy tarballBytes) $ \moved -> do
-                    fixture <- managedFixture (stubBaseUrl original) False
+                    fixture <- managedFixture (stubBaseUrl original)
                     runManaged fixture >>= (`shouldSatisfy` isRetried)
-                    changed <- managedInventory (stubBaseUrl moved) False [1, 2, 3]
+                    changed <- managedInventory (stubBaseUrl moved) [1, 2, 3]
                     writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
                     runManaged fixture `shouldReturn` Succeeded
                     readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
@@ -510,64 +375,20 @@ spec = do
         it "checks bytes received from a replacement URL against the original admitted digest" $
             withStub status404 "unavailable" $ \original ->
                 withStub status200 "changed bytes" $ \moved -> do
-                    fixture <- managedFixture (stubBaseUrl original) False
+                    fixture <- managedFixture (stubBaseUrl original)
                     runManaged fixture >>= (`shouldSatisfy` isRetried)
-                    changed <- managedInventory (stubBaseUrl moved) False [1, 2, 3]
+                    changed <- managedInventory (stubBaseUrl moved) [1, 2, 3]
                     writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
                     runManaged fixture >>= (`shouldSatisfy` isDropped)
                     length <$> allCaptured moved `shouldReturn` 1
                     readIORef (mfUploads fixture) `shouldReturn` []
 
-        for_ [False, True] $ \corrupt ->
-            it (if corrupt then "refuses changed companion bytes at a newly admitted location" else "retains pending companions from a newly admitted location before completion") $
-                withRoutedStub (\request -> if ".metadata" `T.isSuffixOf` decodeUtf8 (capPath request) then (status404, [], "missing") else (status200, [], toLazy tarballBytes)) $ \original ->
-                    withRoutedStub (\request -> (status200, [], if ".metadata" `T.isSuffixOf` decodeUtf8 (capPath request) then if corrupt then "changed" else "metadata" else toLazy tarballBytes)) $ \moved -> do
-                        fixture <- managedFixture (stubBaseUrl original) True
-                        let declared location = do
-                                inventory <- managedInventory location True [1, 2, 3]
-                                let details = inventoryDetails inventory
-                                    files = fmap (\file -> file{artCoreMetadata = Just (MetadataDigests (Map.singleton "sha256" (hexSha256Of "metadata")))}) (pkgArtifacts details)
-                                expectRight (restoreMirrorInventory details{pkgArtifacts = files} (mirrorSource files "declared companion"))
-                        initial <- declared (stubBaseUrl original)
-                        writeIORef (mfSource fixture) (VersionPresent (sourceDocument initial) Nothing)
-                        runManaged fixture >>= (`shouldSatisfy` isRetried)
-                        readIORef (mfCompanions fixture) `shouldReturn` Map.empty
-                        changed <- declared (stubBaseUrl moved)
-                        writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
-                        outcome <- runManaged fixture
-                        if corrupt
-                            then do
-                                outcome `shouldSatisfy` isDeadLettered
-                                readIORef (mfCompanions fixture) `shouldReturn` Map.empty
-                                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
-                            else do
-                                outcome `shouldBe` Succeeded
-                                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3]
-                                record <- readIORef (mfRecord fixture)
-                                let companions = versionCompanions <$> (record >>= recordVersion mirrorVersion)
-                                fmap (notElem CompanionPending . Map.elems) companions `shouldBe` Just True
-                        captured <- allCaptured moved
-                        captured `shouldSatisfy` any ((".metadata" `T.isSuffixOf`) . decodeUtf8 . capPath)
-
-        it "refuses a moved source whose current identity conflicts with the retained files" $
-            withStub status404 "unavailable" $ \original ->
-                withStub status200 (toLazy tarballBytes) $ \moved -> do
-                    fixture <- managedFixture (stubBaseUrl original) False
-                    runManaged fixture >>= (`shouldSatisfy` isRetried)
-                    incoming <- managedInventory (stubBaseUrl moved) False [1, 2, 3]
-                    let details = inventoryDetails incoming
-                        files = fmap (\file -> file{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]}) (pkgArtifacts details)
-                    changed <- expectRight (restoreMirrorInventory details{pkgArtifacts = files} (mirrorSource files "changed identity"))
-                    writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
-                    runManaged fixture >>= (`shouldSatisfy` isDropped)
-                    allCaptured moved `shouldReturn` []
-
         it "does not revive an old source when current admission refuses every moved location" $
             withStub status404 "unavailable" $ \original ->
                 withStub status200 (toLazy tarballBytes) $ \moved -> do
-                    fixture <- managedFixture (stubBaseUrl original) False
+                    fixture <- managedFixture (stubBaseUrl original)
                     runManaged fixture >>= (`shouldSatisfy` isRetried)
-                    changed <- managedInventory (stubBaseUrl moved) False [1, 2, 3]
+                    changed <- managedInventory (stubBaseUrl moved) [1, 2, 3]
                     writeIORef (mfSource fixture) (VersionPresent (sourceDocument changed) Nothing)
                     priorRequests <- allCaptured original
                     let policy = (mfPolicy fixture){wpArtifactHostHonoured = (== hostPortAddress (stubBaseUrl original))}
@@ -575,27 +396,15 @@ spec = do
                     allCaptured original `shouldReturn` priorRequests
                     allCaptured moved `shouldReturn` []
 
-        it "preserves missing historic files when the new public snapshot omits them" $
-            withUpstream $ \url -> do
-                fixture <- managedFixture url False
-                writeIORef (mfRejectFile fixture) (Just (mirrorFilename 2))
-                runManaged fixture >>= (`shouldSatisfy` isRetried)
-                reduced <- managedInventory url False [1]
-                writeIORef (mfSource fixture) (VersionPresent (sourceDocument reduced) Nothing)
-                writeIORef (mfRejectFile fixture) Nothing
-                runManaged fixture `shouldReturn` Succeeded
-                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3, 2]
-
-        it "refuses first-party work before the target or state probe" $ do
-            fixture <- managedFixture unreachableUrl False
+        it "refuses first-party work before the target probe" $ do
+            fixture <- managedFixture unreachableUrl
             let policy = (mfPolicy fixture){wpFirstParty = const True}
             runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isDropped)
             readIORef (mfProbes fixture) `shouldReturn` 0
 
-        it "reserves managed memory before reading native or retained inventories" $ do
-            fixture <- managedFixture unreachableUrl False
-            let binding = (mfBinding fixture){wmsWithinBudget = const (pure Nothing)}
-                policy = (mfPolicy fixture){wpMirrorState = Just binding}
+        it "reserves memory before reading any inventory" $ do
+            fixture <- managedFixture unreachableUrl
+            let policy = (mfPolicy fixture){wpAdmission = Just (WorkerAdmission (const (pure Nothing)))}
             runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isRetried)
             readIORef (mfProbes fixture) `shouldReturn` 0
 
@@ -1168,7 +977,7 @@ sha512Source :: MirrorInventory -> IO MirrorInventory
 sha512Source inventory = do
     let details = inventoryDetails inventory
         files = fmap (\file -> file{artHashes = [unsafeHash SHA512 trueSha512Hex]}) (pkgArtifacts details)
-    expectRight (restoreMirrorInventory details{pkgArtifacts = files} (mirrorSource files "sha512 source"))
+    expectRight (validatedMirrorInventory details{pkgArtifacts = files} (mirrorSource files "sha512 source"))
 
 -- Each admitted digest must remain verifiable without a second algorithm in the source.
 soleAdmittedDigests :: [(String, Hash)]

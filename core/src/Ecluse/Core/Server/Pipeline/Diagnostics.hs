@@ -56,7 +56,7 @@ import Ecluse.Core.Registry.Metadata (
  )
 import Ecluse.Core.Security (
     BodyLimit (..),
-    LimitError (BodyTooLarge, TooDeeplyNested, TooManyArtifacts, TooManyVersions),
+    LimitError (BodyTooLarge, TooDeeplyNested, TooManyVersions),
     authorityLabel,
     bodyLimitBytes,
  )
@@ -144,7 +144,6 @@ logBreach subject err =
                     MirrorArtifactBodyLimit _ -> "mirror-artifact-body-size"
              in (role, "over " <> show c <> " bytes", show c <> " bytes")
         TooManyVersions seen c -> ("version-count", show seen, show c)
-        TooManyArtifacts seen c -> ("artifact-count", show seen, show c)
         TooDeeplyNested c -> ("nesting-depth", "over " <> show c <> " levels", show c <> " levels")
 
 -- The fields every bad-upstream warning carries, before the caller's own. The response-bound

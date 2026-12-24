@@ -58,7 +58,6 @@ serveDepsFor adapter privateBaseUrl publicBaseUrl mirror rules clock =
         , pdMetadata = adapterMetadata adapter
         , pdArtifact = adapterArtifact adapter
         , pdEgressUrl = mkRegistryUrl
-        , pdMirrorState = Nothing
         , pdMetadataCompression = GzipWhenAccepted
         }
 

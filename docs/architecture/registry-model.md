@@ -268,8 +268,8 @@ track which input a survivor came from, so assembly can select its retained sour
     private registry answered, so retrying the same request is unlikely to help.
 - **Settled absence.** When the private and the public upstream both answer `404`, no upstream
   holds the name, and every ecosystem answers `404` for its metadata and artifacts. A mount with no
-  private upstream settles the name on the public `404` alone. A name the mirror state records follows
-  the same rule, for example after a takedown and a Dredger deletion of the stored copies. A failed public read beside a private `404` leaves the question open, so the public
+  private upstream settles the name on the public `404` alone. The same holds
+  after a takedown and a Dredger deletion of the stored copies. A failed public read beside a private `404` leaves the question open, so the public
   cause answers: `503` with the public `Retry-After` when the public upstream is unavailable, and
   `502` when its reply is invalid or unusable. A private `404` beside a public document whose every version the gate refuses is
   settled as well: the listing answers `404` with the refusals
@@ -466,13 +466,12 @@ The client-facing `config.json` is local: it names Écluse's archive route and p
 
 Discovery describes download and optional API locations. It grants neither network nor credential authority.
 A checked coordinate binds published name, raw version, logical archive filename, and SHA-256 to an approved download template.
-Current source authorisation and discovery choose the address, including after durable-state restoration.
-Retained source rows cannot authorise a new host or restore an old credential destination.
+Current source authorisation and discovery choose the address on every read.
 The publication path separately checks the exact configured API authority and base path.
 Read and upload coordinates participate in the existing endpoint checks.
 Those checks preserve accepted own-store collapse and the Dredger's role-specific refusals.
 
-### Native identity and retained records
+### Native identity and source records
 
 Published spelling identifies archive coordinates and native row claims.
 ASCII lowercase supplies index lookup identity. A separate key folds hyphen and underscore for ownership collisions.
@@ -488,19 +487,16 @@ It preserves additive fields and absence versus null instead of rebuilding a red
 Public mirror relocation translates source-local dependency references to the canonical crates.io source identity.
 The archive bytes stay unchanged.
 
-### Why Cargo requires durable mirror state
+### What a mirrored crate's row can lose
 
 Cargo publication can reset the original time or yank and omit additive index fields.
-One checksum-verified archive proves physical presence but cannot prove faithful original-source metadata.
-`DurableVersionState`, `CargoMirrorRead`, and `pcNativeComplete=False` therefore bind target proof to retained source facts.
-The worker records the admitted original row, source identity, and expected archive before upload.
-Completion retains the existing conditional-write, retry, lost-response, and restart rules.
+One checksum-verified archive proves that the target holds the crate's bytes, not that the target's row repeats the public one.
+While the public index can be read, its row therefore describes every mirrored version whose checksum matches.
+During an outage the target's own row does.
 
-A target row that reaches `/cargo/` through `privateUpstream` without a durable record is trusted private content, as on PyPI and RubyGems.
-Without new state, Écluse cannot tell such a row from a first-party crate.
-Missing, corrupt, or unrecorded history cannot become an original-source managed read during outage.
+A target row that reaches `/cargo/` through `privateUpstream` is trusted private content, as on PyPI and RubyGems.
 An available admitted public source can still supply a version.
-Retained facts reflect first admission. There is no continuous yank synchronisation or target-yank mutation. A mount that opts `DenyIfYanked` into revocation has the Dredger read the public index's current rows instead, and delete a stored version the index now marks yanked.
+There is no continuous yank synchronisation or target-yank mutation. A mount that opts `DenyIfYanked` into revocation has the Dredger read the public index's current rows instead, and delete a stored version the index now marks yanked.
 
 ### Bounded archive inspection and publication
 
@@ -537,8 +533,7 @@ PyPI, Cargo, and RubyGems ship read and native publication capabilities in this 
 are CodeArtifact, any host that speaks the protocol, and Verdaccio for development.
 
 Shared code reads what it needs from an adapter's declarations instead of branching on its
-ecosystem. Durable mirror state stores, weighs and rechecks a mount's retained read data through the
-state format its adapter declares, so a new ecosystem extends no switch in mirror state. The
+ecosystem. The
 adapter's first-party declaration reads a mount's `firstParty` entries and decides which names they
 own, so the configuration format stays the same while the parser names no ecosystem.
 
@@ -602,7 +597,7 @@ RubyGems merges caller-authorised private gems with admitted public gems. It dis
 The public directory shares bounded retention. Caller-authorised private discovery remains fresh and separate from public retention.
 Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit cannot break RubyGems discovery.
 The public directory follows public availability, except that a bound breach refuses the request as an exceeded input bound does.
-Per-gem `/info/<gem>` rows follow the shared merge, admission and mirror restoration paths.
+Per-gem `/info/<gem>` rows follow the shared merge, admission and mirroring paths.
 Unknown transformed info-file MD5 values use explicit blank hints in the supported clients.
 This keeps detailed metadata acquisition on demand without publishing a false checksum.
 Selected compact specifications and archives use exact native coordinates.
@@ -622,7 +617,7 @@ The adapter blocks `DenyIfDeprecated`, `AllowScope`, `DenyInstallTimeExecution`,
 No policy-only archive fetch or execution-evidence cache follows from unknown installation metadata.
 Bounded archive interpretation remains necessary for publication and mirroring.
 
-A mirror binds all supported platform archives to their original rows, checksums, publication times, and compact specifications in durable state.
-A target's regenerated metadata or publication time cannot replace those source facts.
-Current target membership and verified bytes must prove the complete inventory before managed reads use retained source data.
+A mirror holds all supported platform archives of a version, and the target builds the compact specifications it serves.
+Current target membership and matching checksums prove the complete inventory.
+The public rows describe a mirrored gem while they can be read, and the target's own rows describe it during an outage.
 Native raw `.gem` publication validates archive identity and relays the original bytes under separate publication authority.

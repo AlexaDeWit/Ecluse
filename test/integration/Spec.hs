@@ -20,8 +20,6 @@ import Ecluse.Core.Worker.LoopIntegrationSpec qualified as Worker
 import Ecluse.Integration.Ministack (withMinistackPool)
 import Ecluse.PilotIntegrationSpec qualified as Pilot
 import Ecluse.Runtime.Cve.SyncIntegrationSpec qualified as AdvisorySync
-import Ecluse.Runtime.Mirror.State.S3.InternalIntegrationSpec qualified as MirrorStateS3Internal
-import Ecluse.Runtime.Mirror.State.S3IntegrationSpec qualified as MirrorStateS3
 import Ecluse.Runtime.Pilot.ExportIntegrationSpec qualified as AdvisoryExport
 import Ecluse.Runtime.Queue.SqsIntegrationSpec qualified as SqsQueue
 import Ecluse.Runtime.ServerIntegrationSpec qualified as ServerShutdown
@@ -53,8 +51,6 @@ main = withMinistackPool $ \pool -> do
             , discover Coverage.workerSqs (Worker.spec pool)
             , discover Coverage.pilotS3 (Pilot.spec pool)
             , discover Coverage.advisorySyncS3 (AdvisorySync.spec pool)
-            , discover Coverage.mirrorStateS3Internal (MirrorStateS3Internal.spec pool)
-            , discover Coverage.mirrorStateS3 (MirrorStateS3.spec pool)
             , discover Coverage.advisoryExportS3 (AdvisoryExport.spec pool)
             , discover Coverage.queueSqs (SqsQueue.spec pool)
             , discover Coverage.serverShutdownHttp ServerShutdown.spec

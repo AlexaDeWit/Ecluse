@@ -9,15 +9,10 @@ import Data.Map.Strict qualified as Map
 import Test.Hspec
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
-import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (msfCompanions))
-import Ecluse.Core.Registry (CompanionRequirement (DeclaredCompanions, NativeCompanions))
-import Ecluse.Core.Registry.Adapter (adapterEcosystem, adapterFor, adapterMetadata, adapterPublish, adapterRevocationOnly, adapterRuleBlocks, uploadEndpointFor)
+import Ecluse.Core.Registry.Adapter (adapterEcosystem, adapterFor, adapterMetadata, adapterRevocationOnly, adapterRuleBlocks, uploadEndpointFor)
 import Ecluse.Core.Registry.Adapter.Capability (
     AdapterMetadata (metadataChargeFactors),
-    AdapterPublish (publishMirrorRequirements),
-    MirrorRequirements (mirrorStateFormat),
     UploadEndpointRequirement (ExplicitUploadEndpoint, ReadRootUpload),
-    companionsAgree,
  )
 import Ecluse.Core.Registry.Cargo.Metadata (cargoChargeFactors)
 import Ecluse.Core.Registry.RubyGems.Metadata (rubyGemsChargeFactors)
@@ -64,14 +59,6 @@ spec = describe "adapterFor (the ecosystem adapter registry)" $ do
     it "resolves RubyGems with its initial measured native charge factors" $ do
         (adapterEcosystem <$> adapterFor RubyGems) `shouldBe` Just RubyGems
         (metadataChargeFactors . adapterMetadata <$> adapterFor RubyGems) `shouldBe` Just rubyGemsChargeFactors
-
-    it "prepares native companions exactly where each registered adapter's durable declaration requires them" $
-        map (fmap companionsAgree . (adapterFor >=> adapterPublish)) [Npm, PyPI, Cargo, RubyGems]
-            `shouldBe` [Just True, Just True, Just True, Just True]
-
-    it "requires native companions only for RubyGems' durable mirror" $
-        map (fmap (msfCompanions . mirrorStateFormat . publishMirrorRequirements) . (adapterFor >=> adapterPublish)) [Npm, PyPI, Cargo, RubyGems]
-            `shouldBe` [Just DeclaredCompanions, Just DeclaredCompanions, Just DeclaredCompanions, Just NativeCompanions]
 
     it "declares separate read and write endpoints for exactly PyPI and Cargo" $
         map uploadEndpointFor [Npm, PyPI, RubyGems, Cargo]

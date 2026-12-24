@@ -16,6 +16,7 @@ import Ecluse.Core.Registry (ParseError (ParseError))
 import Ecluse.Core.Registry.JsonStream
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge))
 import Ecluse.Test.Registry.JsonStream (heldChunks, namedMembers, parseJsonChunks, sharesKey, sliceChunks)
+import Ecluse.Test.Registry.JsonStream.Retained (everyMember, readJsonStream, retainedArrayWith, retainedObjectWith, retainedScalar, retainedValue, withinRetainedDepth)
 import Ecluse.Test.Registry.Source (assertCancelledRead)
 import Ecluse.Test.Support (expectRight)
 

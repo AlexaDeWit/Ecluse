@@ -51,10 +51,10 @@ Some stores end a multipart part at a boundary delimiter after a bare CR or LF, 
 whitespace on the delimiter line. So a body with such a delimiter inside a part answers `400`,
 because the guard and the store would read different parts.
 
-PyPI mirroring requires an explicit upload endpoint and a durable mirror-state store. It copies
-all admitted supported wheels and source distributions for a version. A different recorded wheel
-then serves from the hot target without another public admission. Completion requires current
-per-file digest proof and all declared retained companions. A half-copied version lists every file
+PyPI mirroring requires an explicit upload endpoint. It copies
+all admitted supported wheels and source distributions for a version. A different mirrored wheel
+then serves from the target without another public admission. Completion requires current
+per-file digest proof from the target's own listing. A half-copied version lists every file
 the public registry offers, and [only the held ones while it is out](@/docs/mirror-behaviour.md#outages). A registry that cannot provide usable file
 identity cannot satisfy this proof.
 
@@ -74,7 +74,7 @@ A true declaration or a nonempty digest map enables `GET` and `HEAD` for the dis
 Absent, false and empty-map declarations enable no companion fetch.
 Both wheel and source-distribution companions require the parent's origin-specific host and integrity checks.
 The companion path checks edge authentication and private access, but does not evaluate package rules or enqueue a mirror.
-The package client, such as pip, verifies advertised companion digests on ordinary upstream reads. For mirrored versions, the worker verifies and retains declared companions, and Écluse verifies retained bytes before serving them.
+The package client, such as pip, verifies advertised companion digests on ordinary upstream reads. For a mirrored version, Écluse asks the private registry first, and falls back to the public companion of the file it copied.
 Distribution bytes stay unchanged. The proxy hashes the complete upstream index for response
 validators, including fields omitted from the served response.
 
@@ -172,13 +172,12 @@ Build scripts and procedural macros remain allowed. Cargo blocks active `DenyIns
 The shipped `deny-external-dependencies` rule denies, at admission, a public crate whose index row names a registry other than crates.io for a normal or build dependency.
 A null registry, either crates.io spelling and development dependencies pass. Disable it or pin a crate under `mounts.cargo.rules`.
 
-Cargo mirrors retain the original admitted index row, source identity, and checksum-verified archive using durable version state.
+A Cargo mirror publishes each archive after checking it against the admitted index row's checksum.
 Native-library `links` declarations must agree. Cargo defines omitted index `links` as null.
-Target publication can reset time or yank and omit fields, so an archive alone cannot prove faithful source reads.
+Target publication can reset time or yank and omit fields, so an outage listing can differ from the public one in those fields.
 Completed copies are read through `privateUpstream`, as in the other ecosystems.
-A target row without a durable record is trusted private content, served with the target's publication time and yank state.
-Missing, corrupt, or unrecorded state cannot supply a managed original-source copy during a public outage.
-While the public index can be read, its row describes a mirrored version, so a later yank shows. During a public outage the retained fields show first admission. Écluse does not continuously synchronise later yanks into the mirror or mutate the target's yank state. A mount can instead opt into [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal).
+A target row is trusted private content.
+While the public index can be read, its row describes a mirrored version, so a later yank shows. During a public outage the target's own row does, with its publication time and yank state. Écluse does not continuously synchronise later yanks into the mirror or mutate the target's yank state. A mount can instead opt into [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal).
 
 Native publication checks length framing, archive root, manifest identity, and version before discovery or writes.
 Dependency inventories, aliases, kinds, targets, registry sources, version requirements, and dependency features must agree with the effective archived manifest.
@@ -282,10 +281,10 @@ Static publication credentials retain the required edge-token guard.
 Clients still download that version through Écluse, but the mirror holds no copy of it.
 Archives that `gem build` writes carry none of them.
 
-Mirroring copies every supported platform artifact of an admitted raw version, with original compact specifications and durable source facts.
+Mirroring copies every supported platform artifact of an admitted raw version, after checking the specification inside each archive against its public `/info` row.
 The worker verifies exact archives and native identities without executing Ruby, constructing YAML objects, or extracting files to disk.
 Target publication timestamps do not replace the original public age.
-Current inventory, verified digests, and retained companions prove completion. A duplicate upload response or version name does not.
-Missing or corrupt durable state cannot prove an original-source mirror during a public outage.
+The target's current inventory and verified digests prove completion. A duplicate upload response or version name does not.
+A mirrored gem's compact specification comes from the private registry, or from the public one for the same archive when the private one lacks it.
 Registry management is separate: CodeArtifact inventory and physical deletion use existing worker authority, consent, and deletion caps.
 A native yank is not physical deletion.

@@ -1,12 +1,11 @@
 +++
 title = "PyPI deployment reference"
-description = "Configure PyPI reads, first-party uploads, whole-version mirrors, durable state and optional CodeArtifact cleanup."
+description = "Configure PyPI reads, first-party uploads, whole-version mirrors and optional CodeArtifact cleanup."
 weight = 5
 +++
 
-A complete PyPI deployment combines a policy gate, a private read repository, native upload endpoints, a mirror worker and durable completion state.
-The package repositories hold distribution archives. The S3-compatible state store holds completion evidence, retained index fields and declared metadata companions.
-It is not an S3 package store.
+A complete PyPI deployment combines a policy gate, a private read repository, native upload endpoints and a mirror worker.
+The package repositories hold every distribution archive, and the mirror needs no other store.
 
 ## Configure the repositories
 
@@ -22,8 +21,6 @@ queue:
   url: https://sqs.us-east-1.amazonaws.com/123456789012/ecluse-mirror
 advisories:
   url: s3://acme-ecluse-advisories
-mirrorState:
-  url: s3://acme-ecluse-mirror-state/pypi
 mounts:
   pypi:
     firstParty: acme,acme-*
@@ -48,7 +45,7 @@ Every `url` is a registry root. Écluse appends `simple/` for index reads.
 Each `uploadUrl` is the native upload endpoint of the same CodeArtifact repository as its `url`.
 For another PyPI registry, use the `registry` tag and its native endpoints.
 A generic mirror also requires a Basic `username` and a secret `token` supplied through the environment.
-See [upload configuration](@/docs/configuration.md#pypi-uploads-and-mirror-state) for state consistency and retention requirements.
+See [upload configuration](@/docs/configuration.md#pypi-uploads-and-mirroring) for the endpoint checks.
 
 Point pip, uv or Poetry at `https://ecluse.example.internal/pypi/simple/`.
 Point a native multipart publisher at `https://ecluse.example.internal/pypi/legacy/`.
@@ -66,11 +63,7 @@ Its write credential does not grant callers private read access.
 
 Run `ecluse proxy` for an embedded worker.
 For separate fleets, run `ecluse proxy --no-worker` and `ecluse mirror` with the same mounts, rules and SQS queue.
-Both fleets must use the same `mirrorState.url` bucket and prefix and the same mirror-target identity.
 The in-memory queue cannot connect separate processes. Split roles refuse that configuration.
-The proxy needs mirror-state reads and prefix listing. The worker also needs conditional writes.
-Scope state access to its bucket and prefix independently from advisory access.
-For S3, readers need `s3:GetObject` and prefix-scoped `s3:ListBucket`. Workers also need `s3:PutObject`.
 See [role permissions](@/docs/deployment.md) and [CodeArtifact permissions](@/docs/dredger.md#permissions).
 
 Run Pilot for the PyPI advisory database.
@@ -80,7 +73,7 @@ before starting admission roles with `advisories.url` configured.
 Use `ecluse check-config` to detect configuration refusals. It makes no cloud call and cannot verify repository aggregation or permissions.
 Check [per-mount readiness](@/docs/operations.md#health-probes), worker progress and [telemetry](@/docs/operations.md) after startup.
 The supplied example activates advisory rules and waits for its first accepted advisory generation.
-Readiness does not prove that every repository or state operation succeeds.
+Readiness does not prove that every repository operation succeeds.
 
 ## Choose policy and first-party names
 
@@ -101,23 +94,19 @@ Review existing public-derived copies before adding a declaration, because Dredg
 ## Completion, outages and recovery
 
 An admitted distribution GET triggers a job for the whole supported version, not only the client's wheel.
-The worker copies every admitted wheel and source distribution and retains declared metadata companions.
-It records expected identities before upload and verifies distribution bytes before sending them.
-Completion checks current target inventory identities and digests against retained verified upload evidence, and verifies retained companions.
-This check does not fetch every target distribution again.
+The worker copies every admitted wheel and source distribution, and verifies each one's bytes against the public digest before sending them.
+Completion compares the target's own current listing with the public release.
 A duplicate upload response alone does not prove completion.
 [PyPI protocol support](@/docs/protocol-support.md#supported-registries) defines retained fields and companion declarations.
 
 Physical uploads can appear one file at a time in the underlying repository.
 Through Écluse, an incomplete version lists every file the public registry offers, and only the held files during a public outage.
-Malformed or unavailable state does not prove completion.
-Retries and restarts use durable expected identities, including files that the current public index no longer lists.
-Do not expire project records or referenced companions.
+A retry or a restart reads both registries again and copies what is still missing, so there is no other state to keep or to lose.
 
-A completed version can serve recorded distributions and companions during a public outage after current private authorisation and identity proof.
+A completed version serves its distributions during a public outage after current private authorisation.
 Those reads need no new public admission. Project listings still discover public releases when the public source is available.
 These guarantees cover reads through Écluse. Direct repository reads can observe partial uploads.
-The [mirror design](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/architecture/cloud-backends.md#durable-pypi-read-data) explains recovery and concurrent state updates.
+The [mirror design](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/architecture/cloud-backends.md#mirror-queue) explains recovery and retries.
 
 ## Upgrade the queue schema
 

@@ -41,8 +41,6 @@ import UnliftIO.Exception (catchAny, evaluate, throwIO)
 
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Cve.Types (DbEtag)
-import Ecluse.Core.Mirror.Documents (MirrorDocuments)
-import Ecluse.Core.Mirror.State (ProjectMirrorRecord, StateRevision)
 import Ecluse.Core.Package (Artifact (artFilename, artHashes), PackageDetails (pkgArtifacts), PackageInfo (infoInvalidEntries, infoVersions), PackageName, droppedEveryEntry, renderPackageName)
 import Ecluse.Core.Package.Filter (filterPlanFromDecisions, fpDecisions, fpSurvivors, restrictToSurvivors)
 import Ecluse.Core.Package.Integrity (IntegrityFloor, MinTrustedIntegrity, VersionIntegrity (BelowFloor, MeetsFloor, NoIntegrity), classifyDigests)
@@ -61,7 +59,6 @@ import Ecluse.Core.Server.Cache.Types (assembledKey)
 import Ecluse.Core.Server.Conditional (ETag)
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ResponseAction (RunPipeline), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBaseUrl, pdPublicBaseUrl)
 import Ecluse.Core.Server.Fault (RenderEscape (RenderEscape))
-import Ecluse.Core.Server.MirrorView (mirrorProjectViews, mirrorViewDocuments, validateMirrorProject)
 import Ecluse.Core.Server.Pipeline.Diagnostics (logVersionlessRefusal, warnDivergences)
 import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict, vvDecision), admitByIntegrity, evalTier, logDenials, packumentServeDecision, recordDenials, recordEffectfulFailures, statusServeDecision)
 import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), OriginResult (OriginAbsent, OriginAuthorisationFailure, OriginBudgetExceeded, OriginNotFound), ReadFailure, fetchPrivateOriginObserved, fetchPublicOriginObserved, originManifest, originMiss, publicFailure)
@@ -261,39 +258,12 @@ serveAdmittedPackument :: PackumentServing response -> Maybe ClientCredential ->
 serveAdmittedPackument serving clientToken = do
     logFM DebugS (ls ("serving packument request for " <> renderPackageName (psvName serving)))
     evalCtx <- liftIO (mkEvalContext (pdNow deps) (pdAdvisoryEtag deps))
-    case pdMirrorState deps of
-        Just mirror | not (pdFirstParty deps (psvName serving)) -> do
-            ((private, checked), public) <-
-                concurrently
-                    ( do
-                        private <- readPrivate serving clientToken
-                        checked <-
-                            if refusesBeforeMirror private
-                                then pure (Right Nothing)
-                                else liftIO (validateMirrorProject mirror (psvTicket serving) (psvName serving))
-                        pure (private, checked)
-                    )
-                    (readPublic serving)
-            case private of
-                OriginAuthorisationFailure code -> privateAccessRefused serving code
-                _ -> case checked of
-                    Left _ -> mirrorUnavailable serving
-                    Right record -> serveMergedPackument serving{psvPublicFailure = publicFailure public} evalCtx ((mirrorViewDocuments mirror,) <$> record) private public
-        _ -> do
-            (private, public) <- resolveOrigins serving clientToken
-            case private of
-                OriginAuthorisationFailure code -> privateAccessRefused serving code
-                _ -> serveMergedPackument serving{psvPublicFailure = publicFailure public} evalCtx Nothing private public
+    (private, public) <- resolveOrigins serving clientToken
+    case private of
+        OriginAuthorisationFailure code -> privateAccessRefused serving code
+        _ -> serveMergedPackument serving{psvPublicFailure = publicFailure public} evalCtx private public
   where
     deps = psvDeps serving
-
--- An access refusal or a failed private read decides the request before mirror state can.
-refusesBeforeMirror :: OriginResult -> Bool
-refusesBeforeMirror = \case
-    OriginAuthorisationFailure _ -> True
-    result -> case originMiss result of
-        Just (MissUnresolved _) -> True
-        _ -> False
 
 resolveOrigins :: PackumentServing response -> Maybe ClientCredential -> Handler (OriginResult, OriginResult)
 resolveOrigins serving clientToken
@@ -314,11 +284,10 @@ privateAccessRefused serving code = do
 serveMergedPackument ::
     PackumentServing response ->
     EvalContext ->
-    Maybe (MirrorDocuments, (StateRevision, ProjectMirrorRecord)) ->
     OriginResult ->
     OriginResult ->
     Handler response
-serveMergedPackument serving evalCtx record privResult pubResult
+serveMergedPackument serving evalCtx privResult pubResult
     | OriginBudgetExceeded fault <- privResult = budgetRefused fault
     | Just (MissUnresolved failure) <- originMiss privResult = privateUnresolved serving evalCtx privResult failure
     | OriginBudgetExceeded fault <- pubResult = budgetRefused fault
@@ -326,38 +295,34 @@ serveMergedPackument serving evalCtx record privResult pubResult
     , settledAbsence privResult
     , settledAbsence pubResult =
         notFound (unheldMessage deps)
-    | otherwise = withCheckedSourceDocuments serving (catMaybes [originManifest privResult, originManifest pubResult]) $ case views of
-        Left _ -> mirrorUnavailable serving
-        Right (unmanagedManifest, managedManifest) -> do
-            let (unmanaged, privateExclusions) = admitTrusted (pdMinTrustedIntegrity deps) unmanagedManifest
-                (managed, managedExclusions) = admitTrusted (pdMinTrustedIntegrity deps) managedManifest
-                privateSources = catMaybes [unmanaged, managed]
-                trustedVersions = Map.unions (map (infoVersions . srcInfo) privateSources)
-                -- A public version that a private one claims under another spelling of its release is not offered.
-                publicManifest = (\manifest -> manifest{manifestInfo = withoutTrustedReleases trustedVersions (manifestInfo manifest)}) <$> originManifest pubResult
-            public <- liftIO (gatePublic (observeVersionRejection <$> psvRejectionObserver serving) (srTracing rt) (servingMetrics serving) deps name evalCtx trustedVersions publicManifest)
-            let sources = privateSources <> maybeToList (paContribution public)
-            case originMiss privResult of
-                Just MissAbsent | pdFirstParty deps name -> firstPartyMissed serving MissAbsent
-                _ -> case packumentPlan sources trustedVersions (paDeniedEvidence public) of
-                    Just plan -> do
-                        liftIO $ do
-                            paReportRejections public
-                            for_ (psvRejectionObserver serving) $ \observer ->
-                                for_ (catMaybes [unmanagedManifest, managedManifest]) $ \manifest ->
-                                    reportIntegrityRejections (observeVersionRejection observer) evalCtx (pdMinTrustedIntegrity deps) trustedIntegrityBelowFloor trustedIntegrityMissing (manifestInfo manifest)
-                        serveResolved serving{psvUndecided = paUndecided public} sources plan
-                    Nothing
-                        | Just observer <- psvRejectionObserver serving
-                        , settledAbsence privResult
-                        , Just manifest <- originManifest pubResult
-                        , null (infoInvalidEntries (manifestInfo manifest)) ->
-                            liftIO (paReportRejections public >> onCheckedNoSurvivorAdmission observer)
-                        | otherwise ->
-                            let refused = privateExclusions <> managedExclusions <> paVerdicts public
-                             in case collectDecisions privResult pubResult (map vvDecision refused) of
-                                    [] -> unlisted refused
-                                    decisions -> noServeableVersions serving (ctxAdvisoryEtag evalCtx) refused decisions
+    | otherwise = withCheckedSourceDocuments serving (catMaybes [originManifest privResult, originManifest pubResult]) $ do
+        let (private, privateExclusions) = admitTrusted (pdMinTrustedIntegrity deps) (originManifest privResult)
+            trustedVersions = maybe mempty (infoVersions . srcInfo) private
+            -- A public version that a private one claims under another spelling of its release is not offered.
+            publicManifest = (\manifest -> manifest{manifestInfo = withoutTrustedReleases trustedVersions (manifestInfo manifest)}) <$> originManifest pubResult
+        public <- liftIO (gatePublic (observeVersionRejection <$> psvRejectionObserver serving) (srTracing rt) (servingMetrics serving) deps name evalCtx trustedVersions publicManifest)
+        let sources = catMaybes [private, paContribution public]
+        case originMiss privResult of
+            Just MissAbsent | pdFirstParty deps name -> firstPartyMissed serving MissAbsent
+            _ -> case packumentPlan sources trustedVersions (paDeniedEvidence public) of
+                Just plan -> do
+                    liftIO $ do
+                        paReportRejections public
+                        for_ (psvRejectionObserver serving) $ \observer ->
+                            for_ (originManifest privResult) $ \manifest ->
+                                reportIntegrityRejections (observeVersionRejection observer) evalCtx (pdMinTrustedIntegrity deps) trustedIntegrityBelowFloor trustedIntegrityMissing (manifestInfo manifest)
+                    serveResolved serving{psvUndecided = paUndecided public} sources plan
+                Nothing
+                    | Just observer <- psvRejectionObserver serving
+                    , settledAbsence privResult
+                    , Just manifest <- originManifest pubResult
+                    , null (infoInvalidEntries (manifestInfo manifest)) ->
+                        liftIO (paReportRejections public >> onCheckedNoSurvivorAdmission observer)
+                    | otherwise ->
+                        let refused = privateExclusions <> paVerdicts public
+                         in case collectDecisions privResult pubResult (map vvDecision refused) of
+                                [] -> unlisted refused
+                                decisions -> noServeableVersions serving (ctxAdvisoryEtag evalCtx) refused decisions
   where
     budgetRefused fault =
         noServeableVersions serving (ctxAdvisoryEtag evalCtx) [] [Reject (Rejection UpstreamInvalid ("the cumulative metadata input exceeded its bound: " <> show fault))]
@@ -377,9 +342,6 @@ serveMergedPackument serving evalCtx record privResult pubResult
     deps = psvDeps serving
     name = psvName serving
     rt = psvRuntime serving
-    views = case record of
-        Nothing -> Right (originManifest privResult, Nothing)
-        Just (documents, (revision, current)) -> mirrorProjectViews documents revision current (originManifest privResult)
 
 withCheckedSourceDocuments :: PackumentServing response -> [Manifest] -> Handler response -> Handler response
 withCheckedSourceDocuments serving manifests action = go manifests
@@ -390,11 +352,6 @@ withCheckedSourceDocuments serving manifests action = go manifests
         case checked of
             Left refusal -> pure refusal
             Right () -> go rest
-
-mirrorUnavailable :: PackumentServing response -> Handler response
-mirrorUnavailable serving = do
-    liftIO (mpServeDecision (servingMetrics serving) Metric.Unavailable)
-    pure (packumentUnavailable (psvReplies serving) [] (mkRefusal (pdHelp (psvDeps serving)) "managed mirror view is unavailable"))
 
 admitTrusted :: MinTrustedIntegrity -> Maybe Manifest -> (Maybe Contribution, [VersionVerdict])
 admitTrusted minTrusted = \case

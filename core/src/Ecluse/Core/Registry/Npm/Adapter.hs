@@ -19,8 +19,6 @@ import Ecluse.Core.Registry.Adapter.Capability (
     AdapterArtifact (..),
     AdapterMetadata (..),
     AdapterPublish (..),
-    MirrorRequirements (..),
-    MirrorStateRequirement (..),
     PrivateArtifactAddressing (..),
     PublishExtras (NoPublishExtras),
     PublishRequestBody (..),
@@ -35,7 +33,6 @@ import Ecluse.Core.Registry.Npm.Credential (npmCredential)
 import Ecluse.Core.Registry.Npm.Filter (assembleMergedDocument, serialiseMergedDocument)
 import Ecluse.Core.Registry.Npm.Maintenance (npmMaintenance)
 import Ecluse.Core.Registry.Npm.Metadata (npmChargeFactors, prepareNpmRead)
-import Ecluse.Core.Registry.Npm.Mirror (npmStateFormat)
 import Ecluse.Core.Registry.Npm.Project (projectName, projectScope)
 import Ecluse.Core.Registry.Npm.Publish (npmPublishAllowed, npmPublishCodec, uploadClaims)
 import Ecluse.Core.Registry.Npm.Request qualified as NpmRequest
@@ -85,7 +82,7 @@ npmPublish =
         , publishRelay = \presentation origin name -> relayPublishDocument (presentedMapping presentation StoreWrite npmCredential) origin name . publishBodyBytes
         , publishUploadClaims = \_ _ _ -> pure . uploadClaims . publishBodyBytes
         , publishCodec = npmPublishCodec
-        , publishMirrorRequirements = MirrorRequirements CachedWorkerRead npmStateFormat NativeVersionState
+        , publishWorkerRead = CachedWorkerRead
         , publishUploadEndpoint = ReadRootUpload
         , publishIdentity = TokenIdentity
         }

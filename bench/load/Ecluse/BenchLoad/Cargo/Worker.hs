@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Cargo whole-version worker throughput includes native metadata, archives, uploads, and durable completion.
+-- | Cargo whole-version worker throughput includes native metadata, archives, uploads, and proven completion.
 module Ecluse.BenchLoad.Cargo.Worker (cargoWorkerScenario) where
 
 import Data.Map.Strict qualified as Map
@@ -12,14 +12,13 @@ import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Fixture (benchNow)
 import Ecluse.BenchLoad.Harness (LoadKnobs (..), Scenario (..), Target, scenario)
 import Ecluse.BenchLoad.Worker (NativeWorker (..), WorkerEnvironment (..), bootNativeWorker)
-import Ecluse.BenchLoad.WorkerState (WorkerTarget (..))
+import Ecluse.BenchLoad.WorkerTarget (WorkerTarget (..))
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
 import Ecluse.Core.Queue (MirrorJob (..))
 import Ecluse.Core.Registry.Adapter (adapterFor)
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors))
 import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterArtifact, adapterMetadata))
 import Ecluse.Core.Registry.Cargo.Metadata (prepareCargoRead)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoStateFormat)
 import Ecluse.Core.Registry.Cargo.Publish (cargoPublishCodec)
 import Ecluse.Core.Registry.Metadata (versionEvaluation)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (prepareVersion)
@@ -37,7 +36,7 @@ cargoWorkerScenario :: Scenario
 cargoWorkerScenario =
     (scenario "worker-mirroring" description boot){scenarioInProcess = True}
   where
-    description = "Unlimited shape only. Measure the worker inside the harness, with an active, nonbinding memory meter budget of " <> show ((maxBound :: Int) `div` 2) <> " bytes. This does not measure a constrained worker process. Run whole-version worker re-admission, native metadata reads, archive extraction, native uploads, conditional S3 state and completion for one crate archive. Reset target and state together, enqueue, and verify outside each recorded job interval but inside the duration window. Archive payload size is uncompressed bytes per file."
+    description = "Unlimited shape only. Measure the worker inside the harness, with an active, nonbinding memory meter budget of " <> show ((maxBound :: Int) `div` 2) <> " bytes. This does not measure a constrained worker process. Run whole-version worker re-admission, native metadata reads, archive extraction, native uploads and completion proof for one crate archive. Reset the target, enqueue, and verify outside each recorded job interval but inside the duration window. Archive payload size is uncompressed bytes per file."
 
 boot :: LoadKnobs -> (Target -> IO a) -> IO a
 boot knobs use = do
@@ -48,15 +47,13 @@ boot knobs use = do
             NativeWorker
                 { nwSourceApp = sourceApp latency fixture
                 , nwTargetApp = targetApp latency fixture
-                , nwStateApp = stateApp latency fixture
-                , nwStateFormat = cargoStateFormat
                 , nwPolicy = cargoPolicy adapter
                 , nwJob = MirrorJob fixturePackage fixtureVersion (Just (unsafeFilename fixtureTrigger)) Nothing
                 , nwExpectedFiles = 1
                 , nwReset = resetWorkerFixture fixture
-                , nwRejectUpload = writeIORef (wtReject (wfState fixture))
-                , nwUploadAttempts = Map.findWithDefault 0 "upload-attempt" <$> readIORef (wtCounts (wfState fixture))
-                , nwRemoveTrigger = modifyIORef' (wtFiles (wfState fixture)) (Map.delete fixtureTrigger)
+                , nwRejectUpload = writeIORef (wtReject (wfTarget fixture))
+                , nwUploadAttempts = Map.findWithDefault 0 "upload-attempt" <$> readIORef (wtCounts (wfTarget fixture))
+                , nwRemoveTrigger = modifyIORef' (wtFiles (wfTarget fixture)) (Map.delete fixtureTrigger)
                 , nwMissingArtifact = "crate"
                 , nwVerifyCopy = verifyCopy fixture
                 }
@@ -77,17 +74,16 @@ cargoPolicy adapter environment = do
             , wpEgressUrl = Right . loopbackRegistryUrl
             , wpArtifact = adapterArtifact adapter
             , wpPublish = publish
-            , wpMirrorFormat = cargoStateFormat
             , wpArtifactLimits = defaultLimits
-            , wpMirrorState = Just (weMirrorState environment)
+            , wpAdmission = Just (weAdmission environment)
             , wpNow = pure benchNow
             }
 
 verifyCopy :: WorkerFixture -> Int -> Int -> IO ()
 verifyCopy fixture published acked = do
-    target <- readIORef (wtFiles (wfState fixture))
-    counts <- readIORef (wtCounts (wfState fixture))
+    target <- readIORef (wtFiles (wfTarget fixture))
+    counts <- readIORef (wtCounts (wfTarget fixture))
     let count name = Map.findWithDefault 0 name counts
         files = Map.size (wfFiles fixture)
-    unless (published == 1 && acked == 1 && target == wfFiles fixture && count "source-discovery" == 1 && count "source-index" == 1 && count "source-file" == files && count "upload" == files && count "target-discovery" > 0 && count "target-index" == 2 && count "state-write" > 0) $
+    unless (published == 1 && acked == 1 && target == wfFiles fixture && count "source-discovery" == 1 && count "source-index" == 1 && count "source-file" == files && count "upload" == files && count "target-discovery" > 0 && count "target-index" == 2) $
         benchFail ("Cargo worker incomplete copy: published=" <> show published <> ", acknowledged=" <> show acked <> ", requests=" <> show counts)

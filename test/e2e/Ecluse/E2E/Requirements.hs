@@ -212,7 +212,7 @@ obligations =
         "cargo/mirror-proof"
         Supported
         ["read", "mirror", "client-install"]
-        (map ("cargo/mirror-proof/" <>) ["source-roundtrip", "pinned-yank", "yank-negative-control", "lost-reply", "missing-archive", "checksum-mutation", "missing-state", "corrupt-state", "private-auth"])
+        (map ("cargo/mirror-proof/" <>) ["source-roundtrip", "pinned-yank", "yank-negative-control", "lost-reply", "missing-archive", "checksum-mutation", "private-auth"])
     , Obligation
         "cargo/dredger-native-safety"
         "cargo/maintenance"
@@ -282,7 +282,7 @@ obligations =
         "rubygems/mirror-proof"
         Supported
         ["read", "mirror", "client-install"]
-        (map ("rubygems/mirror-proof/" <>) ["source-roundtrip", "lost-reply", "interruption", "upstream-removal", "conclusive-absence", "missing-archive", "checksum-mutation", "missing-state", "missing-compact", "corrupt-state", "private-auth"])
+        (map ("rubygems/mirror-proof/" <>) ["source-roundtrip", "lost-reply", "interruption", "upstream-removal", "missing-archive", "checksum-mutation", "private-auth"])
     , Obligation
         "rubygems/dredger-native-safety"
         "rubygems/maintenance"

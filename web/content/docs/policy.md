@@ -22,7 +22,7 @@ reference = "/docs/configuration/#rule-policy"
 | No advisory source configured | The default known-malicious and remediation rules stay inactive. |
 | Advisory source configured | Known-malicious denial and qualifying remediation admission become active. |
 | No rule allows the version | Public admission is denied. |
-| Version is a trusted private copy | Public admission rules do not run. Private access and applicable integrity/completion checks still apply. |
+| Version is a trusted private copy | Public admission rules do not run. Private access and applicable integrity checks still apply. |
 
 ## An allow does not mean every check passed {#order}
 

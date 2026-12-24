@@ -10,7 +10,7 @@ import Test.Hspec
 
 import Ecluse.Core.Registry.JsonStream (Steps (..), StreamResult (..), readStepsWithEnd)
 import Ecluse.Core.Registry.Metadata.RecordStream (finishRecordSteps, recordFragmentCharge, recordSteps)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (TooManyArtifacts))
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (TooManyVersions))
 import Ecluse.Core.Server.MemoryModel (bufferedChunkCharge, decodedDocumentCharge)
 import Ecluse.Test.Registry.JsonStream (heldChunks)
 import Ecluse.Test.Support (expectRight)
@@ -33,9 +33,9 @@ framingSpec = describe "recordSteps" $ do
             streamBytes result `shouldBe` BS.length body
     it "returns a consumer's refusal without accepting a partial successful result" $ do
         next <- heldChunks ["one\ntwo\nthree"]
-        let consume rows _ bytes = if length rows == 1 then Left (TooManyArtifacts 2 1) else Right (bytes : rows)
+        let consume rows _ bytes = if length rows == 1 then Left (TooManyVersions 2 1) else Right (bytes : rows)
             steps = recordSteps (\_ previous bytes -> pure (previous + BS.length bytes)) consume Finished []
-        readStepsWithEnd id finishRecordSteps (MetadataBodyLimit 1024) steps next `shouldReturn` Left (TooManyArtifacts 2 1)
+        readStepsWithEnd id finishRecordSteps (MetadataBodyLimit 1024) steps next `shouldReturn` Left (TooManyVersions 2 1)
 
 fragmentChargeSpec :: Spec
 fragmentChargeSpec = describe "recordFragmentCharge" $ do

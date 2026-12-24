@@ -29,8 +29,6 @@ import Ecluse.Composition.BootError (
         FirstPartyMissing,
         FirstPartyWithoutPrivateUpstream,
         MinProgressBytesNotPositive,
-        MirrorCompanionMismatch,
-        MirrorStateRequired,
         MirrorTargetWithoutPublish,
         MissingAdapter,
         ProgressWindowNotBelowServeCap,
@@ -52,7 +50,7 @@ import Ecluse.Composition.Maintenance.Plan (ClearedBackend, ResolveMaintenanceAd
 import Ecluse.Composition.Types (BootRole, MirrorRole (MirrorOnly, ServeAndMirror, ServeOnly), pipelineRoleOf)
 import Ecluse.Composition.Vet (Severity (Advise, Ignore, Refuse), Vet, byStoreRole, decided, rule)
 import Ecluse.Config (
-    AppConfig (cfgDredger, cfgLimits, cfgMirrorState, cfgMounts, cfgServer),
+    AppConfig (cfgDredger, cfgLimits, cfgMounts, cfgServer),
     Config (configApp, configMounts),
     DredgerSettings (drgChunkPause, drgQuotaOverrides),
     FirstParty,
@@ -81,11 +79,8 @@ import Ecluse.Core.Credential (ClientCredential (ClientCredential), Secret)
 import Ecluse.Core.Ecosystem (Ecosystem)
 import Ecluse.Core.Registry.Adapter (RegistryAdapter, adapterFor, adapterPublish, adapterRevocationOnly, adapterRuleBlocks)
 import Ecluse.Core.Registry.Adapter.Capability (
-    AdapterPublish (publishIdentity, publishMirrorRequirements),
-    MirrorRequirements (mirrorStateRequirement),
+    AdapterPublish (publishIdentity),
     UploadIdentityRequirement (NamedIdentity),
-    companionsAgree,
-    durableMirrorDocuments,
  )
 import Ecluse.Core.Registry.Request (ServicePresentation, StoreOperation (StoreWrite), nativePresentation, sendsCredentialUsername)
 import Ecluse.Core.Registry.Sweep.Types (minimumChunkPause)
@@ -139,7 +134,7 @@ data VettedPublication = VettedPublication
     , vpubMaxRequestBytes :: Maybe Int
     }
 
--- | Require only capabilities this process uses. Store maintenance never opens mirror state or uploads packages.
+-- | Require only capabilities this process uses. Store maintenance never uploads packages.
 vetMirrorCapabilities :: BootRole -> AppConfig -> Vet ()
 vetMirrorCapabilities = vetMirrorCapabilitiesWith storePresentation
 
@@ -159,8 +154,7 @@ vetMirrorCapabilitiesWith presentationOf role app = decided $ case missing of
             maybe [] (mirrorNeeds eco publish) (mntMirrorTarget mount)
                 <> maybe [] (publicationNeeds eco publish) (mntPublicationTarget mount)
     mirrorNeeds eco publish endpoint =
-        [MirrorStateRequired eco | isJust (durableMirrorDocuments (mirrorStateRequirement (publishMirrorRequirements publish))), isJust pipeline, isNothing (cfgMirrorState app)]
-            <> [usernameRequired eco "mirrorTarget" (meTarget endpoint) | publishIdentity publish == NamedIdentity, mirrorWrites, uploadSendsUsername eco (meTarget endpoint), isNothing (meUsername endpoint)]
+        [usernameRequired eco "mirrorTarget" (meTarget endpoint) | publishIdentity publish == NamedIdentity, mirrorWrites, uploadSendsUsername eco (meTarget endpoint), isNothing (meUsername endpoint)]
     publicationNeeds eco publish endpoint =
         [usernameRequired eco "publicationTarget" (peTarget endpoint) | publishIdentity publish == NamedIdentity, clientWrites, isJust (peToken endpoint), uploadSendsUsername eco (peTarget endpoint), isNothing (peUsername endpoint)]
     usernameRequired eco endpoint target = UploadConfigurationRequired eco (taggedKeyPath endpoint (tgtTag target) "username")
@@ -318,7 +312,6 @@ vetMount resolveAdapter (eco, (mount, mcfg)) =
     vetted
         <$ rule (const (Refuse MissingAdapter)) unservedEcosystem eco
         <* rule (const (Refuse MirrorTargetWithoutPublish)) (declaredWithoutPublish mirrors) eco
-        <* rule (const (Refuse MirrorCompanionMismatch)) (mismatchedCompanions mirrors) eco
         <* rule (const (Refuse PublicationTargetWithoutPublish)) (declaredWithoutPublish publishes) eco
         <* rule (const (Refuse FirstPartyWithoutPrivateUpstream)) firstPartyWithoutPrivateUpstream (eco, mcfg)
   where
@@ -335,12 +328,6 @@ vetMount resolveAdapter (eco, (mount, mcfg)) =
         guard declared
         adapter <- resolveAdapter e
         guard (isNothing (adapterPublish adapter))
-        pure e
-
-    mismatchedCompanions declared e = do
-        guard declared
-        publish <- resolveAdapter e >>= adapterPublish
-        guard (not (companionsAgree publish))
         pure e
 
 firstPartyWithoutPrivateUpstream :: (Ecosystem, MountConfig) -> Maybe Ecosystem

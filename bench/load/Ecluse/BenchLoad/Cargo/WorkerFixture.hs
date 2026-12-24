@@ -9,7 +9,6 @@ module Ecluse.BenchLoad.Cargo.WorkerFixture (
     resetWorkerFixture,
     sourceApp,
     targetApp,
-    stateApp,
     fixturePackage,
     fixtureVersion,
     fixtureTrigger,
@@ -23,7 +22,7 @@ import Network.HTTP.Types (hContentType, status200, status400, status404)
 import Network.Wai (Application, pathInfo, requestMethod, responseLBS, strictRequestBody)
 
 import Ecluse.BenchLoad.Fixture (artifactBytes, delayUpstream)
-import Ecluse.BenchLoad.WorkerState (WorkerTarget (..), acceptUpload, countRequest, newWorkerTarget, resetWorkerTarget, targetStateApp)
+import Ecluse.BenchLoad.WorkerTarget (WorkerTarget (..), acceptUpload, countRequest, newWorkerTarget, resetWorkerTarget)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo))
 import Ecluse.Core.Package (PackageName, mkPackageName)
 import Ecluse.Core.Registry.Cargo.Discovery (renderCargoDiscovery)
@@ -33,11 +32,11 @@ import Ecluse.Test.Registry.Cargo.Fixtures (CargoCrate (..), CargoRelease (..), 
 import Ecluse.Test.Registry.Cargo.Reference (UploadFrame (..), referenceUpload)
 import Ecluse.Test.Wai (selfBaseUrl)
 
--- | Each run owns its complete target copy and conditional durable object state.
+-- | Each run owns its complete target copy.
 data WorkerFixture = WorkerFixture
     { wfFiles :: Map Text ByteString
     , wfRelease :: CargoRelease
-    , wfState :: WorkerTarget
+    , wfTarget :: WorkerTarget
     }
 
 -- | Package owned source bytes without executing the crate or a toolchain.
@@ -70,9 +69,9 @@ newWorkerFixture payloadBytes = do
             , "readme = \"README.md\""
             ]
 
--- | Remove the archive and state together before each measured complete copy.
+-- | Remove the archive before each measured complete copy.
 resetWorkerFixture :: WorkerFixture -> IO ()
-resetWorkerFixture = resetWorkerTarget . wfState
+resetWorkerFixture = resetWorkerTarget . wfTarget
 
 -- | The single native archive identifies the version trigger.
 fixtureTrigger :: Text
@@ -92,13 +91,13 @@ sourceApp latency fixture request respond = do
     delayUpstream latency
     case filter (not . T.null) (pathInfo request) of
         ["config.json"] -> do
-            countRequest (wfState fixture) "source-discovery"
+            countRequest (wfTarget fixture) "source-discovery"
             respond (responseLBS status200 [(hContentType, "application/json")] (fromStrict (renderCargoDiscovery (selfBaseUrl request <> "/crates/{crate}/{crate}-{version}.crate") Nothing False)))
         segments | segments == T.splitOn "/" (cargoShard "example") -> do
-            countRequest (wfState fixture) "source-index"
+            countRequest (wfTarget fixture) "source-index"
             respond (responseLBS status200 [(hContentType, "text/plain")] (fromStrict (cargoIndex [wfRelease fixture])))
         ["crates", "example", filename] | Just bytes <- Map.lookup filename (wfFiles fixture) -> do
-            countRequest (wfState fixture) "source-file"
+            countRequest (wfTarget fixture) "source-file"
             respond (responseLBS status200 [(hContentType, "application/octet-stream")] (fromStrict bytes))
         _ -> respond (responseLBS status404 [] "missing")
 
@@ -108,14 +107,14 @@ targetApp latency fixture request respond = do
     delayUpstream latency
     case (requestMethod request, filter (not . T.null) (pathInfo request)) of
         ("GET", ["config.json"]) -> do
-            countRequest (wfState fixture) "target-discovery"
+            countRequest (wfTarget fixture) "target-discovery"
             respond (responseLBS status200 [(hContentType, "application/json")] (fromStrict (renderCargoDiscovery (selfBaseUrl request <> "/crates/{crate}/{crate}-{version}.crate") (Just (selfBaseUrl request)) False)))
         ("GET", segments) | segments == T.splitOn "/" (cargoShard "example") -> do
-            countRequest (wfState fixture) "target-index"
-            files <- readIORef (wtFiles (wfState fixture))
+            countRequest (wfTarget fixture) "target-index"
+            files <- readIORef (wtFiles (wfTarget fixture))
             respond (responseLBS status200 [(hContentType, "text/plain")] (fromStrict (cargoIndex [wfRelease fixture | files == wfFiles fixture])))
         ("GET", ["crates", "example", filename]) -> do
-            files <- readIORef (wtFiles (wfState fixture))
+            files <- readIORef (wtFiles (wfTarget fixture))
             respond $ maybe (responseLBS status404 [] "missing") (responseLBS status200 [] . fromStrict) (Map.lookup filename files)
         ("PUT", ["api", "v1", "crates", "new"]) -> do
             bytes <- LBS.toStrict <$> strictRequestBody request
@@ -124,10 +123,6 @@ targetApp latency fixture request respond = do
                     | Object expected <- cargoUploadMetadata (wfRelease fixture)
                     , uploadMetadata uploaded == expected
                     , uploadArchive uploaded == releaseArchive (wfRelease fixture) ->
-                        acceptUpload (wfState fixture) fixtureTrigger (uploadArchive uploaded) (responseLBS status200 [(hContentType, "application/json")] "{\"ok\":true}") >>= respond
+                        acceptUpload (wfTarget fixture) fixtureTrigger (uploadArchive uploaded) (responseLBS status200 [(hContentType, "application/json")] "{\"ok\":true}") >>= respond
                 _ -> respond (responseLBS status400 [] "Cargo upload fields or archive differ from the independent native fixture")
         _ -> respond (responseLBS status404 [] "missing")
-
--- | Serve the run's durable objects through the shared conditional object fixture.
-stateApp :: Int -> WorkerFixture -> Application
-stateApp latency = targetStateApp latency . wfState

@@ -70,8 +70,8 @@ queue:
 limits:
   # Écluse keeps a structural count only where no byte, memory or deadline bound already
   # covers the work, so maxVersionCount and maxNestingDepth are the only count keys.
-  # Fixed ceilings in code bound the rest, and raising one takes a release: 1,000,000 each
-  # of multipart parts per upload and files per mirror-state record, and 2,000,000 gem
+  # Fixed ceilings in code bound the rest, and raising one takes a release: 1,000,000
+  # multipart parts per upload, and 2,000,000 gem
   # names in the RubyGems /versions directory, whose rows maxResponseBytes bounds. Archive
   # entries and gzip or bzip2 members have no count, because their bytes and charges bound
   # them, and a Marshal or YAML decode may do node work up to an eighth of maxMetadataBytes.
@@ -79,13 +79,12 @@ limits:
   # RubyGems /info document, including invalid, skipped and unselected entries. A read
   # refuses at the first entry past it. Served npm and PyPI listings have no count, because
   # their bytes and per-entry memory floor bound them, but the Dredger's store reads and a
-  # mirror worker's target probe without managed mirror state, which no memory floor charges,
-  # count npm versions and PyPI files, and a PyPI selected read counts the files it keeps. It also bounds the entries of one version list, the versions the Dredger
-  # gathers for one package across store listing pages, and the versions one mirror-state
-  # record holds.
+  # mirror worker's npm target probe, which no memory floor charges,
+  # count npm versions and PyPI files, and a PyPI selected read counts the files it keeps. It also bounds the entries of one version list and the versions the Dredger
+  # gathers for one package across store listing pages.
   maxVersionCount: 1000000
   # Nesting depth of retained metadata fields, Cargo records, manifests and cfg targets,
-  # RubyGems YAML and Marshal, and mirror state, and the path depth and link chains of tar
+  # and RubyGems YAML and Marshal, and the path depth and link chains of tar
   # archives. Skipped npm/PyPI fields do not use this limit.
   maxNestingDepth: 64
   # Refuse to download an advisory database larger than this many bytes (512 MiB). The
@@ -162,11 +161,6 @@ integrity:
 #   # Accepts 1-256 printable ASCII characters, excluding parentheses and backslash.
 #   # Empty, control, non-ASCII and oversized values refuse startup, naming egress.operatorContact.
 #   operatorContact: null
-
-# Durable expected native files and preserved read metadata, separate from advisory storage.
-# Requires conditional creates/replacements and strong reads. Referenced objects must not expire.
-mirrorState:
-  url: null # s3://bucket/prefix, required for PyPI, Cargo, or RubyGems mirroring.
 
 advisories:
   # How often the proxy polls object storage for a fresh advisory database (a cheap
@@ -248,7 +242,7 @@ advisories:
   # The object store the compiled advisory databases sync from, as
   # s3://<bucket>[/<prefix>]. The scheme picks the provider, the way queue.url does, and
   # a scheme this build does not know is refused at load. AWS_ENDPOINT_URL still points
-  # both advisory and durable mirror-state S3 clients at an emulator or a VPC endpoint.
+  # the advisory S3 client at an emulator or a VPC endpoint.
   # There is no default: the artifact carries no signature and a bucket name is global, so a shipped one would name a
   # bucket this project does not own. Unset, the advisory stack is off, and the shipped
   # deny-known-malicious and remediation-fast-track rules stay inactive. A manually enabled
@@ -595,7 +589,6 @@ mounts:
     # at PUT /cargo/api/v1/crates/new.
     # For mirrorTarget and publicationTarget, url is the sparse index root. uploadUrl is
     # the exact approved API base advertised by that index's config.json, without /api/v1/crates/new.
-    # Cargo mirroring requires mirrorState.url. Preserve its original source records across restarts.
     # Upstream discovery runs after caller or service authentication, never at boot, and is not cached.
     # Ownership folds ASCII case and hyphen/underscore aliases, preserving separator runs.
     # Names use at most 64 ASCII letters, digits, hyphens, or underscores, starting with a letter.
@@ -652,8 +645,7 @@ mounts:
   # Reads preserve caller Basic pairs. Publication preserves the raw API key and optional OTP.
   # A static publicationTarget token is the bare secret. On codeArtifact, the mirror worker's
   # token and that static token read with Basic aws and publish as Bearer.
-  # Mirroring requires mirrorState.url and retains every supported platform artifact,
-  # original compact specifications and source facts. Preserve that state across restarts.
+  # Mirroring copies every supported platform artifact of an admitted version.
   # DenyInstallTimeExecution: RubyGems native builds are normal installation behaviour. This rule is unsupported for the ecosystem.
   # DenyExternalDependencies: A RubyGems dependency names only a gem and its requirements, never a source, so this rule can never match one.
   # DenyIfDeprecated: RubyGems metadata supplies no supported deprecation flag.
