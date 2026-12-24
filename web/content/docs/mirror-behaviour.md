@@ -1,6 +1,6 @@
 +++
 title = "Mirror completion and recovery"
-description = "A request can start mirroring before the copy is complete. Completion determines a managed version's visibility through Écluse."
+description = "A request can start mirroring before the copy is complete. Écluse lists every file the public registry offers, and what the mirror holds when that registry is out."
 
 weight = 33
 
@@ -18,21 +18,31 @@ An admitted public artifact GET can enqueue mirroring. The job identifies the ve
 For PyPI, the job covers every supported wheel and source distribution in the admitted version, plus declared metadata companions.
 For Cargo, it covers the version's `.crate` archive and its admitted index row. For RubyGems, it covers every supported platform archive of the admitted raw version, with its original compact specification.
 
-## Partial copies do not form a complete release {#partial}
+The worker copies past a file it cannot fetch or publish, and tries that file again on a later delivery. It copies the file a client would build from, a source distribution or a generic gem, last, and only once every other file is held.
 
-The registry can expose physical uploads one file at a time. Through Écluse, an incomplete managed PyPI version needs a validated complete public alternative or returns unavailable.
+Every upload needs bytes that match the digest the public registry published. During a public outage a job waits for redelivery instead of copying anything unverified.
+
+## Partial copies stay listed in full {#partial}
+
+The registry can expose physical uploads one file at a time. Through Écluse, a half-copied release lists every file the public registry offers, and the first download of a missing file queues the rest of the copy.
+
+When a file the mirror holds matches the public release by SHA-256 or stronger, and none contradicts it, the public registry's own rows describe that release: its yank marks, publication times and Python requirements. A file that only the private registry holds is added beside them. A private release that shares no file with its public namesake stays as the private registry lists it, and takes no public file. npm keeps the mirrored document, which is the author's own.
 
 The durable state records expected identities and verified upload evidence. A duplicate-upload response alone does not prove completion.
 
 Completion compares the current target inventory and digests with retained evidence, and verifies retained companions. It does not download every target archive again.
 
-## Completed copies can survive a public outage {#outages}
+## What a public outage changes {#outages}
 
-After current private authorisation and identity checks, a complete version can serve its recorded files and companions without new public admission.
+After current private authorisation, Écluse lists and serves the files the mirror holds. Every file of a completed version keeps installing, with its metadata companions and RubyGems compact specifications.
+
+A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
+
+A timeout, `5xx`, `429` or undecodable answer never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read.
+
+A release copied in part lists only the held files during an outage. A file published after the copy finished, and never downloaded through Écluse, is missing in the same way. If that file is the wheel a client needs and the mirror holds the source distribution, the client can build from source.
 
 Retained expected identities also guide recovery when the public source later removes a file. Do not expire those records or their referenced companions.
-
-Direct registry access is outside this visibility guarantee and can observe partial uploads.
 
 {{ diagram(name="mirror-completion", alt="Mirror writes and completion, from the shared threat model.") }}
 

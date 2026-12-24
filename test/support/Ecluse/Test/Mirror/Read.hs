@@ -85,7 +85,6 @@ data ReadResult = ReadResult
     { readBody :: ByteString
     , readManagedVersions :: Int
     , readUnmanagedVersions :: Int
-    , readPendingVersions :: Int
     , readPrivateRaw :: CachedDoc
     , readUnmanagedRaw :: Maybe CachedDoc
     }
@@ -227,14 +226,14 @@ readManagedProject :: ReadSession -> IO ReadResult
 readManagedProject (ReadSession view meter private _ _) = do
     outcome <- withMemoryEntry noopMetricsPort meter $ \ticket -> do
         validated <- validateMirrorProject view ticket mirrorPackage >>= expectRight >>= maybe (fail "missing project") pure
-        (unmanaged, managed, pending) <- expectRight (uncurry (mirrorProjectViews (mirrorViewDocuments view)) validated (Just private))
+        (unmanaged, managed) <- expectRight (uncurry (mirrorProjectViews (mirrorViewDocuments view)) validated (Just private))
         let sources = map contribution (catMaybes [unmanaged, managed])
         plan <- maybe (fail "empty merge") pure (mergePackuments [(srcProvenance source, Snapshot (srcDigest source) (srcInfo source)) | source <- sources])
         charge ticket (scaleCharge (cfOutputPermille (metadataChargeFactors metadata)) (outputBasisBytes plan sources))
         body <- expectRight (metadataSerialise metadata (assembleServedBody metadata "https://proxy.test/simple" sources plan))
         let bytes = LBS.toStrict body
         _ <- evaluate (BS.length bytes)
-        pure (ReadResult bytes (versions managed) (versions unmanaged) (Map.size pending) (manifestRaw private) (manifestRaw <$> unmanaged))
+        pure (ReadResult bytes (versions managed) (versions unmanaged) (manifestRaw private) (manifestRaw <$> unmanaged))
     either (const (fail "memory entry refused")) pure outcome
   where
     versions = maybe 0 (Map.size . infoVersions . manifestInfo)

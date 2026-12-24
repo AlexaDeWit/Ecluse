@@ -66,22 +66,21 @@ spec = do
             let reopenedRevision = StateRevision target (pkgName (vdDetails original)) "reopened"
                 details = vdDetails current
                 manifest = Manifest (PackageInfo (pkgName details) (Map.singleton "1.0.0" details) mempty []) (fromMaybe (fst cargoCached (cargoDocument [])) (vdRaw current)) 0 noRetainedEntries (digestOf "target")
-            (_, managed, incomplete) <- expectRight (mirrorProjectViews cargoMirrorDocuments reopenedRevision reopened (Just manifest))
-            Map.null incomplete `shouldBe` True
+            (_, managed) <- expectRight (mirrorProjectViews cargoMirrorDocuments reopenedRevision reopened (Just manifest))
             let rows = concat [cargoRecords source | value <- maybeToList managed, source <- maybeToList (snd cargoCached (manifestRaw value))]
             map fst rows `shouldBe` [RecordEntry 0]
             map snd rows `shouldBe` [value | source <- maybeToList (vdRaw original >>= snd cargoCached), (_, value) <- cargoRecords source]
-        it "refuses absent, missing-digest and conflicting target identity" $ do
+        it "restores nothing for an absent or digestless target, and withholds a conflicting one" $ do
             (original, inventory) <- cargoInventory
             record <- expectRight (extendProjectRecord cargoStateFormat defaultLimits target inventory Nothing)
             current <- cargoTarget original
             let details = vdDetails current
                 noHash = current{vdDetails = details{pkgArtifacts = fmap (\artifact -> artifact{artHashes = []}) (pkgArtifacts details)}}
-            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record Nothing `shouldSatisfy` isLeft
-            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just noHash) `shouldSatisfy` isLeft
+            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record Nothing `shouldBe` Right Nothing
+            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just noHash) `shouldBe` Right (Just noHash)
             other <- expectRight (mkHash SHA256 ("a" <> toText (replicate 63 '0')))
             let conflicting = current{vdDetails = details{pkgArtifacts = fmap (\artifact -> artifact{artHashes = [other]}) (pkgArtifacts details)}}
-            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just conflicting) `shouldSatisfy` isLeft
+            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just conflicting) `shouldBe` Right Nothing
         it "rejects corrupt retained source facts and retains the first admitted row on re-admission" $ do
             (original, inventory) <- cargoInventory
             record <- expectRight (extendProjectRecord cargoStateFormat defaultLimits target inventory Nothing)
@@ -108,33 +107,42 @@ spec = do
             map (field "note" . snd) values `shouldBe` [Just (String "first"), Just (String "second")]
             map (field "url" . snd) values `shouldBe` [Just (String ("https://private.test/moved/" <> mirrorFilename n)) | n <- [1, 2]]
 
-        it "refuses a native deletion and digestless presence after earlier completion" $ do
+        it "keeps the private rows of a copy that lost a file or its digests" $ do
             inventory <- mirrorSample [1, 2] False "https://public.test/" "source"
             record <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target inventory Nothing)
             let details = inventoryDetails inventory
                 firstFile :| _ = pkgArtifacts details
-            mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just (VersionDoc details{pkgArtifacts = firstFile :| []} Nothing)) `shouldSatisfy` isLeft
-            mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just (VersionDoc details{pkgArtifacts = fmap (\artifact -> artifact{artHashes = []}) (pkgArtifacts details)} Nothing)) `shouldSatisfy` isLeft
+                shortened = VersionDoc details{pkgArtifacts = firstFile :| []} Nothing
+                digestless = VersionDoc details{pkgArtifacts = fmap (\artifact -> artifact{artHashes = []}) (pkgArtifacts details)} Nothing
+            mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just shortened) `shouldBe` Right (Just shortened)
+            mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just digestless) `shouldBe` Right (Just digestless)
 
-        it "requires a declared companion to be retained even when every native wheel exists" $ do
+        it "keeps the private rows while a declared companion is not retained" $ do
             inventory <- mirrorSample [1] True "https://public.test/" "source"
             record <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target inventory Nothing)
-            mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just (VersionDoc (inventoryDetails inventory) Nothing)) `shouldSatisfy` isLeft
+            let current = VersionDoc (inventoryDetails inventory) Nothing
+            mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just current) `shouldBe` Right (Just current)
 
-        it "allows a complete public fallback but rejects an apparently successful shortened source" $ do
+        it "lists a half copy's private rows beside a complete copy and leaves out a contradicted one" $ do
             inventory <- mirrorSample [1, 2, 3] False "https://public.test/" "source"
-            short <- mirrorSample [1, 2] False "https://public.test/" "later"
+            short <- mirrorSample [1, 2] False "https://private.test/" "native"
             record <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target inventory Nothing)
-            publicMirrorCoverage (recordVersions record) (info inventory) `shouldBe` True
-            publicMirrorCoverage (recordVersions record) (info short) `shouldBe` False
+            other <- expectRight (mkHash SHA256 ("a" <> toText (replicate 63 '0')))
+            let manifest details = Manifest (PackageInfo (pkgName details) (Map.singleton (renderVersion mirrorVersion) details) mempty []) (raw short) 1024 noRetainedEntries (digestOf "private")
+                held = manifest (inventoryDetails short)
+                contradicting = manifest (inventoryDetails short){pkgArtifacts = fmap (\artifact -> artifact{artHashes = [other]}) (pkgArtifacts (inventoryDetails short))}
+                versions = maybe [] (Map.keys . infoVersions . manifestInfo)
+            (heldRows, heldManaged) <- expectRight (mirrorProjectViews pypiMirrorDocuments revision record (Just held))
+            (versions heldRows, versions heldManaged) `shouldBe` ([renderVersion mirrorVersion], [])
+            (leftRows, leftManaged) <- expectRight (mirrorProjectViews pypiMirrorDocuments revision record (Just contradicting))
+            (versions leftRows, versions leftManaged) `shouldBe` ([], [])
 
         it "keeps restored listing contributions packed and binds their validator to revision" $ do
             inventory <- mirrorSample [1, 2] False "https://private.test/" "source"
             record <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target inventory Nothing)
             let private = Manifest (info inventory) (raw inventory) 1024 noRetainedEntries (digestOf "private")
-            (_, initialManifest, incompleteVersions) <- expectRight (mirrorProjectViews pypiMirrorDocuments revision record (Just private))
-            (_, updatedManifest, _) <- expectRight (mirrorProjectViews pypiMirrorDocuments (rev "new") record (Just private))
-            incompleteVersions `shouldSatisfy` Map.null
+            (_, initialManifest) <- expectRight (mirrorProjectViews pypiMirrorDocuments revision record (Just private))
+            (_, updatedManifest) <- expectRight (mirrorProjectViews pypiMirrorDocuments (rev "new") record (Just private))
             (initialManifest >>= snd pypiPacked . manifestRaw) `shouldSatisfy` isJust
             fmap manifestDigest initialManifest `shouldNotBe` fmap manifestDigest updatedManifest
 
@@ -143,16 +151,14 @@ spec = do
             let name = mkPackageName Cargo Nothing "thing"
                 release = minimalCargoRelease "thing"
             record <- cargoMirrorRecord target name (releaseArchive (release "1.9.0")) [(0, cargoIndexRecord (release "1.9.0")), (1, cargoIndexRecord (release "1.10.0"))]
-            (_, managed, incomplete) <- expectRight (mirrorProjectViews cargoMirrorDocuments (StateRevision target name "ordered") record (Just (retainedManifest record (fst cargoCached (cargoDocument [])))))
-            incomplete `shouldSatisfy` Map.null
+            (_, managed) <- expectRight (mirrorProjectViews cargoMirrorDocuments (StateRevision target name "ordered") record (Just (retainedManifest record (fst cargoCached (cargoDocument [])))))
             let rows = concat [cargoRecords document | value <- maybeToList managed, document <- maybeToList (snd cargoCached (manifestRaw value))]
             map fst rows `shouldBe` [RecordEntry 0, RecordEntry 1]
             map (field "vers" . snd) rows `shouldBe` [Just (String "1.9.0"), Just (String "1.10.0")]
 
         it "orders restored RubyGems versions by version text" $ do
             (record, rows) <- rubyGemsRecord
-            (_, managed, incomplete) <- expectRight (mirrorProjectViews rubyGemsMirrorDocuments (StateRevision target (recordPackage record) "ordered") record (Just (retainedManifest record (fst rubyGemsCached (GemDocument (recordPackage record) "---\n" [])))))
-            incomplete `shouldSatisfy` Map.null
+            (_, managed) <- expectRight (mirrorProjectViews rubyGemsMirrorDocuments (StateRevision target (recordPackage record) "ordered") record (Just (retainedManifest record (fst rubyGemsCached (GemDocument (recordPackage record) "---\n" [])))))
             let restored = [row | value <- maybeToList managed, document <- maybeToList (snd rubyGemsCached (manifestRaw value)), row <- gemRows document]
             map (renderVersion . coordinateVersion . grCoordinate) restored `shouldBe` ["10.0.0", "9.0.0"]
             map grEntryKey restored `shouldBe` [RecordEntry 0, RecordEntry 1]

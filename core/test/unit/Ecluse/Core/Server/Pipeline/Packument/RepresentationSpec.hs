@@ -51,13 +51,13 @@ codedETagSpec = describe "codedETag -- one validator per content coding" $ do
 
 packumentETagSpec :: Spec
 packumentETagSpec = describe "packumentETag -- the input-derived validator" $ do
-    it "pins the v4 byte framing for array, object and singleton entries" $ do
+    it "pins the v5 byte framing for array, object and singleton entries" $ do
         let sources =
                 [ (TrustedSource, privateDigest base, [("1\0é", [ArrayEntry 0, ArrayEntry 10, ArrayEntry (-1), ObjectEntry "é\0x", SingletonEntry])])
                 , (GatedSource, publicDigest base, [])
                 ]
         renderETag (packumentETag mountBase [] thingName sources)
-            `shouldBe` "\"4319a6866882aedd076a71e0f8158f81138c10f4f18ff475446cd63a307a5fe6\""
+            `shouldBe` "\"d9c15d728c6ed7d024cc366f1e5a6be6507880b354effbd3e3c1317d61b2c85a\""
 
     it "changes when the origin URL changes the source metadata pointer" $
         packumentETag mountBase ["https://source-one.example"] thingName (piecesOf base)
@@ -138,14 +138,14 @@ packumentETagSpec = describe "packumentETag -- the input-derived validator" $ do
                 cover 5 "several origins" (length origins >= 2)
                 packumentETag mount origins name sources === builderETag mount origins name sources
 
--- The v4 encoding through a Builder, frozen as it stood before the fingerprint moved to one buffer.
+-- The v5 encoding through a Builder, frozen as it stood before the fingerprint moved to one buffer.
 builderETag :: Text -> [Text] -> PackageName -> [(Provenance, ContentDigest, [(Text, [EntryKey])])] -> ETag
 builderETag mountBaseUrl originBaseUrls name sources =
     mkStrongETag (hashFinalize (hashUpdates (hashInit :: Context SHA256) (LBS.toChunks (toLazyByteString fingerprint))))
   where
     frame bytes = intDec (BS.length bytes) <> ":" <> byteString bytes
     fingerprint =
-        "ecluse:packument-etag:v4\0"
+        "ecluse:packument-etag:v5\0"
             <> foldMap (frame . encodeUtf8) originBaseUrls
             <> "\0"
             <> byteString (encodeUtf8 mountBaseUrl)

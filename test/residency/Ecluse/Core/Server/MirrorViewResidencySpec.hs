@@ -163,7 +163,6 @@ checkResult :: Int -> Int -> ReadResult -> Expectation
 checkResult versions files result = do
     readManagedVersions result `shouldBe` versions
     readUnmanagedVersions result `shouldBe` 1
-    readPendingVersions result `shouldBe` 0
     readUnmanagedPreserved result `shouldBe` True
     (info, _) <- expectRight (projectPyPIIndex readLimits mirrorPackage (readBody result))
     Map.size (infoVersions info) `shouldBe` versions + 1

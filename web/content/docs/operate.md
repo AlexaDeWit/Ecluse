@@ -43,6 +43,8 @@ A PyPI `publicationTarget` now reads from `url` and writes to `uploadUrl`. The [
 
 An npm or RubyGems `mirrorTarget` or `publicationTarget` that sets `uploadUrl` now refuses at load, because those protocols derive the upload address from `url`. Remove the key, and check that `url` names the registry you write to.
 
+A PyPI, Cargo or RubyGems release that your mirror copied is now described by the public registry's rows while that registry can be read, so a later yank shows and a file published after the copy is listed. A half-copied release no longer refuses its project's listing: it lists the held files during a public outage ([Mirror completion and recovery](@/docs/mirror-behaviour.md#partial)). Existing mirror state needs no change, and proxies and workers can roll out in either order.
+
 `limits.maxVersionCount` now counts every row of a RubyGems `/info` document, so a pin below a package's row count refuses that package. It no longer bounds served npm or PyPI listings, whose bytes and per-entry memory floor bound them, so a pin below a package's npm version or PyPI file count no longer refuses its listing. It still bounds the Dredger's npm and PyPI store reads, a mirror worker's target probe without managed mirror state, and the files a PyPI artifact or companion request's version read keeps.
 
 `limits.maxArtifactCount` is removed, and no key replaces it. A config document or an `ECLUSE_LIMITS__MAX_ARTIFACT_COUNT` environment variable that still sets it refuses at load, so remove both ([Upgrade existing limits and admission pins](@/docs/operations.md#upgrade-existing-limits-and-admission-pins)).

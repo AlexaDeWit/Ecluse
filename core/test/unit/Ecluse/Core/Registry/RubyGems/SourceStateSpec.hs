@@ -65,9 +65,9 @@ spec = describe "RubyGems durable source" $ do
         restored <- expectRight (mirrorVersionView rubyGemsMirrorDocuments nativeVersion retained (Just (VersionDoc targetDetails Nothing)))
         fmap (pkgPublishedAt . vdDetails) restored `shouldBe` Just (pkgPublishedAt details)
         fmap (fmap gemRows . (snd rubyGemsCached <=< vdRaw)) restored `shouldBe` Just (Just [row{grEntryKey = RecordEntry position} | (position, row) <- zip [0 ..] (gemRows document)])
-        mirrorVersionView rubyGemsMirrorDocuments nativeVersion retained Nothing `shouldSatisfy` isLeft
+        mirrorVersionView rubyGemsMirrorDocuments nativeVersion retained Nothing `shouldBe` Right Nothing
         let missing = targetDetails{pkgArtifacts = takeOne (pkgArtifacts targetDetails)}
-        mirrorVersionView rubyGemsMirrorDocuments nativeVersion retained (Just (VersionDoc missing Nothing)) `shouldSatisfy` isLeft
+        mirrorVersionView rubyGemsMirrorDocuments nativeVersion retained (Just (VersionDoc missing Nothing)) `shouldBe` Right (Just (VersionDoc missing Nothing))
 
     it "rekeys overlapping physical positions after a later platform upload" $ do
         (document, _, inventory) <- fixture

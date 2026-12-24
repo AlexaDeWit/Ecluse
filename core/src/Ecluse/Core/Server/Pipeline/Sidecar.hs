@@ -12,7 +12,6 @@ module Ecluse.Core.Server.Pipeline.Sidecar (
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (byteString)
-import Data.Map.Strict qualified as Map
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (Method, Status, hContentLength, status200, status304, status401, status403, status404, status500, statusCode)
 import Network.Wai (Request, ResponseReceived, requestHeaders)
@@ -20,9 +19,10 @@ import UnliftIO (tryAny)
 
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Fault (RetryAfter)
-import Ecluse.Core.Mirror.State (MirrorVersion, recordVersion, versionFiles)
-import Ecluse.Core.Package (Artifact (..), CoreMetadata (..), PackageDetails (pkgArtifacts), PackageInfo (PackageInfo), PackageName)
+import Ecluse.Core.Mirror.State (recordVersion)
+import Ecluse.Core.Package (Artifact (..), CoreMetadata (..), PackageDetails (pkgArtifacts), PackageName)
 import Ecluse.Core.Package.Integrity (IntegrityFloor, partitionByFloor)
+import Ecluse.Core.Package.Merge (isOriginalOf)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterArtifact (artifactByUrl))
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
@@ -32,12 +32,12 @@ import Ecluse.Core.Security (HostPort, Limits (progressFloor), Origin (..), host
 import Ecluse.Core.Server.Admission.Meter (MemoryTicket)
 import Ecluse.Core.Server.Conditional (Conditional (..), etagHeader, evaluateETag, forwardValidators, mkStrongETag)
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ResponseAction (RunPipeline), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBase, pdTarballHostGate, tarballHostHonoured)
-import Ecluse.Core.Server.MirrorView (mirrorVersionView, mirrorViewDocuments, publicMirrorCoverage, readMirrorCompanion, validateMirrorProject)
+import Ecluse.Core.Server.MirrorView (mirrorVersionView, mirrorViewDocuments, readMirrorCompanion, validateMirrorProject)
 import Ecluse.Core.Server.Path (Filename, unFilename)
 import Ecluse.Core.Server.Pipeline.Internal (recordDenials, serveDecisionClass)
-import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadInvalid, ReadUnavailable), publicMetadataFailure, statusReadFailure, withPrivateMetadataClient, withPublicMetadata)
+import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadUnavailable), publicMetadataFailure, statusReadFailure, withPrivateMetadataClient, withPublicMetadata)
 import Ecluse.Core.Server.Pipeline.Shared
-import Ecluse.Core.Server.Pipeline.Tarball.Private (RecordedCopy (RecordedCopyGone), privateMetadataMiss, privateReadFailure, recordedCopy)
+import Ecluse.Core.Server.Pipeline.Tarball.Private (privateMetadataMiss, privateReadFailure)
 import Ecluse.Core.Server.Pipeline.Tarball.Refusal (artifactError, privateMissRefusal, privateReadRefusal, publicReadRefusal, upstreamUnavailable, versionAbsent)
 import Ecluse.Core.Server.Pipeline.Tarball.Relay (ArtifactServe (..), acceptPrivateArtifact, privateArtifactResponder, relayPublicResult, relayUnjudged, relayUpstreamResult, withMethod, withValidators)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballReplies (..), relayResponder)
@@ -47,7 +47,7 @@ import Ecluse.Core.Server.Stream (UpstreamResult (..))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
 import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
-import Ecluse.Core.Version (Version, renderVersion)
+import Ecluse.Core.Version (Version)
 
 -- | Bind GET and HEAD to the same metadata selection and bounded relay.
 sidecarAction :: TarballReplies response -> Method -> PackageName -> Version -> Filename -> ResponseAction response
@@ -67,8 +67,8 @@ serveSidecar mode replies name version file request respond = do
         then admittedRead ctx (privateSelection ctx token) (servePrivate ctx)
         else liftIO (respond (tarballError replies status401 [] (mkRefusal Nothing unauthorisedMessage)))
 
--- A recorded private file owns its companion absence after the complete mirror proof.
-data Selection = Selected HTTP.Request | Retained ByteString | Incomplete RecordedCopy MirrorVersion | NewPublicFile | Unavailable | Cooling RetryAfter | Refused | Missing OriginMiss | CompanionAbsent
+-- The private registry can hold a file and not its companion, because a copy uploads the file alone.
+data Selection = Selected HTTP.Request | Retained ByteString | HeldAlone PackageDetails | Unavailable | Cooling RetryAfter | Refused | Missing OriginMiss | CompanionAbsent
 
 admittedRead :: ArtifactRequest response -> (MemoryTicket -> Handler Selection) -> (Selection -> Handler ResponseReceived) -> Handler ResponseReceived
 admittedRead ctx readSelection answer =
@@ -94,38 +94,47 @@ privateSelection ctx token ticket = case pdPrivateBase deps of
                         liftIO (validateMirrorProject mirror ticket (arPackage ctx)) >>= \case
                             Left _ -> pure Unavailable
                             Right Nothing -> pure (ordinary result)
-                            Right (Just (_, record)) -> case recordVersion (arVersion ctx) record of
-                                Nothing -> pure (ordinary result)
-                                Just expected -> case mirrorVersionView (mirrorViewDocuments mirror) (arVersion ctx) record (either (const Nothing) (either (const Nothing) vrVersion) result) of
-                                    Left _ -> pure (Incomplete (recordedCopy result) expected)
-                                    Right _ | Map.notMember (unFilename (arFile ctx)) (versionFiles expected) -> pure NewPublicFile
-                                    Right restored -> case restored >>= selectSidecar (pdMinTrustedIntegrity deps) (tarballHostHonoured TrustedOrigin deps privateHost . hostPortAddress . artUrl) (unFilename (arFile ctx)) . vdDetails of
-                                        Nothing -> pure CompanionAbsent
-                                        Just _ -> either (const Unavailable) Retained <$> liftIO (readMirrorCompanion mirror ticket record (arVersion ctx) (unFilename (arFile ctx)))
+                            Right (Just (_, record)) -> case mirrorVersionView (mirrorViewDocuments mirror) (arVersion ctx) record (either (const Nothing) (either (const Nothing) vrVersion) result) of
+                                Left _ -> pure Unavailable
+                                Right Nothing -> pure (Missing MissAbsent)
+                                Right (Just doc) -> retained mirror record (vdDetails doc) <&> fromMaybe (held doc result)
                 _ -> pure (ordinary result)
   where
     deps = arDeps ctx
     privateHost = thgPrivateHostPort (pdTarballHostGate deps)
+
+    -- A record holds only the companions its complete copy declared.
+    retained mirror record details = case selectSidecar (pdMinTrustedIntegrity deps) (tarballHostHonoured TrustedOrigin deps privateHost . hostPortAddress . artUrl) (unFilename (arFile ctx)) details of
+        Just _ | isJust (recordVersion (arVersion ctx) record) -> rightToMaybe . fmap Retained <$> liftIO (readMirrorCompanion mirror ticket record (arVersion ctx) (unFilename (arFile ctx)))
+        _ -> pure Nothing
+
+    held doc = \case
+        Right (Right readVersion) -> selected (vdDetails doc) readVersion{vrVersion = Just doc}
+        _ -> Missing MissAbsent
 
     ordinary = \case
         Left _ -> Missing (MissUnresolved (ReadUnavailable Nothing))
         Right (Left err) -> maybe Refused Missing (privateMetadataMiss err)
         Right (Right readVersion) -> case vrVersion readVersion of
             Nothing -> Missing MissAbsent
-            Just doc -> case partitionByFloor (pdMinTrustedIntegrity deps) artHashes (pkgArtifacts (vdDetails doc)) of
-                Left _ -> Missing MissAbsent
-                Right _ -> case selectRequest ctx TrustedOrigin (pdMinTrustedIntegrity deps) privateHost token readVersion of
-                    Missing _ -> CompanionAbsent
-                    selected -> selected
+            Just doc -> selected (vdDetails doc) readVersion
 
-publicSelection :: ArtifactRequest response -> MemoryTicket -> Handler Selection
-publicSelection ctx ticket = do
+    selected details readVersion
+        | all ((/= unFilename (arFile ctx)) . artFilename) (pkgArtifacts details) = Missing MissAbsent
+        | otherwise = case selectRequest ctx TrustedOrigin (pdMinTrustedIntegrity deps) privateHost token readVersion of
+            Missing _ -> HeldAlone details
+            request -> request
+
+publicSelection :: ArtifactRequest response -> (PackageDetails -> Bool) -> MemoryTicket -> Handler Selection
+publicSelection ctx answersFor ticket = do
     result <- tryAny (withPublicMetadata (arRuntime ctx) deps ticket (arPackage ctx) (arVersion ctx) liftIO)
     pure $ case result of
         Left _ -> Missing (MissUnresolved (ReadUnavailable Nothing))
         Right (Left (MetadataFetch (FetchCooldown retry))) -> Cooling retry
         Right (Left err) -> Missing (publicMetadataMiss err)
-        Right (Right readVersion) -> selectRequest ctx UntrustedOrigin (pdMinIntegrity deps) publicHost Nothing readVersion
+        Right (Right readVersion)
+            | Just doc <- vrVersion readVersion, not (answersFor (vdDetails doc)) -> CompanionAbsent
+            | otherwise -> selectRequest ctx UntrustedOrigin (pdMinIntegrity deps) publicHost Nothing readVersion
   where
     deps = arDeps ctx
     publicHost = thgPublicHostPort (pdTarballHostGate deps)
@@ -163,8 +172,7 @@ servePrivate ctx = \case
     Retained bytes -> serveRetained ctx bytes
     Unavailable -> answerError ctx upstreamUnavailable
     Cooling retry -> answerError ctx (upstreamCooling retry)
-    Incomplete copy expected -> admittedRead ctx (publicSelectionCovered ctx (Just (copy, expected))) (servePublic ctx)
-    NewPublicFile -> admittedRead ctx (publicSelectionCovered ctx Nothing) (servePublic ctx)
+    HeldAlone details -> fromCopiedRelease details
     CompanionAbsent -> answerError ctx versionAbsent
     Refused -> refusePrivate ctx
     Missing miss -> fallback ctx miss
@@ -173,24 +181,27 @@ servePrivate ctx = \case
         case result of
             UpstreamRelayed (_, answered) -> recordRelayed ctx answered
             UpstreamRejected status retry
-                | status == status404 -> answerError ctx versionAbsent
+                | status == status404 -> fallback ctx MissAbsent
                 | otherwise -> readFailed (statusReadFailure (statusCode status) retry)
             UpstreamTransportFailure -> readFailed (ReadUnavailable Nothing)
             UpstreamCooling retry -> answerError ctx (upstreamCooling retry)
   where
+    -- Only the release these files were copied from may answer for a held file.
+    fromCopiedRelease details
+        | pdFirstParty (arDeps ctx) (arPackage ctx) = answerError ctx versionAbsent
+        | otherwise = admittedRead ctx (publicSelection ctx (`isOriginalOf` details)) (servePublic ctx)
     readFailed = answerError ctx . privateReadRefusal (arDeps ctx) (arPackage ctx)
 
 fallback :: ArtifactRequest response -> OriginMiss -> Handler ResponseReceived
 fallback ctx miss =
-    maybe (admittedRead ctx (publicSelection ctx) (servePublic ctx)) (answerError ctx) (privateMissRefusal (arDeps ctx) (arPackage ctx) miss)
+    maybe (admittedRead ctx (publicSelection ctx (const True)) (servePublic ctx)) (answerError ctx) (privateMissRefusal (arDeps ctx) (arPackage ctx) miss)
 
 servePublic :: ArtifactRequest response -> Selection -> Handler ResponseReceived
 servePublic ctx = \case
     Retained _ -> answerError ctx upstreamUnavailable
     Unavailable -> answerError ctx upstreamUnavailable
     Cooling retry -> answerError ctx (upstreamCooling retry)
-    Incomplete _ _ -> answerError ctx upstreamUnavailable
-    NewPublicFile -> answerError ctx upstreamUnavailable
+    HeldAlone _ -> answerError ctx versionAbsent
     CompanionAbsent -> answerError ctx versionAbsent
     Refused -> answerError ctx upstreamUnavailable
     Missing MissAbsent -> answerError ctx versionAbsent
@@ -251,25 +262,3 @@ serveRetained ctx bytes = liftIO $ do
     replies = arReplies ctx
     etag = mkStrongETag (hash bytes :: Digest SHA256)
     headers fresh = [etagHeader fresh, (hContentLength, show (BS.length bytes))]
-
-publicSelectionCovered :: ArtifactRequest response -> Maybe (RecordedCopy, MirrorVersion) -> MemoryTicket -> Handler Selection
-publicSelectionCovered ctx expected ticket = do
-    result <- tryAny (withPublicMetadata (arRuntime ctx) deps ticket (arPackage ctx) (arVersion ctx) liftIO)
-    case result of
-        Right (Right readVersion) | Just doc <- vrVersion readVersion -> do
-            let info = PackageInfo (arPackage ctx) (Map.singleton (renderVersion (arVersion ctx)) (vdDetails doc)) Map.empty []
-            if maybe True (\(_, mirror) -> publicMirrorCoverage (Map.singleton (renderVersion (arVersion ctx)) mirror) info) expected
-                then pure (selectRequest ctx UntrustedOrigin (pdMinIntegrity deps) publicHost Nothing readVersion)
-                else pure Unavailable
-        Right (Left (MetadataFetch (FetchCooldown retry))) -> pure (Cooling retry)
-        -- An unusable public reply, an index for another project included, refuses 502 whatever the
-        -- record holds. It is never the absence of a recorded version.
-        Right (Left err) | Just ReadInvalid <- publicMetadataFailure err -> pure (Missing (MissUnresolved ReadInvalid))
-        Right (Right _) | missSettles -> pure (Missing MissAbsent)
-        Right (Left err) | missSettles -> pure (Missing (publicMetadataMiss err))
-        _ -> pure Unavailable
-  where
-    deps = arDeps ctx
-    -- A public miss settles a new file, or a recorded version whose private copy is gone.
-    missSettles = maybe True ((== RecordedCopyGone) . fst) expected
-    publicHost = thgPublicHostPort (pdTarballHostGate deps)

@@ -210,8 +210,16 @@ track which input a survivor came from, so assembly can select its retained sour
 - **Trust split by provenance.** Private versions enter unfiltered. The rules engine gates public
   versions first (see [Applying verdicts](rules-engine.md#applying-verdicts-to-a-packument)). The
   result is `trusted(private) ∪ filtered(public)`.
-- **Collision: private wins, divergence is a signal.** On a shared version key the private copy
-  wins. Where versions that differ only in build metadata name one release (Cargo), the merged index
+- <a id="copied-releases"></a>**A copied release: public rows describe it, file by file.** Outside
+  npm, a private release holds copies of the public one when at least one shared file carries the same
+  SHA-256 or stronger digest and no shared file contradicts. The public rows then describe the release,
+  because a store writes its own row for a copy, without the yank mark and with the copy's date. The
+  merge adds each file that only the private release lists. A half copy so lists every public file, and
+  downloading one that the private origin lacks queues it. A private release that shares no file, or
+  whose files give no digest to compare, proves nothing: it takes no public file, so an internal package
+  gains none from a public namesake.
+- **Any other collision: private wins, divergence is a signal.** On a shared version key the private
+  copy wins. Where versions that differ only in build metadata name one release (Cargo), the merged index
   first drops a public version that a private version claims under another spelling, so the private
   row wins that release too. The public copy may contradict it on a shared artifact's shared integrity algorithm: same
   file, same algorithm, disagreeing digests. The merge logs a WARNING with both digests
@@ -260,22 +268,18 @@ track which input a survivor came from, so assembly can select its retained sour
     private registry answered, so retrying the same request is unlikely to help.
 - **Settled absence.** When the private and the public upstream both answer `404`, no upstream
   holds the name, and every ecosystem answers `404` for its metadata and artifacts. A mount with no
-  private upstream settles the name on the public `404` alone. A name the mirror state records
-  answers `404` on its listing too once no recorded version survives in the mirror, for example
-  after a takedown and a Dredger deletion of the stored copies. Its artifacts answer `404` once the
-  private upstream answers `404` for the name or for the stored artifact and the public upstream
-  lacks the version, `503` while the public upstream is unavailable, and `502` while its reply is
-  invalid or unusable, such as an index for another project. Beside a private `404`,
-  its listing drops a recorded version the public document lacks and serves the versions the
-  public upstream still holds, or answers `404` when none remains. The managed path serves
-  public bytes only for a version the mirror coverage check allows. A failed public read beside a private `404` leaves the question open, so the public
+  private upstream settles the name on the public `404` alone. A name the mirror state records follows
+  the same rule, for example after a takedown and a Dredger deletion of the stored copies. A failed public read beside a private `404` leaves the question open, so the public
   cause answers: `503` with the public `Retry-After` when the public upstream is unavailable, and
   `502` when its reply is invalid or unusable. A private `404` beside a public document whose every version the gate refuses is
   settled as well: the listing answers `404` with the refusals
   ([Error model](web-layer.md#error-model)).
 - **Public availability.** If the public upstream fails while the private one succeeds, the merge
   serves the private-only union with a degraded signal (readiness stays
-  [lenient about public reachability](web-layer.md#meta-routes-ping-health-and-search)). Only when
+  [lenient about public reachability](web-layer.md#meta-routes-ping-health-and-search)). That listing
+  lacks what only the public upstream holds, so it answers with `Cache-Control: no-store`, on a `304`
+  too, and a RubyGems coordinate it does not name answers the public cause instead of `404`. Its `ETag`
+  derives from the sources read, so it never validates the complete listing. Only when
   nothing survives does the request error. The public versions never reached the gate, so a failed
   public read then refuses the listing as a failed private read does: `503` when the public upstream
   is unavailable, and `502` when its reply is invalid or unusable. Écluse reads the public upstream
@@ -478,7 +482,7 @@ The index merge applies the same uniqueness across sources: rows that differ onl
 
 The bounded reader frames one native row at a time and keeps its physical `RecordEntry` coordinate.
 Full and selected reads scan through EOF, so later duplicate identities can quarantine earlier records.
-Assembly emits each admitted winning-source record once, in source order, with a final LF.
+Assembly emits each admitted record of the source that describes its version once, in source order, with a final LF.
 It preserves additive fields and absence versus null instead of rebuilding a reduced install document.
 Public mirror relocation translates source-local dependency references to the canonical crates.io source identity.
 The archive bytes stay unchanged.

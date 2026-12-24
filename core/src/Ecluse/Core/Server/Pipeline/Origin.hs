@@ -14,6 +14,7 @@ module Ecluse.Core.Server.Pipeline.Origin (
     ObservedReadBoundExceeded (..),
     originManifest,
     originMiss,
+    publicFailure,
 
     -- * Why a read failed
     statusReadFailure,
@@ -203,6 +204,16 @@ originMiss = \case
     OriginUnresolved failure -> Just (MissUnresolved failure)
     OriginCooling retry -> Just (MissUnresolved (ReadUnavailable (Just retry)))
     OriginAbsent -> Just MissAbsent
+
+{- | Why the public origin supplied neither a document nor a settled absence. Its anonymous read makes a
+@401@ or @403@ an unusable reply.
+-}
+publicFailure :: OriginResult -> Maybe ReadFailure
+publicFailure = \case
+    OriginAuthorisationFailure _ -> Just ReadInvalid
+    result -> case originMiss result of
+        Just (MissUnresolved failure) -> Just failure
+        _ -> Nothing
 
 originResultOf :: Either SomeException (Either MetadataError Manifest) -> OriginResult
 originResultOf = \case

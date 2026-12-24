@@ -54,8 +54,8 @@ because the guard and the store would read different parts.
 PyPI mirroring requires an explicit upload endpoint and a durable mirror-state store. It copies
 all admitted supported wheels and source distributions for a version. A different recorded wheel
 then serves from the hot target without another public admission. Completion requires current
-per-file digest proof and all declared retained companions. Incremental physical uploads do not
-make an incomplete version complete through Écluse. A registry that cannot provide usable file
+per-file digest proof and all declared retained companions. A half-copied version lists every file
+the public registry offers, and [only the held ones while it is out](@/docs/mirror-behaviour.md#outages). A registry that cannot provide usable file
 identity cannot satisfy this proof.
 
 The age rule measures a PyPI release from its newest file upload. Every offered file must
@@ -178,7 +178,7 @@ Target publication can reset time or yank and omit fields, so an archive alone c
 Completed copies are read through `privateUpstream`, as in the other ecosystems.
 A target row without a durable record is trusted private content, served with the target's publication time and yank state.
 Missing, corrupt, or unrecorded state cannot supply a managed original-source copy during a public outage.
-Retained fields reflect first admission. Écluse does not continuously synchronise later yanks or mutate the target's yank state. A mount can instead opt into [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal).
+While the public index can be read, its row describes a mirrored version, so a later yank shows. During a public outage the retained fields show first admission. Écluse does not continuously synchronise later yanks into the mirror or mutate the target's yank state. A mount can instead opt into [deletion on a public withdrawal](@/docs/dredger.md#deletion-on-a-public-withdrawal).
 
 Native publication checks length framing, archive root, manifest identity, and version before discovery or writes.
 Dependency inventories, aliases, kinds, targets, registry sources, version requirements, and dependency features must agree with the effective archived manifest.

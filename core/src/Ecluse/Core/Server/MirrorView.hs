@@ -13,7 +13,6 @@ module Ecluse.Core.Server.MirrorView (
     validateMirrorProject,
     mirrorProjectViews,
     mirrorVersionView,
-    publicMirrorCoverage,
     readMirrorCompanion,
 ) where
 
@@ -34,7 +33,6 @@ import Ecluse.Core.Package (Artifact (..), PackageDetails (..), PackageInfo (..)
 import Ecluse.Core.Registry.CachedDocument (weighCachedDoc)
 import Ecluse.Core.Registry.Metadata (Manifest (..), VersionDoc (..))
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
-import Ecluse.Core.Registry.MirrorUpload (expectedTargetMatchesWith)
 import Ecluse.Core.Security (Limits)
 import Ecluse.Core.Server.Admission.Meter (MemoryTicket, charge, newChargeRegion)
 import Ecluse.Core.Server.Cache.Backend (Recency (RefreshRecency), RetentionOperations (..))
@@ -102,13 +100,17 @@ mirrorRetentionWeight key (StateRevision target name bytes) recordWeight =
             + nameWeight name
         )
 
--- | Keep unmanaged packed input separate. All restored entries receive fresh project-wide coordinates.
-mirrorProjectViews :: MirrorDocuments -> StateRevision -> ProjectMirrorRecord -> Maybe Manifest -> Either MirrorStateFault (Maybe Manifest, Maybe Manifest, Map Text MirrorVersion)
+{- | The private rows to serve beside a complete copy's restored ones. A copy short of a file or a companion,
+or holding a file its record does not name, keeps its private rows, so a listing offers what the registry
+holds. A copy that contradicts its record is left out. Restored entries receive fresh project-wide coordinates.
+-}
+mirrorProjectViews :: MirrorDocuments -> StateRevision -> ProjectMirrorRecord -> Maybe Manifest -> Either MirrorStateFault (Maybe Manifest, Maybe Manifest)
 mirrorProjectViews documents revision record private = do
     let current = maybe Map.empty (infoVersions . manifestInfo) private
-        complete version mirror = checkMirrorCompletion mirror (maybe [] (toList . pkgArtifacts) (Map.lookup version current)) == MirrorComplete
-        (ready, pending) = Map.partitionWithKey complete (recordVersions record)
-        unmanaged = fmap (\manifest -> manifest{manifestInfo = (manifestInfo manifest){infoVersions = Map.withoutKeys current (Map.keysSet (recordVersions record))}}) private
+        states = Map.mapWithKey (\version mirror -> (mirror, copyState mirror (maybe [] (toList . pkgArtifacts) (Map.lookup version current)))) (recordVersions record)
+        ready = Map.mapMaybe (\(mirror, copy) -> mirror <$ guard (copy == CopyComplete)) states
+        withheld = Map.keysSet (Map.filter ((/= CopyUnfinished) . snd) states)
+        held = fmap (\manifest -> manifest{manifestInfo = (manifestInfo manifest){infoVersions = Map.withoutKeys current withheld}}) private
     restored <- for (Map.toAscList ready) $ \(version, mirror) -> do
         let files = maybe [] (toList . pkgArtifacts) (Map.lookup version current)
         doc <- maybeToRight (StateInvalid "cannot restore paired mirror source") (mdRestore documents mirror files)
@@ -118,7 +120,23 @@ mirrorProjectViews documents revision record private = do
         managedRaw = mdAssemble documents record (map snd rebased)
         fingerprint = TE.encodeUtf8 (show revision) <> maybe mempty (digestBytes . manifestDigest) private
         managed = Manifest (PackageInfo (recordPackage record) details Map.empty []) managedRaw (fromIntegral (weighCachedDoc managedRaw)) noRetainedEntries (digestFromContext (hashUpdate hashInit fingerprint))
-    pure (unmanaged, managed <$ guard (not (Map.null details)), pending)
+    pure (held, managed <$ guard (not (Map.null details)))
+
+-- What the private registry's current files say about a recorded copy.
+data CopyState = CopyComplete | CopyUnfinished | CopyContradicted
+    deriving stock (Eq)
+
+copyState :: MirrorVersion -> [Artifact] -> CopyState
+copyState mirror files = case checkMirrorCompletion mirror files of
+    -- The record knows nothing of a file it does not name, so the private rows serve that release whole.
+    MirrorComplete | all ((`Map.member` versionFiles mirror) . artFilename) files -> CopyComplete
+    MirrorComplete -> CopyUnfinished
+    MirrorIncomplete faults | any contradicts faults -> CopyContradicted
+    MirrorIncomplete _ -> CopyUnfinished
+  where
+    contradicts = \case
+        ConflictingMirrorFile _ -> True
+        _ -> False
 
 rekeyVersion :: MirrorDocuments -> Int -> (Text, VersionDoc) -> (Int, (Text, VersionDoc))
 rekeyVersion documents start (version, doc) =
@@ -130,27 +148,16 @@ rekeyVersion documents start (version, doc) =
         changed = fmap (\artifact -> artifact{artEntryKey = rekey (artEntryKey artifact)}) artifacts
      in (start + length artifacts, (version, doc{vdDetails = details{pkgArtifacts = changed}, vdRaw = vdRaw doc >>= mdRekey documents rekey}))
 
--- | An unmanaged version keeps its existing path. A managed version requires the shared complete proof.
+-- | One version as 'mirrorProjectViews' serves it: restored when its copy is complete, absent when it contradicts its record.
 mirrorVersionView :: MirrorDocuments -> Version -> ProjectMirrorRecord -> Maybe VersionDoc -> Either MirrorStateFault (Maybe VersionDoc)
 mirrorVersionView documents version record current = case recordVersion version record of
     Nothing -> Right current
-    Just mirror -> do
-        let files = maybe [] (toList . pkgArtifacts . vdDetails) current
-        unless (checkMirrorCompletion mirror files == MirrorComplete) (Left (StateInvalid "managed mirror version is incomplete"))
-        Just <$> maybeToRight (StateInvalid "cannot restore paired mirror source") (mdRestore documents mirror files)
-
--- | Public fallback must cover every retained expected file with matching identity after policy admission.
-publicMirrorCoverage :: Map Text MirrorVersion -> PackageInfo -> Bool
-publicMirrorCoverage expected info = all covered (Map.toList expected)
+    Just mirror -> case copyState mirror files of
+        CopyComplete -> Just <$> maybeToRight (StateInvalid "cannot restore paired mirror source") (mdRestore documents mirror files)
+        CopyUnfinished -> Right current
+        CopyContradicted -> Right Nothing
   where
-    covered (version, mirror) = case Map.lookup version (infoVersions info) of
-        Nothing -> False
-        Just details ->
-            let files = Map.fromListWith (<>) [(artFilename artifact, [artifact]) | artifact <- toList (pkgArtifacts details)]
-             in all (matches mirror files) (Map.toList (versionFiles mirror))
-    matches mirror files (name, expectedFile) = case Map.lookup name files of
-        Nothing -> False
-        Just candidates -> all (expectedTargetMatchesWith expectedFile (Map.lookup name (versionVerifiedIdentities mirror))) candidates
+    files = maybe [] (toList . pkgArtifacts . vdDetails) current
 
 -- | Read a retained declared companion only after the parent version passed current private proof.
 readMirrorCompanion :: MirrorView -> MemoryTicket -> ProjectMirrorRecord -> Version -> Text -> IO (Either MirrorStateFault ByteString)

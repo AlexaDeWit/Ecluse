@@ -5,7 +5,6 @@
 -- | Gate public artifacts through the worker's admission oracle. An admitted GET enqueues mirroring.
 module Ecluse.Core.Server.Pipeline.Tarball.Public (
     servePublicArtifact,
-    servePublicArtifactWithCoverage,
 
     -- * The public artifact gate (exposed for direct testing)
     PublicArtifactGate (..),
@@ -100,18 +99,12 @@ import Ecluse.Core.Version (renderVersion)
 
 -- | Gate the requested version under the mount's admission budget, then relay it.
 servePublicArtifact :: ArtifactRequest response -> Handler ResponseReceived
-servePublicArtifact = servePublicArtifactWithCoverage (const True)
-
-{- | A managed fallback must cover the whole expected version before its requested file is admitted.
-The predicate on 'Nothing' says whether a public miss settles the version.
--}
-servePublicArtifactWithCoverage :: (Maybe PackageDetails -> Bool) -> ArtifactRequest response -> Handler ResponseReceived
-servePublicArtifactWithCoverage covered ctx = do
+servePublicArtifact ctx = do
     advisoryEtag <- liftIO (pdAdvisoryEtag (arDeps ctx))
     withMetadataAdmission
         (arRuntime ctx)
         (\headers -> liftIO (arRespond ctx (tarballError (arReplies ctx) shedStatus headers (mkRefusal Nothing shedMessage))))
-        (\ticket -> withPublicMetadata (arRuntime ctx) (arDeps ctx) ticket (arPackage ctx) (arVersion ctx) (gatePublicVersion covered ctx advisoryEtag))
+        (\ticket -> withPublicMetadata (arRuntime ctx) (arDeps ctx) ticket (arPackage ctx) (arVersion ctx) (gatePublicVersion ctx advisoryEtag))
         $ \case
             Admitted artifact skipped -> serveAdmitted ctx advisoryEtag artifact skipped
             Refused decision -> refusePublic ctx advisoryEtag decision
@@ -139,8 +132,8 @@ data PublicArtifactGate
     | -- | The gate refused the version: a policy denial, an upstream outage, or absence.
       Refused ServeDecision
 
-gatePublicVersion :: (Maybe PackageDetails -> Bool) -> ArtifactRequest response -> Maybe DbEtag -> IO (Either MetadataError VersionRead) -> Handler PublicArtifactGate
-gatePublicVersion covered ctx advisoryEtag readSelected = do
+gatePublicVersion :: ArtifactRequest response -> Maybe DbEtag -> IO (Either MetadataError VersionRead) -> Handler PublicArtifactGate
+gatePublicVersion ctx advisoryEtag readSelected = do
     evalCtx <- liftIO (mkEvalContext (pdNow deps) (pure advisoryEtag))
     liftIO readSelected >>= \case
         -- An unusable public reply refuses 502, as the listing does on the same read. Only an
@@ -155,8 +148,7 @@ gatePublicVersion covered ctx advisoryEtag readSelected = do
     gateEvaluation evalCtx = \case
         VersionCooling retry -> pure (Refused (upstreamCooling retry))
         VersionMetadataUnavailable -> pure (Refused upstreamUnavailable)
-        VersionMissing -> pure (Refused (if covered Nothing then versionAbsent else upstreamUnavailable))
-        VersionPresent doc _ | not (covered (Just (vdDetails doc))) -> pure (Refused upstreamUnavailable)
+        VersionMissing -> pure (Refused versionAbsent)
         VersionPresent doc _ ->
             liftIO $
                 spanRuleEval (srTracing rt) (arPackage ctx) (arVersion ctx) $ do

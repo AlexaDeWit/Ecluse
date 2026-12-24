@@ -77,9 +77,10 @@ project envelope, and a record written in one ecosystem's format does not reopen
 
 Physical uploads become visible incrementally. Écluse checks caller-authorised private metadata
 before one conditional project-state read. It combines private locations with retained source
-fields only when current target identities prove the full expected view. An incomplete version
-needs a validated full public alternative or answers unavailable. Unknown or malformed state
-cannot fall back to current public metadata alone, which may omit historically expected files.
+fields only when current target identities prove the full expected view. A version short of a file or a
+companion, or holding a file its record does not name, keeps its private rows, and the
+[listing merge](registry-model.md#copied-releases) adds the public files. A version whose files
+contradict its record leaves the private view. Unknown or malformed state answers unavailable.
 Conclusive state absence keeps unmanaged private handling. First-party names bypass this process.
 
 Project listings keep public release discovery. Complete retained versions remain usable during

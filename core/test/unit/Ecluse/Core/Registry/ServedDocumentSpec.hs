@@ -190,6 +190,7 @@ objectOverlaySpec = describe "overlayObjectSurvivors" $ do
             let selection =
                     (entryPlan firstSource key)
                         { mpSurvivors = Map.fromList [(show index, fst (winner index)) | index <- selected]
+                        , mpAdditions = mempty
                         , mpArtifacts = Map.fromList artifacts
                         }
                 orderedEntries = map (first (ObjectEntry . Key.toText)) . KeyMap.toList
@@ -422,6 +423,7 @@ entryPlan source key =
     MergePlan
         { mpName = mkPackageName Npm Nothing "fixture"
         , mpSurvivors = Map.singleton "1" 0
+        , mpAdditions = mempty
         , mpArtifacts = Map.singleton "1" (AdmittedEntry (snapshotDigest source) key "same-filename" :| [])
         , mpDistTags = mempty
         , mpTime = mempty
@@ -536,6 +538,7 @@ planOver sources survivors =
     MergePlan
         { mpName = mkPackageName Npm Nothing "lodash"
         , mpSurvivors = survivors
+        , mpAdditions = mempty
         , mpArtifacts =
             Map.mapMaybeWithKey
                 (\version sid -> (\source -> AdmittedEntry (snapshotDigest source) (ObjectEntry version) "x.tgz" :| []) <$> Map.lookup sid sources)

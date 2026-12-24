@@ -109,7 +109,7 @@ A duplicate upload response alone does not prove completion.
 [PyPI protocol support](@/docs/protocol-support.md#supported-registries) defines retained fields and companion declarations.
 
 Physical uploads can appear one file at a time in the underlying repository.
-Through Écluse, an incomplete managed version needs a validated complete public alternative or answers unavailable.
+Through Écluse, an incomplete version lists every file the public registry offers, and only the held files during a public outage.
 Malformed or unavailable state does not prove completion.
 Retries and restarts use durable expected identities, including files that the current public index no longer lists.
 Do not expire project records or referenced companions.

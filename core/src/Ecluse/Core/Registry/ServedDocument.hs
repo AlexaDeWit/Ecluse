@@ -43,7 +43,7 @@ import Data.Vector qualified as V
 import Data.Vector.Mutable qualified as MV
 
 import Ecluse.Core.Package.Entry (AdmittedEntry (..), EntryKey (..), validEntryKey)
-import Ecluse.Core.Package.Merge (MergePlan (mpArtifacts, mpSurvivors), SourceId)
+import Ecluse.Core.Package.Merge (MergePlan (mpAdditions, mpArtifacts, mpSurvivors), SourceId)
 import Ecluse.Core.Registry.CachedDocument (CachedDoc)
 import Ecluse.Core.Registry.Json.Packed (Packed, withoutHole)
 import Ecluse.Core.Snapshot (ContentDigest, Snapshot (..))
@@ -92,15 +92,17 @@ overlaySurvivors entriesOf bySource plan =
     , selected <- selectEntries (sourceAdmissions plan sid source) (entriesOf (snapshotValue source))
     ]
 
--- The plan's admissions of this source's snapshot under versions the source won, in version order.
+-- The plan's admissions of this source's snapshot: the versions the source describes, then the files it adds to others.
 sourceAdmissions :: MergePlan -> SourceId -> Snapshot src -> [(EntryKey, (Text, AdmittedEntry))]
 sourceAdmissions plan sid source =
     [ (admittedKey entry, (version, entry))
-    | (version, entries) <- Map.toList (mpArtifacts plan)
-    , Map.lookup version (mpSurvivors plan) == Just sid
+    | (version, entries) <- described <> added
     , entry <- toList entries
     , admittedSnapshot entry == snapshotDigest source
     ]
+  where
+    described = [admitted | admitted@(version, _) <- Map.toList (mpArtifacts plan), Map.lookup version (mpSurvivors plan) == Just sid]
+    added = [(version, entries) | (version, (other, entries)) <- Map.toList (mpAdditions plan), other == sid]
 
 -- A slot costs one word per position and a map node six per admission, so the table serves the denser case.
 selectEntries :: [(EntryKey, (Text, AdmittedEntry))] -> [(EntryKey, entry)] -> [(Text, entry)]

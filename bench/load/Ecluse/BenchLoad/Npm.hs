@@ -392,6 +392,7 @@ succeedingPublishClient counter = do
                     writeIORef committed (Just (PackageInfo name (Map.singleton (renderVersion (pkgVersion details)) details) mempty []))
                     pure (Right ())
             , mpNativeComplete = \_ _ _ -> False
+            , mpBuildsFromSource = \_ _ _ -> False
             , mpProbeInventory = \_ _ -> maybe (Left MetadataAbsent) Right <$> atomicModifyIORef' committed (Nothing,)
             }
 

@@ -105,7 +105,13 @@ interruptedScenario plane target distributions = do
     withStubFault plane (PyPIMirrorBackend (ntPort target) True) $
         withE2EWith
             config{ecArgs = ["proxy", "--no-worker"]}
-            (\proxy -> proxyStatus proxy ("/pypi/simple/" <> mirrorRoot) `shouldReturn` 503)
+            ( \proxy -> for_ [mirrorRoot, mirrorDependency] $ \project -> do
+                -- An outage lists exactly the files already copied, and a project with none refuses.
+                let held = sort [filename | distribution <- distributions, distributionProject distribution == project, let filename = distributionFilename distribution, Map.member filename preserved]
+                if null held
+                    then proxyStatus proxy ("/pypi/simple/" <> project) `shouldReturn` 503
+                    else (map fst <$> listedYanks proxy project) `shouldReturn` held
+            )
             plane
     uploaded <- Map.keys <$> targetFiles target
     attemptsBefore <- readTVarIO (ntAttempts target)
