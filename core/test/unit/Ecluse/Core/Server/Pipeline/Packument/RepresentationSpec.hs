@@ -138,7 +138,7 @@ packumentETagSpec = describe "packumentETag -- the input-derived validator" $ do
                 cover 5 "several origins" (length origins >= 2)
                 packumentETag mount origins name sources === builderETag mount origins name sources
 
--- The v6 encoding through a Builder, frozen as it stood before the fingerprint moved to one buffer.
+-- The encoding through a Builder, frozen but for its version salt as it stood before the fingerprint moved to one buffer.
 builderETag :: Text -> [Text] -> PackageName -> [(Provenance, ContentDigest, [(Text, [EntryKey])])] -> ETag
 builderETag mountBaseUrl originBaseUrls name sources =
     mkStrongETag (hashFinalize (hashUpdates (hashInit :: Context SHA256) (LBS.toChunks (toLazyByteString fingerprint))))

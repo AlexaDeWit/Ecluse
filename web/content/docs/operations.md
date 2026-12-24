@@ -229,14 +229,15 @@ Use the severity together with the event and its repetition:
 |---|---|---|
 | `error` | A failed operation, exhausted budget, or halted role needs attention. Some conditions can recover on retry. | Page and check the affected role. |
 | `warn` | Écluse absorbed a problem and carried on degraded. | Chart it, and alert on a sustained rate rather than on a line. |
-| `info` | Audit and lifecycle records: mirrored artifacts, completed sweeps, deletions, Pilot compilation start and completion, advisory publication and activation, deployment posture, and listings refused because no version was admitted. | Retain these records for investigation. |
+| `info` | Audit and lifecycle records: mirrored artifacts, completed sweeps, deletions, Pilot compilation start and completion, advisory publication and activation, deployment posture, and listings answered `404` because policy or an integrity floor refused every version. | Retain these records for investigation. |
 | `debug` | Ordinary serve requests, per-version denial details, expected metadata absences, and download or parsing details. | Enable it during an investigation, then restore `info`. |
 
 Serve-time denial counters remain available when telemetry is enabled, regardless of the log level.
 Use those metrics to identify changes in denial activity. Set `ECLUSE_OBSERVABILITY__LOG_LEVEL=debug`
 when the individual decisions are needed, then restore `info` after the investigation.
 Routine reads, and listings that drop some versions but still serve others, do not produce default-level request logs.
-A listing that admits no version writes one `info` line with the package name and the grouped reasons.
+A listing answered `404` because your rules or integrity floors refused every version writes one `info` line with the
+package name and the grouped reasons.
 This also means a serve-only deployment has no default audit history of normal admissions.
 
 Successful mirror publications carry `data.event=mirror_publication`, package, version, ecosystem,

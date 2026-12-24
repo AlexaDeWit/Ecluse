@@ -182,7 +182,7 @@ data Merge = Merge
     , mergeHasPublic :: Bool
     {- ^ Whether a 'GatedSource' contributed a version, with or without a @latest@. Admission strips a tag
     whose target it refused, so a missing public @latest@ beside admitted versions never hands the tag to a
-    stale private one. A public document that admits no version contributes nothing.
+    stale private one. The caller leaves out a public document that admits no version.
     -}
     , mergeName :: Maybe PackageName
     {- ^ The package identity. Every contribution carries the same name, because a check upstream

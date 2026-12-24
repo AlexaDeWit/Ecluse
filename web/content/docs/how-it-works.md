@@ -73,8 +73,8 @@ The [Cargo protocol contract](@/docs/protocol-support.md#cargo) defines its disc
    The policy filters public versions before the listing is merged. For npm, `dist-tags.latest` follows an admitted
    public tag, otherwise the highest admitted version, with stable versions before prereleases.
    A private or mirror store's own `latest` tag never competes with the public one. It applies only when no public
-   version is served: a first-party name, a name only your private registry holds, a public outage, or a package whose
-   every public version your policy refuses.
+   version is admitted: a first-party name, a name only your private registry holds, a public outage, or a package whose
+   every public version your rules or integrity floor refuse.
 2. **The artifact.** Private files use the trusted path, read under the caller's credential on every request. A private `404` uses current
    public metadata and policy, and a failed private read refuses the download.
    An admitted public request delivers the file and queues a whole-version job
