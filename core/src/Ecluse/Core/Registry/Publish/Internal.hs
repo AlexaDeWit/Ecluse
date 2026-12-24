@@ -22,7 +22,7 @@ import Network.HTTP.Client (Request)
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Credential.Refresh (settledMint)
 import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Package (PackageInfo, PackageName)
+import Ecluse.Core.Package (PackageInfo, PackageName, droppedEveryEntry)
 import Ecluse.Core.Registry (BodyOutcome, FetchFault (FetchBoundExceeded, FetchCredential, FetchUrlUnformable), ParseError, PublishError (PublishError), PublishFault (PublishFetch, PublishRejected), PublishRelayResponse, UrlFormationError)
 import Ecluse.Core.Registry.Exchange (accumulatingCharge, boundedExchange, boundedRelay, formThen, withSuccessBody)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
@@ -135,7 +135,10 @@ probeInventory transport target targetRead factor metered name = do
     let origin credential = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = workspace <$ metered}
     mintedCredential transport >>= \case
         Left fault -> pure (Left (MetadataFetch fault))
-        Right credential -> fmap manifestInfo <$> prepareManifest targetRead (ptTracing transport) (origin credential) name
+        Right credential -> (usable . manifestInfo =<<) <$> prepareManifest targetRead (ptTracing transport) (origin credential) name
+  where
+    -- A target whose every row is malformed holds something, so the worker must not read it as empty.
+    usable info = if droppedEveryEntry info then Left MetadataUndecodable else Right info
 
 -- A failed mint fails the exchange that needed it, so the worker counts the job and logs why.
 mintedCredential :: MirrorTransport -> IO (Either FetchFault (Maybe ClientCredential))

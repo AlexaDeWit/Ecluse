@@ -28,7 +28,7 @@ Every upload needs bytes that match the digest the public registry published. Du
 
 The registry can expose physical uploads one file at a time. Through Écluse, a half-copied release lists every file the public registry offers, and the first download of a missing file queues the rest of the copy.
 
-When a file the mirror holds matches the public release by SHA-256 or stronger, and none contradicts it, the public registry's own rows describe that release: its yank marks, publication times and Python requirements. A file that only the private registry holds is added beside them. A private release that shares no file with its public namesake stays as the private registry lists it. Écluse serves none of the namesake's files or metadata for it, and mirrors none into it. npm keeps the mirrored document, which is the author's own.
+When a file the mirror holds matches the public release by SHA-256 or stronger, and none contradicts it, the public registry's own rows describe that release: its yank marks, publication times and Python requirements. A file that only the private registry holds is added beside them. A private release that shares no file with its public namesake stays as the private registry lists it. Écluse serves none of the namesake's files or metadata for it, and mirrors none into it. The match needs one algorithm that both registries publish, so an index that offers only SHA-512 cannot match a registry that reports only SHA-256. npm keeps the mirrored document, which is the author's own.
 
 The durable state records expected identities and verified upload evidence. A duplicate-upload response alone does not prove completion.
 

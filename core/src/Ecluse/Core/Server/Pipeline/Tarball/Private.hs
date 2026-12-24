@@ -5,7 +5,7 @@
 
 {- | Read private archives under the caller's credential.
 Access refusals and failed reads stop fallback. A file the private origin does not hold falls
-back to the gated public one, whatever else of its version is held.
+back to the gated public one, unless the files it holds of that version came from another release.
 -}
 module Ecluse.Core.Server.Pipeline.Tarball.Private (
     PrivateLeg (..),

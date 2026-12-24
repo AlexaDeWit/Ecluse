@@ -94,7 +94,8 @@ spec = do
                                 }
                         publish = newMirrorPublish transport target target (npmPublishCodec nativePresentation)
                     mpProbeInventory publish Nothing isOdd `shouldReturn` Left (MetadataBoundExceeded (TooManyVersions 2 1))
-                    mpProbeInventory publish (Just (const pass)) isOdd >>= (`shouldSatisfy` isRight)
+                    -- The versions were read. None is usable, and a target that holds something must not read as empty.
+                    mpProbeInventory publish (Just (const pass)) isOdd `shouldReturn` Left MetadataUndecodable
 
         it "prepares a target after minting with the overlapping-inventory charge" $
             withStub status200 "{}" $ \stub ->

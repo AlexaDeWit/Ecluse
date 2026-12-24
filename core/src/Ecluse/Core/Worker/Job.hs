@@ -8,6 +8,7 @@ The lease controller owns the receipt, and "Ecluse.Core.Worker.Realise" applies 
 module Ecluse.Core.Worker.Job (
     JobOutcome (..),
     RetryLeg (..),
+    holdsAnotherRelease,
     mirrorLatest,
     outcomeOfAdmission,
     outcomeOfFetchFault,
@@ -77,7 +78,7 @@ import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Server.Path (Filename, mkFilename, unFilename)
 import Ecluse.Core.Telemetry.Record (WorkerMetricsPort (..), timedSeconds)
 import Ecluse.Core.Telemetry.Span (JobSpanOutcome (JobSpanOutcome), WorkerTracingPort (..))
-import Ecluse.Core.Version (Version, renderVersion, selectLatest)
+import Ecluse.Core.Version (Version, releaseIdentity, renderVersion, selectLatest)
 import Ecluse.Core.Worker.Fetch (fetchArtifactBytesCharged)
 import Ecluse.Core.Worker.Managed
 import Ecluse.Core.Worker.Types
@@ -185,12 +186,10 @@ completePass charge policy job attempts target previous = do
     admitted <- ExceptT (reevaluatePolicy charge policy job)
     -- A target that contradicts the public release can be another project's, so no record may claim it.
     for_ (raLocations admitted) (refuseConflict job target Nothing . fst)
-    -- One that shares no file with it proves nothing either way, so it takes none, as in the listing.
     let offered = Set.fromList (map (artFilename . expectedArtifact . fst) (toList (raLocations admitted)))
         recorded = maybe mempty (Map.keysSet . versionFiles) (previous >>= recordVersion (jobVersion job))
-        held = Set.fromList (map artFilename (targetFiles job target))
-    unless (Set.null held || not (Set.disjoint held (offered <> recorded))) $
-        throwError (Dropped ("the mirror target holds another release of " <> renderJob job <> ", with none of the public one's files"))
+    when (holdsAnotherRelease job (offered <> recorded) target) $
+        throwError (Dropped ("the mirror target holds another release of " <> renderJob job))
     record <- stateAction (persistInventory charge (wpMirrorFormat policy) (wpArtifactLimits policy) (wpMirrorState policy) (pmvInventory (raPrepared admitted)) previous)
     copied <- copyRecorded charge policy job target admitted record
     finalTarget <- ExceptT (probeInventory charge policy job)
@@ -447,9 +446,14 @@ copyRecorded charge policy job target latest record = do
     version <- requiredVersion job record
     copies <- concat <$> traverse (fragmentCopies context version) (toList (versionFragments version))
     for_ copies $ \(_, (file, _)) -> refuseConflict job target (Map.lookup (fileName file) (versionVerifiedIdentities version)) file
-    let (built, prebuilt) = partition (buildsFromSource . fst . snd) copies
+    let proven (name, file) = any (\held -> artFilename held == name && expectedTargetMatchesWith file (Map.lookup name (versionVerifiedIdentities version)) held) (targetFiles job target)
+        -- With no held file proven by its digest, the held ones are checked by their bytes before anything is added.
+        (unproven, missing)
+            | any proven (Map.toList (versionFiles version)) = ([], copies)
+            | otherwise = partition (\(_, (file, _)) -> any ((== fileName file) . artFilename) (targetFiles job target)) copies
+        (built, prebuilt) = partition (buildsFromSource . fst . snd) missing
         (asked, others) = partition ((== fmap unFilename (jobTriggerFilename job)) . Just . fileName . fst . snd) prebuilt
-    copyEach (asked <> others) record >>= copyEach built
+    copyEach unproven record >>= copyEach (asked <> others) >>= copyEach built
   where
     copyEach copies current = do
         run <- foldM attempt (CopyRun current [] 0 0) copies
@@ -499,6 +503,18 @@ data CopyRun = CopyRun
 -- Retryable failures one after another before a pass leaves the rest for a later delivery.
 failuresInARow :: Int
 failuresInARow = 3
+
+{- | Whether the target holds this version from another release. One that shares no filename with the public release
+proves nothing, so it takes no file, as in the listing. Neither does a version the registry treats as the same one
+under another spelling, such as a Cargo version that differs in build metadata.
+-}
+holdsAnotherRelease :: MirrorJob -> Set Text -> PackageInfo -> Bool
+holdsAnotherRelease job known target = disjoint || any respelled (Map.elems (infoVersions target))
+  where
+    held = Set.fromList (map artFilename (targetFiles job target))
+    disjoint = not (Set.null held) && Set.disjoint held known
+    respelled details =
+        releaseIdentity (pkgVersion details) == releaseIdentity (jobVersion job) && renderVersion (pkgVersion details) /= renderVersion (jobVersion job)
 
 refuseConflict :: MirrorJob -> PackageInfo -> Maybe Hash -> ExpectedMirrorFile -> ExceptT JobOutcome WorkerM ()
 refuseConflict job target verified file =

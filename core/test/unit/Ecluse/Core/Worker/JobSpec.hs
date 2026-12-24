@@ -8,6 +8,7 @@ module Ecluse.Core.Worker.JobSpec (spec) where
 import Data.Aeson (Value (String), object, (.=))
 import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian, nominalDay)
 import Katip (Severity (InfoS))
@@ -17,7 +18,7 @@ import UnliftIO.Exception (impureThrow)
 import Ecluse.Core.Cve (AdvisoryRange (AdvisoryRange))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
 import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
 import Ecluse.Core.Fault (TransportCause (TransportUnreachable), transportFault)
 import Ecluse.Core.Mirror.State
 import Ecluse.Core.Osv.Types (UpperBound (LastAffected))
@@ -30,9 +31,10 @@ import Ecluse.Core.Package (
     PackageDetails (pkgArtifacts, pkgAvailability, pkgPublishedAt),
     PackageInfo (..),
     PackageName,
+    mkPackageName,
  )
 import Ecluse.Core.Package.Admission (ArtifactAdmission (AdmissionUndecidable))
-import Ecluse.Core.Queue (MirrorJob (jobTriggerFilename))
+import Ecluse.Core.Queue (MirrorJob (jobPackage, jobTriggerFilename, jobVersion))
 import Ecluse.Core.Registry (
     FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable),
     MirrorArtifact (MirrorArtifact, maFilename, maHashes, maSize),
@@ -59,7 +61,7 @@ import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Decision (Undecidable), DenyIfCveParams (DenyIfCveParams), FailureAlignment (FailDeny, FailNoDecision), Inability (NoDatabaseLoaded, RuleThrew), Reason (RuleUnable), Rule (AllowIfOlderThan, DenyIfCve, DenyIfDeprecated, DenyIfKnownMalicious, DenyIfYanked), Transience (WillResolve, WontResolve), ruleName)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit, MirrorArtifactBodyLimit), LimitError (BodyTooLarge), Limits (maxMirrorArtifactBytes), defaultLimits, hostPortAddress)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
-import Ecluse.Core.Version (Version, renderVersion)
+import Ecluse.Core.Version (Version, mkVersion, renderVersion)
 import Ecluse.Core.Worker (
     JobOutcome (DeadLettered, Dropped, Retried, Succeeded),
     RetryLeg (AfterPublish, BeforePublish),
@@ -67,7 +69,7 @@ import Ecluse.Core.Worker (
     WorkerPolicy (wpArtifact, wpArtifactHostHonoured, wpArtifactLimits, wpFirstParty, wpMirrorState, wpNow, wpPublish, wpRules),
     processJob,
  )
-import Ecluse.Core.Worker.Job (mirrorLatest, outcomeOfAdmission, outcomeOfFetchFault)
+import Ecluse.Core.Worker.Job (holdsAnotherRelease, mirrorLatest, outcomeOfAdmission, outcomeOfFetchFault)
 import Ecluse.Core.Worker.Types (WorkerMirrorState (..))
 import Ecluse.Test.Cve (fakeCveLookup)
 import Ecluse.Test.Deadline (withSweeper)
@@ -216,9 +218,28 @@ spec = do
                 fixture <- managedFixture (stubBaseUrl upstream) False
                 other <- managedInventory (stubBaseUrl upstream) False [9]
                 writeIORef (mfTarget fixture) (toList (pkgArtifacts (inventoryDetails other)))
-                runManaged fixture `shouldReturn` Dropped "the mirror target holds another release of demo@1, with none of the public one's files"
+                runManaged fixture `shouldReturn` Dropped "the mirror target holds another release of demo@1"
                 readIORef (mfRecord fixture) `shouldReturn` Nothing
                 allCaptured upstream `shouldReturn` []
+
+        it "adds nothing beside a held file it cannot prove is the public one" $
+            withStub status200 (toLazy tarballBytes) $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                inventory <- managedInventory (stubBaseUrl upstream) False [2]
+                writeIORef (mfTarget fixture) [file{artHashes = []} | file <- toList (pkgArtifacts (inventoryDetails inventory))]
+                runManaged fixture >>= (`shouldSatisfy` isRetried)
+                readIORef (mfUploads fixture) `shouldReturn` []
+
+        it "tells another release of a version by its files, and a Cargo one by its build metadata" $ do
+            let crate = mkPackageName Cargo Nothing "thing"
+                version = mkVersion Cargo
+                job = managedJob{jobPackage = crate, jobVersion = version "1.0.0"}
+                archive :| _ = pkgArtifacts (sampleDetails crate (version "1.0.0"))
+                target spelled = PackageInfo crate (Map.fromList [(raw, (sampleDetails crate (version raw)){pkgArtifacts = one archive}) | raw <- spelled]) mempty []
+                known = Set.singleton (artFilename archive)
+            holdsAnotherRelease job known (target ["1.0.0", "2.0.0"]) `shouldBe` False
+            holdsAnotherRelease job (Set.singleton "other.crate") (target ["1.0.0"]) `shouldBe` True
+            holdsAnotherRelease job known (target ["1.0.0+internal"]) `shouldBe` True
 
         it "recovers a lost publish response through current target identity" $
             withUpstream $ \url -> do
