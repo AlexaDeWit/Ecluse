@@ -100,17 +100,15 @@ mirrorRetentionWeight key (StateRevision target name bytes) recordWeight =
             + nameWeight name
         )
 
-{- | The private rows to serve beside a complete copy's restored ones. A copy short of a file or a companion,
-or holding a file its record does not name, keeps its private rows, so a listing offers what the registry
-holds. A copy that contradicts its record is left out. Restored entries receive fresh project-wide coordinates.
+{- | The private rows to serve beside a complete copy's restored ones. Any other copy, short of a file or a
+companion, holding a file its record does not name, or contradicting it, keeps its private rows. A listing then
+offers what the registry holds, and a public namesake never takes the place of a private release. Restored entries receive fresh project-wide coordinates.
 -}
 mirrorProjectViews :: MirrorDocuments -> StateRevision -> ProjectMirrorRecord -> Maybe Manifest -> Either MirrorStateFault (Maybe Manifest, Maybe Manifest)
 mirrorProjectViews documents revision record private = do
     let current = maybe Map.empty (infoVersions . manifestInfo) private
-        states = Map.mapWithKey (\version mirror -> (mirror, copyState mirror (maybe [] (toList . pkgArtifacts) (Map.lookup version current)))) (recordVersions record)
-        ready = Map.mapMaybe (\(mirror, copy) -> mirror <$ guard (copy == CopyComplete)) states
-        withheld = Map.keysSet (Map.filter ((/= CopyUnfinished) . snd) states)
-        held = fmap (\manifest -> manifest{manifestInfo = (manifestInfo manifest){infoVersions = Map.withoutKeys current withheld}}) private
+        ready = Map.filterWithKey (\version mirror -> copyComplete mirror (maybe [] (toList . pkgArtifacts) (Map.lookup version current))) (recordVersions record)
+        held = fmap (\manifest -> manifest{manifestInfo = (manifestInfo manifest){infoVersions = Map.withoutKeys current (Map.keysSet ready)}}) private
     restored <- for (Map.toAscList ready) $ \(version, mirror) -> do
         let files = maybe [] (toList . pkgArtifacts) (Map.lookup version current)
         doc <- maybeToRight (StateInvalid "cannot restore paired mirror source") (mdRestore documents mirror files)
@@ -122,21 +120,9 @@ mirrorProjectViews documents revision record private = do
         managed = Manifest (PackageInfo (recordPackage record) details Map.empty []) managedRaw (fromIntegral (weighCachedDoc managedRaw)) noRetainedEntries (digestFromContext (hashUpdate hashInit fingerprint))
     pure (held, managed <$ guard (not (Map.null details)))
 
--- What the private registry's current files say about a recorded copy.
-data CopyState = CopyComplete | CopyUnfinished | CopyContradicted
-    deriving stock (Eq)
-
-copyState :: MirrorVersion -> [Artifact] -> CopyState
-copyState mirror files = case checkMirrorCompletion mirror files of
-    -- The record knows nothing of a file it does not name, so the private rows serve that release whole.
-    MirrorComplete | all ((`Map.member` versionFiles mirror) . artFilename) files -> CopyComplete
-    MirrorComplete -> CopyUnfinished
-    MirrorIncomplete faults | any contradicts faults -> CopyContradicted
-    MirrorIncomplete _ -> CopyUnfinished
-  where
-    contradicts = \case
-        ConflictingMirrorFile _ -> True
-        _ -> False
+-- Whether the private registry's current files are the whole recorded copy, and nothing the record does not name.
+copyComplete :: MirrorVersion -> [Artifact] -> Bool
+copyComplete mirror files = checkMirrorCompletion mirror files == MirrorComplete && all ((`Map.member` versionFiles mirror) . artFilename) files
 
 rekeyVersion :: MirrorDocuments -> Int -> (Text, VersionDoc) -> (Int, (Text, VersionDoc))
 rekeyVersion documents start (version, doc) =
@@ -148,14 +134,11 @@ rekeyVersion documents start (version, doc) =
         changed = fmap (\artifact -> artifact{artEntryKey = rekey (artEntryKey artifact)}) artifacts
      in (start + length artifacts, (version, doc{vdDetails = details{pkgArtifacts = changed}, vdRaw = vdRaw doc >>= mdRekey documents rekey}))
 
--- | One version as 'mirrorProjectViews' serves it: restored when its copy is complete, absent when it contradicts its record.
+-- | One version as 'mirrorProjectViews' serves it: restored when its copy is complete, and otherwise the private rows.
 mirrorVersionView :: MirrorDocuments -> Version -> ProjectMirrorRecord -> Maybe VersionDoc -> Either MirrorStateFault (Maybe VersionDoc)
 mirrorVersionView documents version record current = case recordVersion version record of
-    Nothing -> Right current
-    Just mirror -> case copyState mirror files of
-        CopyComplete -> Just <$> maybeToRight (StateInvalid "cannot restore paired mirror source") (mdRestore documents mirror files)
-        CopyUnfinished -> Right current
-        CopyContradicted -> Right Nothing
+    Just mirror | copyComplete mirror files -> Just <$> maybeToRight (StateInvalid "cannot restore paired mirror source") (mdRestore documents mirror files)
+    _ -> Right current
   where
     files = maybe [] (toList . pkgArtifacts . vdDetails) current
 

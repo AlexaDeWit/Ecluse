@@ -429,7 +429,8 @@ data CopyPass = CopyPass
 
 {- Each fragment requires current admission before the pass copies its admitted files. A file that cannot be
 fetched or published does not hold back the others, so one unmirrorable file cannot keep the rest of its
-version out. Failures in a row look like a registry outage, so the pass stops there. Bytes or a target that
+version out. Retryable failures one after another look like an outage, so the pass stops there. The file whose
+download queued the job goes first, so no other file can keep it out. Bytes or a target that
 contradict the public release end the pass at once, because the target may hold another project's release. The files a client builds from go last, and only once every other file is held:
 offline, a client that finds no prebuilt file for its platform would otherwise build from source without a word.
 -}
@@ -439,25 +440,33 @@ copyRecorded charge policy job target latest record = do
     copies <- concat <$> traverse (fragmentCopies context version) (toList (versionFragments version))
     for_ copies $ \(_, (file, _)) -> refuseConflict job target (Map.lookup (fileName file) (versionVerifiedIdentities version)) file
     let (built, prebuilt) = partition (buildsFromSource . fst . snd) copies
-    copyEach prebuilt record >>= copyEach built
+        (asked, others) = partition ((== fmap unFilename (jobTriggerFilename job)) . Just . fileName . fst . snd) prebuilt
+    copyEach (asked <> others) record >>= copyEach built
   where
     copyEach copies current = do
-        (_, copied, failures) <- foldM attempt (0, current, []) copies
-        maybe (pure copied) (throwError . passOutcome) (nonEmpty (reverse failures))
-    attempt (inARow, current, failures) (admitted, source)
-        | inARow >= failuresInARow = pure (inARow, current, failures)
-        | oversize (fst source) = (inARow,current,) . (: failures) <$> failed source (DeadLettered "its published size exceeds the mirror's artifact bound")
+        run <- foldM attempt (CopyRun current [] 0 0) copies
+        when (crLeft run > 0) $
+            lift (logFM WarningS (ls ("mirror files left for a later delivery of " <> renderJob job <> ": " <> show (crLeft run))))
+        maybe (pure (crRecord run)) (throwError . passOutcome) (nonEmpty (reverse (crFailures run)))
+    attempt run (admitted, source)
+        | crInARow run >= failuresInARow = pure run{crLeft = crLeft run + 1}
+        | oversize (fst source) = failed run source (DeadLettered "its published size exceeds the mirror's artifact bound")
         | otherwise = do
-            result <- lift (runExceptT (copyFile context admitted current source))
+            result <- lift (runExceptT (copyFile context admitted (crRecord run) source))
             lift recordWorkerProgress
             case result of
-                Right copied -> pure (0, copied, failures)
+                Right copied -> pure run{crRecord = copied, crInARow = 0}
                 Left contradicted@(Dropped _) -> throwError contradicted
-                Left failure -> (inARow + 1,current,) . (: failures) <$> failed source failure
+                Left failure -> failed run source failure
     -- The pass reports one outcome, so each file's own cause is logged here.
-    failed (file, _) failure = do
+    failed run (file, _) failure = do
         lift (logFM WarningS (ls ("mirror file not copied: " <> renderJob job <> " " <> fileName file <> ": " <> outcomeReason failure)))
-        pure failure
+        pure run{crFailures = failure : crFailures run, crInARow = crInARow run + if retryable failure then 1 else 0}
+    -- A refusal of one file's own content or size says nothing of the registry.
+    retryable = \case
+        Retried _ _ -> True
+        _ -> False
+    -- Only PyPI publishes sizes. Another ecosystem's oversize file is refused once its download passes the bound.
     oversize file = maybe False (> maxMirrorArtifactBytes (wpArtifactLimits policy)) (artSize (expectedArtifact file))
     buildsFromSource = mpBuildsFromSource (wpPublish policy) (jobPackage job) (jobVersion job) . fileName
     fileName = artFilename . expectedArtifact
@@ -471,7 +480,15 @@ copyRecorded charge policy job target latest record = do
             , cpLatest = latest
             }
 
--- Copies that fail one after another before a pass leaves the rest for a later delivery.
+-- What a pass has done so far: the record it wrote, the failures newest first, and the files it did not try.
+data CopyRun = CopyRun
+    { crRecord :: ProjectMirrorRecord
+    , crFailures :: [JobOutcome]
+    , crInARow :: Int
+    , crLeft :: Int
+    }
+
+-- Retryable failures one after another before a pass leaves the rest for a later delivery.
 failuresInARow :: Int
 failuresInARow = 3
 

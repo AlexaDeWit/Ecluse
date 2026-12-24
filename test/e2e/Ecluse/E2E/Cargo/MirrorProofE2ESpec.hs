@@ -43,7 +43,7 @@ cargoMirrorProofContract = DeclaredGroup metadata $ \recorder ->
         it (label "yank-negative-control" "resolves the same fresh release when its original source does not yank it") (yankCase False)
         it (label "lost-reply" "recovers a physically committed native upload after its response is lost") lostReply
         it (label "missing-archive" "fails a fresh locked native build when the target loses a completed archive") (faultCase MissingArchive)
-        it (label "checksum-mutation" "refuses a target checksum which differs from retained source proof") (faultCase ChangedChecksum)
+        it (label "checksum-mutation" "gives the client a target checksum its bytes and lock refuse, never the recorded source row") (faultCase ChangedChecksum)
         it (label "missing-state" "serves target rows as trusted private content when retained source state is absent") missingState
         it (label "corrupt-state" "refuses malformed retained source state") (faultCase CorruptState)
         it (label "private-auth" "requires current private upstream authorisation before exposing retained source metadata") (faultCase PrivateAuthorisation)
@@ -167,7 +167,8 @@ faultCase fault plane = withCargoMirrorFixture plane $ \registry releases -> do
                 PrivateAuthorisation -> do
                     responseStatus response `shouldBe` 401
                     LBS.toStrict (responseBody response) `shouldSatisfy` (not . ("ecluse-fixture" `T.isInfixOf`) . decodeUtf8)
-                _ -> responseStatus response `shouldBe` 503
+                ChangedChecksum -> responseStatus response `shouldBe` 200
+                CorruptState -> responseStatus response `shouldBe` 503
             -- A wrong token keeps the authorisation fault effective, since a valid token now passes it.
             withCargoProject currentCargo CargoConsumer (observedProxy observed) ("sparse+" <> e2eBaseUrl (observedProxy observed) <> "/cargo/") (Just "wrong-cargo-token") $ \project -> do
                 writeFileText (cargoDirectory project </> "Cargo.lock") (cargoFixtureLock "registry+https://github.com/rust-lang/crates.io-index" releases)

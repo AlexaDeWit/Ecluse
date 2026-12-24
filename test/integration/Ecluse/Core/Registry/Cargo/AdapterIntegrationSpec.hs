@@ -289,14 +289,16 @@ isolationSpec = describe "native source isolation" $ do
             archive <- getPath archivePath app
             simpleStatus archive `shouldBe` status200
             toStrict (simpleBody archive) `shouldBe` archiveBytes
-    native "019" "leaves out a recorded version whose target checksum contradicts it" $
-        withCargoProxy (indexReply (toStrict (encode (Object (KeyMap.insert "cksum" (String (hexSha256Of "wrong target")) (nativeRecord "1.2.3")))))) (const (status404, [], "")) $ \proxy -> do
+    native "019" "keeps the private row of a version that contradicts its record, never the public namesake's" $
+        for_ [const (status404, [], ""), defaultReply] $ \public -> withCargoProxy (indexReply (toStrict (encode (Object contradicting)))) public $ \proxy -> do
             record <- nativeState (proxyTarget proxy) "1.2.3"
             view <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> pure (Right (StateLoaded (StateRevision (proxyTarget proxy) packageName "incomplete") record)))
             let app = proxyWith proxy (\deps -> deps{pdMirrorState = Just view})
-            for_ [indexPath, archivePath] $ \path -> do
-                response <- getPath path app
-                simpleStatus response `shouldBe` status404
+            listing <- getPath indexPath app
+            simpleStatus listing `shouldBe` status200
+            observedRows listing `shouldReturn` [contradicting]
+  where
+    contradicting = KeyMap.insert "cksum" (String (hexSha256Of "wrong target")) (nativeRecord "1.2.3")
 
 data CargoProxy = CargoProxy
     { proxyApp :: Application

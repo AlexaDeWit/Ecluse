@@ -19,6 +19,7 @@ module Ecluse.Core.Package.Merge (
     mergePackuments,
     withoutTrustedReleases,
     isOriginalOf,
+    disagreeOnFile,
 
     -- * The merge accumulator
     -- $accumulator
@@ -329,6 +330,12 @@ nothing, so an internal package never takes files from a public namesake.
 -}
 isOriginalOf :: PackageDetails -> PackageDetails -> Bool
 isOriginalOf public trusted = isOriginal (relationTo trusted (digestsByKey trusted) public)
+
+-- | Whether two releases give this file contradicting digests.
+disagreeOnFile :: Text -> PackageDetails -> PackageDetails -> Bool
+disagreeOnFile file a b = contradicts (digestsOf a) (digestsOf b)
+  where
+    digestsOf = Map.filterWithKey (\(name, _) _ -> name == file) . digestsByKey
 
 -- What the digests of two copies of a release say of each other.
 data Relation = Relation

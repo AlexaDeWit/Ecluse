@@ -77,7 +77,8 @@ import UnliftIO (tryAny)
 -- | The private leg's answer: the response it committed, or why it did not answer.
 data PrivateLeg received
     = PrivateAnswered Metric.Decision received
-    | PrivateMissed OriginMiss
+    | -- | With the private release that lists the file, when the registry lists it and lacks its bytes.
+      PrivateMissed OriginMiss (Maybe PackageDetails)
     | PrivateHandled received
 
 -- | Read the private origin, committing a response or reporting the miss that ends the leg.
@@ -97,19 +98,19 @@ streamPrivateArtifact ctx token = do
         PrivateShed headers -> PrivateHandled <$> liftIO (respond (tarballError replies shedStatus headers (mkRefusal Nothing shedMessage)))
         PrivateUnavailable -> PrivateAnswered Metric.Unavailable <$> liftIO unavailable
         PrivateRefused code -> PrivateAnswered Metric.Deny <$> liftIO (refuse code)
-        PrivateMissing miss -> pure (PrivateMissed miss)
-        PrivateRequest req ->
+        PrivateMissing miss -> pure (PrivateMissed miss Nothing)
+        PrivateRequest req listed ->
             liftIO (relayUpstreamResult (arMode ctx) (srPrivateClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) (shaped req) acceptPrivateArtifact relayUnjudged privateResponder) >>= \case
                 UpstreamRelayed (_, (decision, received)) -> pure (PrivateAnswered decision received)
                 UpstreamRejected status retry
-                    | status == status404 -> pure (PrivateMissed MissAbsent)
+                    | status == status404 -> pure (PrivateMissed MissAbsent listed)
                     | otherwise -> pure (failed (statusReadFailure (statusCode status) retry))
                 UpstreamTransportFailure -> pure (failed (ReadUnavailable Nothing))
                 UpstreamCooling retry -> pure (failed (ReadUnavailable (Just retry)))
     replies = arReplies ctx
     respond = arRespond ctx
 
-    failed = PrivateMissed . MissUnresolved
+    failed failure = PrivateMissed (MissUnresolved failure) Nothing
     shaped request = withValidators (arValidators ctx) (withMethod (arMode ctx) request)
     unavailable = respond (tarballError replies status503 [] (mkRefusal (pdHelp (arDeps ctx)) "managed mirror view is unavailable"))
     refuse code = respond (tarballPrivateRefused replies code [] (privateAuthorisationRefusal (pdHelp (arDeps ctx))))
@@ -125,7 +126,7 @@ privateMetadataAdmissionRequired ctx =
     deps = arDeps ctx
 
 data PrivateArtifact
-    = PrivateRequest HTTP.Request
+    = PrivateRequest HTTP.Request (Maybe PackageDetails)
     | PrivateRefused Int
     | PrivateMissing OriginMiss
     | PrivateUnavailable
@@ -149,7 +150,7 @@ privateArtifactRequest ticket ctx token
     indexed privateBase = byIndexedLocation ticket ctx token privateBase privateHostPort
 
     byConventionalPath privateBase =
-        either (const (PrivateMissing MissAbsent)) PrivateRequest $
+        either (const (PrivateMissing MissAbsent)) (`PrivateRequest` Nothing) $
             artifactByFile (pdArtifact deps) (mountOrigin deps (srPrivateClient (arRuntime ctx)) privateBase token) (arPackage ctx) (unFilename (arFile ctx))
 
 byIndexedLocation :: Maybe MemoryTicket -> ArtifactRequest response -> Maybe ClientCredential -> BaseRequest -> Maybe HostPort -> Handler PrivateArtifact
@@ -177,7 +178,7 @@ byIndexedLocation ticket ctx token privateBase privateHostPort = do
         Right (Left err) -> privateMetadataFailure err
         Right (Right versionRead) -> maybe (PrivateMissing MissAbsent) requestForVersion (vrVersion versionRead)
 
-    requestForVersion = maybe (PrivateMissing MissAbsent) PrivateRequest . requestForDetails . vdDetails
+    requestForVersion doc = maybe (PrivateMissing MissAbsent) (`PrivateRequest` Just (vdDetails doc)) (requestForDetails (vdDetails doc))
 
     requestForDetails details = do
         artifact <- find ((== unFilename (arFile ctx)) . artFilename) (pkgArtifacts details)

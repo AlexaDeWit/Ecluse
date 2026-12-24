@@ -606,6 +606,11 @@ halfCopies = describe "half copies and public outages" $ do
                     (simpleStatus compact, simpleBody compact == toLazy (releaseCompact release)) `shouldBe` (status200, True)
             withGems (withoutCompact (holding releases)) unavailable $ \app ->
                 for_ releases $ \release -> recordedPathAnswers status503 (compactPath release) app
+        it (caseLabel "integration/mirror-view/half-013" "never answers for a private gem's missing compact specification with a public namesake's") $ do
+            releases <- platforms
+            let own = [release{releaseInfoRow = T.replace (releaseChecksum release) (T.replicate 64 "b") (releaseInfoRow release)} | release <- releases]
+            withGems (withoutCompact (holding own)) (holding releases) $ \app ->
+                for_ releases $ \release -> recordedPathAnswers status404 (compactPath release) app
 
     it (caseLabel "integration/mirror-view/half-011/pypi" "never calls a companion absent when the mirror retained it and its store cannot return it") $ do
         inventory <- mirrorSample [1] True "https://public.test/" "source"

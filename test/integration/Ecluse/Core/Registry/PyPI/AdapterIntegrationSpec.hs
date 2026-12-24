@@ -381,6 +381,12 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
             response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
             (statusOf response, simpleBody response) `shouldBe` (200, metadataBytes)
 
+    for_ [("namesake", privateCollisionIndex id, 404), ("copy", publicIndex, 200)] $ \(caseId, index, expected) ->
+        it (caseLabel ("integration/pypi/native-047/" <> caseId) "replaces a listed file the private registry lost with the public one only when their digests agree") $
+            withCollision index (`onIndex` \_ respond -> respond (responseLBS status404 [] "")) $ \proxy -> do
+                response <- getPath sdistPath (proxyApp proxy)
+                statusOf response `shouldBe` expected
+
     for_
         [ ("weak", map (withKeys ["hashes" .= object ["md5" .= ("0123456789abcdef0123456789abcdef" :: Text)]]))
         , ("foreign", map (withKeys ["url" .= ("http://foreign.invalid/requests-2.34.2.tar.gz" :: Text)]))

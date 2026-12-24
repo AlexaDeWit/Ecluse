@@ -6,6 +6,7 @@
 module Ecluse.Core.Worker.JobSpec (spec) where
 
 import Data.Aeson (Value (String), object, (.=))
+import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian, nominalDay)
@@ -167,6 +168,26 @@ spec = do
                 outcome `shouldSatisfy` isRetried
                 map capPath <$> allCaptured upstream `shouldReturn` [encodeUtf8 ("/" <> mirrorFilename number) | number <- [1, 2, 3]]
                 for_ [1, 2, 3] $ \number -> logs `shouldSatisfy` T.isInfixOf ("mirror file not copied: demo@1 " <> mirrorFilename number)
+                logs `shouldSatisfy` T.isInfixOf "mirror files left for a later delivery of demo@1: 5"
+
+        it "tries the file whose download queued the job first" $
+            withStub status500 "unavailable" $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 8]
+                writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
+                runManagedWith managedJob{jobTriggerFilename = Just (unsafeFilename (mirrorFilename 8))} fixture >>= (`shouldSatisfy` isRetried)
+                map capPath <$> allCaptured upstream `shouldReturn` [encodeUtf8 ("/" <> mirrorFilename number) | number <- [8, 1, 2]]
+
+        it "copies the files behind any number of files it can never mirror" $ do
+            let oversized = [encodeUtf8 ("/" <> mirrorFilename number) | number <- [1 .. 4]]
+                bodies captured = (status200, [], if capPath captured `elem` oversized then toLazy (tarballBytes <> "more") else toLazy tarballBytes)
+            withRoutedStub bodies $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 6]
+                writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
+                let policy = (mfPolicy fixture){wpArtifactLimits = defaultLimits{maxMirrorArtifactBytes = B.length tarballBytes}}
+                runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isDeadLettered)
+                readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [5, 6]
 
         it "refuses a file whose published size exceeds the bound without fetching it" $
             withStub status200 (toLazy tarballBytes) $ \upstream -> do

@@ -90,6 +90,8 @@ integrationObligations =
         , "integration/pypi/native-044"
         , "integration/pypi/native-045"
         , "integration/pypi/native-046"
+        , "integration/pypi/native-047/namesake"
+        , "integration/pypi/native-047/copy"
         , "integration.serving.pypi.default-denial"
         , "integration.serving.pypi.identity-precedence"
         , "integration.serving.pypi.authorised-union"
@@ -256,6 +258,7 @@ integrationObligations =
         , "integration/mirror-view/half-011/rubygems"
         , "integration/mirror-view/half-012/cargo"
         , "integration/mirror-view/half-012/rubygems"
+        , "integration/mirror-view/half-013"
         ]
     , required
         "integration/egress"

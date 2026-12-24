@@ -52,7 +52,7 @@ rubyMirrorProofContract = DeclaredGroup metadata $ \recorder ->
         it (label "conclusive-absence" "preserves authorised private reads when the project state is conclusively absent") absentProject
         it (label "missing-compact" "serves the registry's own copy of a compact specification the record lost, while preserving complete native installs") missingCompact
         for_ [("missing-archive", MissingArchive), ("checksum-mutation", ChangedChecksum), ("corrupt-state", CorruptState), ("private-auth", PrivateAuthorisation)] $ \(name, fault) ->
-            it (label name "refuses an incomplete or unauthorised completed-mirror view") (faultCase fault)
+            it (label name "never installs from an incomplete, contradicted or unauthorised mirror") (faultCase fault)
         it (label "missing-state" "serves the held rows of a release its record calls unfinished") unfinishedState
   where
     fixture = rubyWriteFixture "mirror-proof" ["read", "mirror", "client-install"]
@@ -216,6 +216,7 @@ faultCase fault plane = withPlatform plane $ \registry releases config -> do
         withObservedNativeProxy config{ecArgs = ["proxy", "--no-worker"]} plane $ \observed -> do
             let expected = case fault of
                     PrivateAuthorisation -> 403
+                    ChangedChecksum -> 200
                     _ -> 503
                 path = case fault of
                     MissingArchive -> rubyArchiveRoute release

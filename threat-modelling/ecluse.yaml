@@ -1773,7 +1773,7 @@ elements:
     reasonOutOfScope: ""
     text: |-
       Read C under the caller credential before reading retained state.
-      Retained fields need current target identities that prove the complete expected version. A half copy keeps its private rows, and a contradicted copy is left out.
+      Retained fields need current target identities that prove the complete expected version. Any other copy keeps its private rows, as a private release without a record does.
       Public rows describe a release only when a held file matches by SHA-256 or stronger and none contradicts. A namesake adds no file.
       Unreadable state fails closed. Confirmed absence means unmanaged content.
       Held files and retained companions remain usable during a public outage. A listing built without the public registry is marked no-store.

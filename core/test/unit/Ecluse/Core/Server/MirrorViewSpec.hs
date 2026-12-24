@@ -70,7 +70,7 @@ spec = do
             let rows = concat [cargoRecords source | value <- maybeToList managed, source <- maybeToList (snd cargoCached (manifestRaw value))]
             map fst rows `shouldBe` [RecordEntry 0]
             map snd rows `shouldBe` [value | source <- maybeToList (vdRaw original >>= snd cargoCached), (_, value) <- cargoRecords source]
-        it "restores nothing for an absent or digestless target, and withholds a conflicting one" $ do
+        it "restores nothing for an absent target, and keeps the private rows of a digestless or conflicting one" $ do
             (original, inventory) <- cargoInventory
             record <- expectRight (extendProjectRecord cargoStateFormat defaultLimits target inventory Nothing)
             current <- cargoTarget original
@@ -80,7 +80,7 @@ spec = do
             mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just noHash) `shouldBe` Right (Just noHash)
             other <- expectRight (mkHash SHA256 ("a" <> toText (replicate 63 '0')))
             let conflicting = current{vdDetails = details{pkgArtifacts = fmap (\artifact -> artifact{artHashes = [other]}) (pkgArtifacts details)}}
-            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just conflicting) `shouldBe` Right Nothing
+            mirrorVersionView cargoMirrorDocuments (pkgVersion details) record (Just conflicting) `shouldBe` Right (Just conflicting)
         it "rejects corrupt retained source facts and retains the first admitted row on re-admission" $ do
             (original, inventory) <- cargoInventory
             record <- expectRight (extendProjectRecord cargoStateFormat defaultLimits target inventory Nothing)
@@ -123,7 +123,7 @@ spec = do
             let current = VersionDoc (inventoryDetails inventory) Nothing
             mirrorVersionView pypiMirrorDocuments mirrorVersion record (Just current) `shouldBe` Right (Just current)
 
-        it "lists a half copy's private rows beside a complete copy and leaves out a contradicted one" $ do
+        it "lists the private rows of a half copy, and of a release that contradicts its record" $ do
             inventory <- mirrorSample [1, 2, 3] False "https://public.test/" "source"
             short <- mirrorSample [1, 2] False "https://private.test/" "native"
             record <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target inventory Nothing)
@@ -135,7 +135,7 @@ spec = do
             (heldRows, heldManaged) <- expectRight (mirrorProjectViews pypiMirrorDocuments revision record (Just held))
             (versions heldRows, versions heldManaged) `shouldBe` ([renderVersion mirrorVersion], [])
             (leftRows, leftManaged) <- expectRight (mirrorProjectViews pypiMirrorDocuments revision record (Just contradicting))
-            (versions leftRows, versions leftManaged) `shouldBe` ([], [])
+            (versions leftRows, versions leftManaged) `shouldBe` ([renderVersion mirrorVersion], [])
 
         it "keeps restored listing contributions packed and binds their validator to revision" $ do
             inventory <- mirrorSample [1, 2] False "https://private.test/" "source"
