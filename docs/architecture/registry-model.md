@@ -466,8 +466,7 @@ The client-facing `config.json` is local: it names Écluse's archive route and p
 
 Discovery describes download and optional API locations. It grants neither network nor credential authority.
 A checked coordinate binds published name, raw version, logical archive filename, and SHA-256 to an approved download template.
-Current source authorisation and discovery choose the address, including after durable-state restoration.
-Retained source rows cannot authorise a new host or restore an old credential destination.
+Current source authorisation and discovery choose the address on every read.
 The publication path separately checks the exact configured API authority and base path.
 Read and upload coordinates participate in the existing endpoint checks.
 Those checks preserve accepted own-store collapse and the Dredger's role-specific refusals.

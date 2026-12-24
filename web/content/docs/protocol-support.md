@@ -172,7 +172,7 @@ Build scripts and procedural macros remain allowed. Cargo blocks active `DenyIns
 The shipped `deny-external-dependencies` rule denies, at admission, a public crate whose index row names a registry other than crates.io for a normal or build dependency.
 A null registry, either crates.io spelling and development dependencies pass. Disable it or pin a crate under `mounts.cargo.rules`.
 
-Cargo mirrors retain the original admitted index row, source identity, and checksum-verified archive using durable version state.
+A Cargo mirror publishes each archive after checking it against the admitted index row's checksum.
 Native-library `links` declarations must agree. Cargo defines omitted index `links` as null.
 Target publication can reset time or yank and omit fields, so an outage listing can differ from the public one in those fields.
 Completed copies are read through `privateUpstream`, as in the other ecosystems.

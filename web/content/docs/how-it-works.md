@@ -69,12 +69,11 @@ The [Cargo protocol contract](@/docs/protocol-support.md#cargo) defines its disc
 
 1. **The listing.** For npm, PyPI, Cargo, and RubyGems non-first-party names, Écluse fetches private and public metadata in parallel.
    If the private read fails, the listing refuses with `503` or `502` rather than serving public versions alone.
-   Private versions must meet the trusted integrity floor, and managed mirror versions must also prove completion.
+   Private versions must meet the trusted integrity floor. A version the mirror holds in part lists its public files too, or only the held ones while the public registry is out.
    The policy filters public versions before the listing is merged. For npm, `dist-tags.latest` follows an admitted
    public tag, otherwise the highest admitted version, with stable versions before prereleases.
    It never exposes a private or mirror store's `latest` tag.
-2. **The artifact.** Private files use the trusted path. A managed mirror hit also requires current
-   authorisation, matching target identities, and a complete expected version. A private `404` uses current
+2. **The artifact.** Private files use the trusted path, read under the caller's credential on every request. A private `404` uses current
    public metadata and policy, and a failed private read refuses the download.
    An admitted public request delivers the file and queues a whole-version job
    when mirroring is configured. Clients verify streamed archives against checksums from admitted metadata.
@@ -91,12 +90,11 @@ Those reads rely on the client's integrity checks.
 A public/private digest conflict logs a WARNING with both digests and increments the divergence
 counter. Comparison uses complete digest sets for each shared filename and algorithm.
 Hexadecimal case does not affect agreement. Diagnostics keep the original digest spelling.
-An unmanaged private copy stays listed and readable under the existing trusted rules.
+The private copy stays listed and readable under the existing trusted rules.
 The alarm remains when a public rule denies the conflicting copy. The denied public version stays
 excluded. Only metadata that passes identity, artifact-location, and integrity checks supplies conflict evidence.
-A disagreement proves neither copy correct. An unmanaged private copy can still be served because the
-private repository is trusted to hold previously admitted or first-party content. Managed mirror
-reads must still pass their completeness checks.
+A disagreement proves neither copy correct. The private copy can still be served because the
+private repository is trusted to hold previously admitted or first-party content.
 Divergence alone never authorises Dredger to delete a version. Removing an allow does not revoke a mirrored
 version unless a named deny that applies at revocation becomes decisive. See
 [Revoking a mirrored version](@/docs/operations.md#revoking-a-mirrored-version-internal-yank).

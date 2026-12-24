@@ -13,7 +13,7 @@ reference = "/docs/how-it-works/#a-request-step-by-step"
 
 ## Private copies do not re-enter public admission {#trust}
 
-Écluse reads private packages using the caller's credentials. Private metadata must meet the trusted integrity floor. Managed mirror versions must also meet their completion checks.
+Écluse reads private packages using the caller's credentials. Private metadata must meet the trusted integrity floor.
 
 A conventional private npm artifact hit bypasses that metadata path and relies on the client's integrity verification.
 
@@ -62,6 +62,6 @@ The declaration limits package names, not callers. Registry authentication still
 
 When eligible public and private metadata disagree on digests, Écluse logs the conflict and increments its divergence counter.
 
-An unmanaged private copy can remain listed and readable because the private repository is trusted. A disagreement proves neither copy correct.
+The private copy can remain listed and readable because the private repository is trusted. A disagreement proves neither copy correct.
 
-Managed mirror checks still apply. Divergence alone never authorises cleanup.
+Divergence alone never authorises cleanup.

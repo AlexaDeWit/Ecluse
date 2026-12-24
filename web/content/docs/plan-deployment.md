@@ -24,7 +24,7 @@ A public-only deployment needs no package store, queue, or advisory database. It
 | --- | --- | --- |
 | Check advisories | An advisory store and a writable local data directory. | `pilot` to publish databases. Other roles read them. |
 | Serve private packages | A private registry read endpoint and caller credentials. | The proxy. |
-| Mirror public packages | A mirror registry, private reads, and a queue. PyPI, Cargo, and RubyGems also need durable completion state. | The proxy with its embedded worker, or separate `proxy --no-worker` and `mirror` processes. |
+| Mirror public packages | A mirror registry, private reads, and a queue. | The proxy with its embedded worker, or separate `proxy --no-worker` and `mirror` processes. |
 | Publish your packages | A publication target and the first-party names you own. | The proxy. |
 | Remove denied stored versions | A supported maintenance backend, separate credentials, and consent for each deletion target. | `dredger`. Start with a preview. |
 

@@ -173,11 +173,6 @@ implementations supply their operations through these records, alongside the
    their own, and each backend builds one directly, so `ecluse dredger --dry-run` reaches no write
    at all.
 
-`MirrorState` is a separate interface for durable managed completion evidence and retained read
-data. PyPI, Cargo and RubyGems mirrors require it, and each adapter supplies its own record format.
-It does not store package archives. Its consistency and retention requirements are described in
-[durable PyPI read data](#durable-pypi-read-data).
-
 The sweep joins actual mirror and private-cache inventories within the declared mount.
 It hands each target's selected versions to its backend once, with a callback that reassesses
 policy, consent and current inventory before each backend-owned batch. Request faults stop later
