@@ -21,7 +21,7 @@ module Ecluse.Test.CodeArtifact.Behaviour (
     documentedBehaviour,
 ) where
 
-import Network.HTTP.Types (Status, status401)
+import Network.HTTP.Types (Status, status307, status401)
 
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
 
@@ -32,7 +32,7 @@ data FileDelivery
       @check_codeartifact_pypi_simple_index_serves_a_published_wheel.py@).
       -}
       DeliveredDirectly
-    | {- | A 307 to a signed address in the region's asset bucket. Documented: \"CodeArtifact repositories are designed to
+    | {- | A redirect to a signed address in the region's asset bucket. Documented: \"CodeArtifact repositories are designed to
       always redirect the request to Amazon S3\" (@UG\/npm-auth.html@), and every format but Python and Swift needs the
       bucket (@UG\/create-s3-gateway-endpoint.html@). The status and the refusal of a second credential are reported in
       @https:\/\/github.com\/ansible-collections\/community.general\/issues\/1171@.
@@ -55,7 +55,9 @@ data PlatformGems
 data PyPIDigest
     = -- | Documented (@UG\/python-compatibility.html@) and recorded (@check_codeartifact_pypi_simple_index_serves_a_published_wheel.py@).
       DigestSha256
-    | -- | Reported once: @https:\/\/github.com\/bazel-contrib\/rules_python\/issues\/3972@.
+    | -- | SHA-512 is reported once, without saying what else is listed: @https:\/\/github.com\/bazel-contrib\/rules_python\/issues\/3972@.
+      DigestBoth
+    | -- | The same report, read the other way it can be.
       DigestSha512Only
     deriving stock (Eq, Show)
 
@@ -63,7 +65,7 @@ data PyPIDigest
 \"The retained package version is not affected by [...] adding a new asset to it\" (@UG\/repo-upstream-behavior.html@).
 -}
 data RetainedOn
-    = -- | Recorded for a tarball (@check_codeartifact_upstream_chain_resolves_through_two_hops_and_caches_in_the_front_repository.py@).
+    = -- | Assumed. The recording reads the packument and then the tarball, so it can't tell which one counted (@check_codeartifact_upstream_chain_resolves_through_two_hops_and_caches_in_the_front_repository.py@).
       RetainedOnDownload
     | -- | Assumed: the guide speaks of a version being requested, without saying a listing never is such a request.
       RetainedOnListing
@@ -72,6 +74,10 @@ data RetainedOn
 -- | One way CodeArtifact may answer.
 data Behaviour = Behaviour
     { bDelivery :: FileDelivery
+    , bRedirect :: Status
+    -- ^ The status of a redirect to the bucket. Reported as 307 for Maven, and named nowhere else.
+    , bListingRedirects :: Bool
+    -- ^ Whether a listing is redirected too. Nothing suggests it, and Écluse has to refuse it.
     , bRetainedOn :: RetainedOn
     , bExpiredLogin :: Status
     {- ^ The answer to a login that has expired. Recorded as 401 for a missing or unknown one
@@ -96,9 +102,12 @@ data Behaviour = Behaviour
     -}
     , bPlatformGems :: PlatformGems
     , bGemChecksums :: Bool
-    {- ^ Whether @\/info@ rows carry a checksum. Assumed. The guide documents the endpoint for Bundler
-    (@UG\/bundler-compatibility.html@), which reads a row without one.
+    {- ^ Whether @\/info@ rows carry a checksum. Assumed. The guide says the endpoint \"[r]eturns the version, dependency,
+    and required-Ruby-version information\" (@UG\/bundler-compatibility.html@) and names no checksum, and its clients
+    read a row without one.
     -}
+    , bDirectoryGems :: Int
+    -- ^ The most gems a repository may hold before @\/versions@ answers 400. Documented as 5,000 (@UG\/bundler-compatibility.html@).
     , bCompactSpecs :: Bool
     {- ^ Whether @quick\/Marshal.4.8@ answers. The guide lists @gem install@ as supported
     (@UG\/ruby-command-support.html@) and never names this file, which that command reads. Reported absent:
@@ -119,6 +128,8 @@ documentedBehaviour :: Ecosystem -> Behaviour
 documentedBehaviour eco =
     Behaviour
         { bDelivery = if eco == PyPI then DeliveredDirectly else DeliveredFromBucket
+        , bRedirect = status307
+        , bListingRedirects = False
         , bRetainedOn = RetainedOnDownload
         , bExpiredLogin = status401
         , bListingLags = False
@@ -129,6 +140,7 @@ documentedBehaviour eco =
         , bCompanions = False
         , bPlatformGems = PlatformsTogether
         , bGemChecksums = True
+        , bDirectoryGems = 5000
         , bCompactSpecs = False
         , bWholeCargoRows = False
         }

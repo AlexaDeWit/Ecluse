@@ -46,7 +46,7 @@ import Data.ByteString qualified as BS
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
-import Network.HTTP.Types (Header, Method, Status, hAuthorization, hContentType, hLocation, methodGet, methodHead, parseSimpleQuery, status200, status201, status307, status400, status401, status403, status404, status409, status503)
+import Network.HTTP.Types (Header, Method, Status, hAuthorization, hContentType, hLocation, methodGet, methodHead, parseSimpleQuery, status200, status201, status400, status401, status403, status404, status409, status503, statusIsRedirection)
 import Network.Wai (Application, Response, pathInfo, rawPathInfo, rawQueryString, requestHeaders, requestMethod, responseLBS, strictRequestBody)
 import Network.Wai.Handler.Warp (testWithApplication)
 
@@ -56,10 +56,11 @@ import Ecluse.Test.CodeArtifact.Format
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Wai (localhost, lookupAuth, selfBaseUrl)
 
-{- | What an administrator has made of a version. Recorded: an archived tarball answers 400 and an unlisted one still
-downloads (@check_codeartifact_archived_version_tarball_download_rejected_while_published_sibling_serves.py@,
-@check_codeartifact_unlisted_version_is_hidden_from_the_packument_but_still_downloadable.py@). Whether an archived
-version stays listed is assumed.
+{- | What an administrator has made of a version. Neither of the last two \"will [...] be included in the list of versions
+returned to package managers\", and nobody can publish an archived version again (@UG\/packages-overview.html@). Recorded
+for npm: an archived tarball answers 400 and an unlisted one still downloads
+(@check_codeartifact_archived_version_tarball_download_rejected_while_published_sibling_serves.py@,
+@check_codeartifact_unlisted_version_is_hidden_from_the_packument_but_still_downloadable.py@).
 -}
 data VersionStatus = Published | Unlisted | Archived
     deriving stock (Eq, Show)
@@ -201,12 +202,16 @@ endpoint eco behaviour gems compactSpecs storeUrl stateRef storeRef request resp
             WantsDiscovery -> pure (responseLBS status200 [(hContentType, "application/json")] (toLazy (discovery (base repository) True)))
             WantsListing package -> do
                 seen <- atomicModifyIORef' stateRef (\held -> (held{stStale = Nothing}, maybe files (\stale -> visible repository held{stFiles = Map.insert mirrorRepository stale (stFiles held)}) (stStale held)))
-                let listed = [file | file <- seen, sfPackage file == package, statusOf holdings file /= Unlisted]
+                let listed = [file | file <- seen, sfPackage file == package, statusOf holdings file == Published]
                 when (bRetainedOn behaviour == RetainedOnListing) (for_ listed (retain repository))
-                pure $
-                    if null listed && not (bAbsentIsEmpty behaviour)
-                        then refused status404 "not found"
-                        else let (contentType, listing) = renderListing eco rendering (base repository) package listed in responseLBS status200 [(hContentType, contentType)] listing
+                case renderListing eco rendering (base repository) package listed of
+                    _ | null listed && not (bAbsentIsEmpty behaviour) -> pure (refused status404 "not found")
+                    (contentType, listing)
+                        | bListingRedirects behaviour -> redirectTo (toStrict listing)
+                        | otherwise -> pure (responseLBS status200 [(hContentType, contentType)] listing)
+            WantsDirectory
+                | length (ordNub (map sfPackage files)) > bDirectoryGems behaviour -> pure (refused status400 "the repository holds too many gems")
+                | otherwise -> pure (responseLBS status200 [(hContentType, "text/plain; charset=utf-8")] (gemDirectory [file | file <- files, statusOf holdings file == Published]))
             WantsFile name | Just file <- find ((== name) . sfName) files -> do
                 when (bRetainedOn behaviour == RetainedOnDownload) (retain repository file)
                 if statusOf holdings file == Archived then pure (refused status400 "the package version status is Archived") else deliver file
@@ -231,10 +236,11 @@ endpoint eco behaviour gems compactSpecs storeUrl stateRef storeRef request resp
 
     deliver file = case bDelivery behaviour of
         DeliveredDirectly -> pure (responseLBS status200 [(hContentType, "application/octet-stream")] (toLazy (sfBytes file)))
-        DeliveredFromBucket -> do
-            let key = sha256Hex file
-            modifyIORef' storeRef (\store -> store{soObjects = Map.insert key (sfBytes file) (soObjects store)})
-            pure (responseLBS status307 [(hLocation, encodeUtf8 (storeUrl <> "/" <> key <> "?X-Amz-Expires=600&X-Amz-Signature=" <> signature key))] "")
+        DeliveredFromBucket -> redirectTo (sfBytes file)
+    redirectTo bytes = do
+        let key = hexSha256Of bytes
+        modifyIORef' storeRef (\store -> store{soObjects = Map.insert key bytes (soObjects store)})
+        pure (responseLBS (bRedirect behaviour) [(hLocation, encodeUtf8 (storeUrl <> "/" <> key <> "?X-Amz-Expires=600&X-Amz-Signature=" <> signature key))] "")
 
     rendering = Rendering (bPyPIDigest behaviour) (bRequiresPython behaviour) (bRelativeUrls behaviour) (bCompanions behaviour) (bGemChecksums behaviour) (bWholeCargoRows behaviour)
 
@@ -244,13 +250,14 @@ endpoint eco behaviour gems compactSpecs storeUrl stateRef storeRef request resp
             Right file -> atomicModifyIORef' stateRef (publish file)
 
     publish file holdings
+        | statusOf holdings file == Archived = (holdings, refused status409 "the package version is archived")
         | any (\held -> sfName held == sfName file && sfBytes held == sfBytes file) own && eco /= Npm = (holdings, accepted)
         | any conflicts own = (holdings, refused status409 "the package version already exists")
         | otherwise = (holdings{stFiles = Map.insert mirrorRepository (own <> [file]) (stFiles holdings), stStale = own <$ guard (bListingLags behaviour)}, accepted)
       where
         own = Map.findWithDefault [] mirrorRepository (stFiles holdings)
         -- UG/packages-overview.html: the same name with other content is a 409, the same content succeeds, and an npm
-        -- version takes one file ever. A PyPI version takes more files.
+        -- version takes one file ever. A PyPI version takes more files, and an archived one takes none.
         conflicts held = sfPackage held == sfPackage file && (sfName held == sfName file || (oneFileEach && sfVersion held == sfVersion file))
         oneFileEach = eco /= PyPI && not (eco == RubyGems && bPlatformGems behaviour == PlatformsTogether)
     -- The PyPI upload is recorded as 201 and npm's as 200. The others are assumed.
@@ -281,8 +288,9 @@ bucket storeRef request respond = do
         | Just bytes <- Map.lookup key (soObjects store) =
             responseLBS status200 [(hContentType, "application/octet-stream"), ("Content-Length", show (BS.length bytes)), ("ETag", "\"" <> encodeUtf8 (T.take 32 key) <> "\""), ("x-amz-request-id", "model"), ("x-amz-server-side-encryption-aws-kms-key-id", "model-key")] (toLazy bytes)
         | otherwise = xml status404 "NoSuchKey"
+    selfAddress = encodeUtf8 (selfBaseUrl request) <> rawPathInfo request <> rawQueryString request
     xml :: Status -> LByteString -> Response
-    xml status code = responseLBS status [(hContentType, "application/xml")] ("<Error><Code>" <> code <> "</Code></Error>")
+    xml status code = responseLBS status ((hContentType, "application/xml") : [(hLocation, selfAddress) | statusIsRedirection status]) ("<Error><Code>" <> code <> "</Code></Error>")
 
 {- | The public registry for one format, anonymous and complete, whose files change under the test and which answers
 503 to everything while switched off. Its gems' compact specifications are read by gem filename.
@@ -301,5 +309,6 @@ publicRegistry eco up filesRef compactSpecs request respond = do
                 WantsDiscovery -> found "application/json" (toLazy (discovery base False))
                 WantsListing package | listed@(_ : _) <- filter ((== package) . sfPackage) files -> uncurry found (renderListing eco faithful base package listed)
                 WantsFile name | Just file <- find ((== name) . sfName) files -> found "application/octet-stream" (toLazy (sfBytes file))
+                WantsDirectory -> found "text/plain; charset=utf-8" (gemDirectory files)
                 WantsCompactSpec name | Just bytes <- Map.lookup name compactSpecs -> found "application/octet-stream" (toLazy bytes)
                 _ -> missing

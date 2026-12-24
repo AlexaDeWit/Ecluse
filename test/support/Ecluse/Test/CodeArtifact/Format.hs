@@ -17,6 +17,7 @@ module Ecluse.Test.CodeArtifact.Format (
     faithful,
     renderListing,
     discovery,
+    gemDirectory,
 
     -- * Publishing
     decodePublication,
@@ -35,7 +36,7 @@ import Network.Wai (Request, pathInfo, requestHeaders, requestMethod)
 import Network.Wai.Parse (FileInfo (fileContent, fileName))
 
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
-import Ecluse.Test.CodeArtifact.Behaviour (PyPIDigest (DigestSha256, DigestSha512Only))
+import Ecluse.Test.CodeArtifact.Behaviour (PyPIDigest (DigestBoth, DigestSha256, DigestSha512Only))
 import Ecluse.Test.Package (hexSha256Of, hexSha512Of, sriSha512Of)
 import Ecluse.Test.Registry.Cargo.Fixtures (cargoShard, cargoViewDiscovery)
 import Ecluse.Test.Registry.Cargo.Reference (UploadFrame (..), referenceUpload)
@@ -63,6 +64,7 @@ data Wanted
     | WantsCompactSpec Text
     | WantsCompanion Text
     | WantsDiscovery
+    | WantsDirectory
     | WantsNothing
     deriving stock (Eq, Show)
 
@@ -76,6 +78,7 @@ wanted eco files segments = case (eco, dropWhileEnd T.null segments) of
     (Cargo, ["config.json"]) -> WantsDiscovery
     (Cargo, ["crates", _, _, file]) -> WantsFile file
     (Cargo, shard@(_ : _)) -> maybe WantsNothing WantsListing (find ((== T.intercalate "/" shard) . cargoShard) (ordNub (map sfPackage files)))
+    (RubyGems, ["versions"]) -> WantsDirectory
     (RubyGems, ["info", package]) -> WantsListing package
     (RubyGems, ["gems", file]) -> WantsFile file
     (RubyGems, ["quick", "Marshal.4.8", file]) -> maybe WantsNothing (WantsCompactSpec . (<> ".gem")) (T.stripSuffix ".gemspec.rz" file)
@@ -126,6 +129,7 @@ renderListing eco rendering base package files = case eco of
     pypiUrl file = (if rRelativeUrls rendering then "" else base <> "/simple/" <> package <> "/") <> sfVersion file <> "/" <> sfName file
     pypiHashes file = case rDigest rendering of
         DigestSha256 -> object ["sha256" .= sha256Hex file]
+        DigestBoth -> object ["sha256" .= sha256Hex file, "sha512" .= hexSha512Of (sfBytes file)]
         DigestSha512Only -> object ["sha512" .= hexSha512Of (sfBytes file)]
     cargoRow = \case
         Object row | not (rWholeCargoRows rendering) -> Object (KeyMap.filterWithKey (\key _ -> key `elem` ["name", "vers", "deps", "cksum", "features", "yanked"]) row)
@@ -139,6 +143,12 @@ renderListing eco rendering base package files = case eco of
 -- | Cargo's @config.json@ for a registry whose files and publication sit beneath one root.
 discovery :: Text -> Bool -> ByteString
 discovery base = cargoViewDiscovery base (Just base)
+
+-- | The Compact Index's @\/versions@ file: each gem's releases on one row, which ends in a digest of its @\/info@ file.
+gemDirectory :: [StoredFile] -> LByteString
+gemDirectory files = encodeUtf8 ("created_at: 2026-01-01T00:00:00Z\n---\n" <> T.unlines (map row (ordNub (map sfPackage files))))
+  where
+    row package = T.unwords [package, T.intercalate "," [T.takeWhile (/= ' ') release | StoredFile{sfPackage = held, sfRow = String release} <- files, held == package], T.take 32 (hexSha256Of (encodeUtf8 package))]
 
 with :: [(Key.Key, Value)] -> Value -> Value
 with fields = \case

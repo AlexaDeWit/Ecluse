@@ -15,12 +15,14 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian)
+import Katip (Environment (Environment), LogEnv, closeScribes)
 import Network.HTTP.Client (defaultManagerSettings, newManager)
-import Network.HTTP.Types (Status, hAuthorization, hCookie, methodGet, methodHead, status200, status401, status403, status404, status500, status502, status503)
+import Network.HTTP.Types (Status, hAuthorization, hCookie, methodGet, methodHead, status200, status302, status307, status308, status401, status403, status404, status500, status502, status503)
 import Network.Wai (Application, Request (requestHeaders))
 import Network.Wai.Handler.Warp (testWithApplication)
 import Network.Wai.Test (SResponse (simpleBody, simpleStatus), defaultRequest)
 import Test.Hspec
+import UnliftIO (bracket)
 
 import Ecluse.Composition (PublishTarget (..))
 import Ecluse.Composition.Worker (workerPolicies)
@@ -28,14 +30,21 @@ import Ecluse.Config.Target (storePresentation)
 import Ecluse.Config.Types (StoreTag (TagCodeArtifact))
 import Ecluse.Core.Credential (AuthToken (AuthToken), mkSecret, staticProvider)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems), ecosystemName)
-import Ecluse.Core.Queue (MirrorQueue (receive))
+import Ecluse.Core.Package (mkPackageName)
+import Ecluse.Core.Queue (DeliveryBudget (..), MirrorJob (..), MirrorQueue (ack, enqueue, receive), QueueMessage (msgJob, msgReceipt), defaultDeliveryBudget)
+import Ecluse.Core.Registry.PyPI.Project (FileCoordinate (fcVersion), fileCoordinate)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Rule (AllowByIdentity))
+import Ecluse.Core.Security (Limits (maxMirrorArtifactBytes))
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Context (PackumentDeps (..))
 import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit), withPrivateFileStore)
+import Ecluse.Core.Version (Version, mkVersion)
+import Ecluse.Runtime.Log (DdContext (DdContext), LogFormat (JsonLog), LogLevel (InfoLevel), newLogEnv)
 import Ecluse.Runtime.Server (application, mkServerConfig)
-import Ecluse.Server.Pipeline.TestSupport (getPathWith, newTestEnvWithQueue, requestAt)
+import Ecluse.Runtime.Telemetry (telemetryDisabled)
+import Ecluse.Runtime.Test.Support (newTestEnvLogging)
+import Ecluse.Server.Pipeline.TestSupport (getPathWith, requestAt)
 import Ecluse.Service (mountBindingFor, runWorker)
 import Ecluse.Test.CodeArtifact
 import Ecluse.Test.CodeArtifact.Behaviour
@@ -45,7 +54,8 @@ import Ecluse.Test.Contract.PackageStore (PackageStoreArtifact (..), PackageStor
 import Ecluse.Test.Contract.PackageStore.Cargo.Fixtures qualified as CargoStore
 import Ecluse.Test.Contract.PackageStore.PyPI.Fixtures qualified as PyPIStore
 import Ecluse.Test.Deadline (withSweeper)
-import Ecluse.Test.Package (hexSha256Of, sriSha512Of)
+import Ecluse.Test.Log (captureStdout, lineMessage, newTestLogEnv)
+import Ecluse.Test.Package (hexSha256Of, hexSha512Of, sriSha512Of)
 import Ecluse.Test.Poll (runUntil)
 import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Registry.Cargo.Fixtures (CargoCrate (..), CargoRelease (releaseCrate), cargoIndexRecord, cargoShard)
@@ -67,8 +77,8 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                     let files = fxFiles (mdFixture model)
                     online <- mdProxy model
                     install model online `shouldReturn` allOf files
-                    mdWork model
-                    map sfName <$> heldFiles (mdService model) mirrorRepository >>= (`shouldMatchList` map sfName files)
+                    mdWork model `shouldReturn` []
+                    mirrorShouldHold model files
                     writeIORef (mdPublicUp model) False
                     offline <- mdProxy model
                     install model offline `shouldReturn` allOf files
@@ -87,16 +97,17 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                     let files = fxFiles (mdFixture model)
                     online <- mdProxy model
                     install model online `shouldReturn` allOf files
-                    mdWork model
+                    mdWork model `shouldReturn` []
+                    mirrorShouldHold model files
                     again <- mdProxy model
                     install model again `shouldReturn` allOf files
-                    mdWork model
+                    mdWork model `shouldReturn` []
                     writeIORef (mdPublicUp model) False
                     offline <- mdProxy model
                     install model offline `shouldReturn` allOf files
 
-        it (identified "half" Nothing ("lists what a half-mirrored " <> named <> " package holds while the public registry is off, and never calls the rest absent")) $
-            withModel eco (documentedBehaviour eco) $ \model -> do
+        for_ (halfUnder eco) $ \(variant, behaviour) -> it (identified "half" variant ("lists what a half-mirrored " <> named <> " package holds while the public registry is off, and never calls the rest absent")) $
+            withModel eco behaviour $ \model -> do
                 let files = fxFiles (mdFixture model)
                     held = take 1 files
                 seedMirror (mdService model) held
@@ -109,8 +120,8 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                 writeIORef (mdPublicUp model) True
                 online <- mdProxy model
                 install model online `shouldReturn` allOf files
-                mdWork model
-                map sfName <$> heldFiles (mdService model) mirrorRepository >>= (`shouldMatchList` map sfName files)
+                mdWork model `shouldReturn` []
+                mirrorShouldHold model files
 
         for_ [("401", status401), ("403", status403)] $ \(answer, refusal) ->
             it (identified "expired-login" (Just answer) ("refuses a " <> named <> " client whose login expired, and never reads the public registry in its place")) $
@@ -124,7 +135,7 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                     install model app `shouldReturn` Left passedOn
                     for_ files $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` passedOn
 
-        for_ [("refused", status403, status502), ("absent", status404, status502), ("failing", status500, status503), ("throttled", status503, status503)] $ \(failure, answer, expected) ->
+        for_ [("refused", status403, status502), ("absent", status404, status502), ("failing", status500, status503), ("throttled", status503, status503), ("redirecting", status307, status502)] $ \(failure, answer, expected) ->
             it (identified "bucket" (Just failure) ("fails a " <> named <> " download the bucket answers badly, and recovers with the bucket")) $
                 withModel eco (documentedBehaviour eco){bDelivery = DeliveredFromBucket} $ \model -> do
                     let files = fxFiles (mdFixture model)
@@ -135,25 +146,79 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                     failStore (mdService model) Nothing
                     install model app `shouldReturn` allOf files
 
-        it (identified "archived" Nothing ("fails the download of an archived " <> named <> " version, and never serves the public copy in its place")) $
+        -- npm's file address needs no listing. The other formats find a file through its row, which either status hides. Écluse
+        -- can't tell such a version from one the repository never held, so the public copy is judged by the rules.
+        it (identified "archived" Nothing ("reads an archived " <> named <> " version as " <> (if eco == Npm then "a failed download" else "one the repository does not hold") <> ", and never calls it absent with the public registry off")) $
             withModel eco (documentedBehaviour eco) $ \model -> do
                 let files = fxFiles (mdFixture model)
                     archived = take 1 files
+                    answers app expected = for_ archived $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` expected
                 seedMirror (mdService model) files
                 for_ archived $ \file -> setVersionStatus (mdService model) (sfPackage file) (sfVersion file) Archived
-                app <- mdProxy model
-                for_ archived $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` status502
+                online <- mdProxy model
+                answers online (if eco == Npm then status502 else status200)
+                -- The repository takes no new copy of it, so the job that download queued can't finish.
+                unfinished <- mdWork model
+                null unfinished `shouldBe` (eco == Npm)
+                writeIORef (mdPublicUp model) False
+                offline <- mdProxy model
+                answers offline (if eco == Npm then status502 else status503)
 
-        -- npm's file address needs no listing. The other formats find a file through its row, which an administrator has hidden.
-        it (identified "unlisted" Nothing ("never calls an unlisted " <> named <> " version a lock file names absent, with the public registry off")) $
+        it (identified "unlisted" Nothing ("downloads an unlisted " <> named <> " version a lock file names, and never calls it absent with the public registry off")) $
             withModel eco (documentedBehaviour eco) $ \model -> do
                 let files = fxFiles (mdFixture model)
                     unlisted = take 1 files
                 seedMirror (mdService model) files
                 for_ unlisted $ \file -> setVersionStatus (mdService model) (sfPackage file) (sfVersion file) Unlisted
-                writeIORef (mdPublicUp model) False
+                for_ [(True, status200), (False, if eco == Npm then status200 else status503)] $ \(up, expected) -> do
+                    writeIORef (mdPublicUp model) up
+                    app <- mdProxy model
+                    for_ unlisted $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` expected
+
+        it (identified "listing-redirect" Nothing ("refuses to follow a " <> named <> " listing to the bucket")) $
+            withModel eco (documentedBehaviour eco){bListingRedirects = True} $ \model -> do
+                seedMirror (mdService model) (fxFiles (mdFixture model))
                 app <- mdProxy model
-                for_ unlisted $ \file -> simpleStatus <$> getPathWith [clientLogin eco] (filePath eco file) app `shouldReturn` (if eco == Npm then status200 else status503)
+                install model app `shouldReturn` Left status502
+                storeRequests (mdService model) `shouldReturn` []
+
+    it (caseLabel "integration/codeartifact-model/signed-address" "never logs or returns the signed address of a file, and logs each failure at the bucket") $ do
+        logged <- captureStdout . bracket (newLogEnv JsonLog InfoLevel (DdContext "ecluse" Nothing Nothing Nothing) (Environment "test")) (void . closeScribes) $ \logEnv ->
+            withModelLogging logEnv RubyGems (documentedBehaviour RubyGems) $ \model -> do
+                let files = fxFiles (mdFixture model)
+                seedMirror (mdService model) files
+                app <- mdProxy model
+                install model app `shouldReturn` allOf files
+                failStore (mdService model) (Just status403)
+                for_ files $ \file -> for_ [filePath RubyGems file, compactSpecPath (sfName file)] $ \path -> do
+                    response <- getPathWith [clientLogin RubyGems] path app
+                    decodeUtf8 (simpleBody response) `shouldSatisfy` (not . T.isInfixOf "X-Amz")
+        logged `shouldSatisfy` (not . T.isInfixOf "X-Amz")
+        length (filter ((== Just "the private registry's file store answered 403, so the read failed") . lineMessage) (T.lines logged)) `shouldSatisfy` (> 1)
+
+    -- With no digest both registries publish, nothing proves the two releases are one, so the private one stays as it is.
+    it (caseLabel "integration/codeartifact-model/half-without-shared-digest" "keeps a half copy as it stands while the two registries share no digest, and completes it from the job that made it") $
+        withModel PyPI (documentedBehaviour PyPI){bPyPIDigest = DigestSha512Only} $ \model -> do
+            let files = fxFiles (mdFixture model)
+                held = take 1 files
+            seedMirror (mdService model) held
+            half <- mdProxy model
+            install model half `shouldReturn` allOf held
+            mdRequeue model
+            mdWork model `shouldReturn` []
+            mirrorShouldHold model files
+            -- That download froze the half copy in the read repository, as the retained cases describe.
+            for_ held $ \file -> dropFromReadRepository (mdService model) (sfPackage file) (sfVersion file)
+            whole <- mdProxy model
+            install model whole `shouldReturn` allOf files
+
+    it (caseLabel "integration/codeartifact-model/too-many-gems" "refuses gem discovery when the repository holds more gems than its directory lists, with the public registry up and off") $
+        withModel RubyGems (documentedBehaviour RubyGems){bDirectoryGems = 0} $ \model -> do
+            seedMirror (mdService model) (fxFiles (mdFixture model))
+            for_ [True, False] $ \up -> do
+                writeIORef (mdPublicUp model) up
+                app <- mdProxy model
+                install model app `shouldReturn` Left status502
 
     it (caseLabel "integration/codeartifact-model/companion" "reads a private file's metadata companion from the bucket, sending it no login, with the public registry off") $
         withModel PyPI (documentedBehaviour PyPI){bDelivery = DeliveredFromBucket, bCompanions = True} $ \model -> do
@@ -178,8 +243,8 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
                 seedMirror (mdService model) early
                 during <- mdProxy model
                 install model during `shouldReturn` allOf files
-                mdWork model
-                map sfName <$> heldFiles (mdService model) mirrorRepository >>= (`shouldMatchList` map sfName files)
+                mdWork model `shouldReturn` []
+                mirrorShouldHold model files
                 heldFiles (mdService model) readRepository `shouldReturn` early
                 afterwards <- mdProxy model
                 install model afterwards `shouldReturn` allOf files
@@ -196,12 +261,13 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
             let files = fxFiles (mdFixture model)
             online <- mdProxy model
             install model online `shouldReturn` allOf files
-            mdWork model
+            -- The other platforms never get in, so no job for the version finishes.
+            mdWork model >>= (`shouldSatisfy` not . null)
             held <- heldFiles (mdService model) mirrorRepository
             length held `shouldBe` 1
             again <- mdProxy model
             install model again `shouldReturn` allOf files
-            mdWork model
+            mdWork model >>= (`shouldSatisfy` not . null)
             heldFiles (mdService model) mirrorRepository `shouldReturn` held
             writeIORef (mdPublicUp model) False
             offline <- mdProxy model
@@ -221,7 +287,7 @@ spec = describe "a CodeArtifact modelled from its documentation" $ do
             let files = fxFiles (mdFixture model)
             online <- mdProxy model
             install model online `shouldReturn` allOf files
-            mdWork model
+            mdWork model `shouldReturn` []
             modifyIORef' (mdPublicFiles model) (map yanked)
             for_ [(True, True), (False, False)] $ \(up, marked) -> do
                 writeIORef (mdPublicUp model) up
@@ -242,7 +308,13 @@ deliveries :: Ecosystem -> [(Text, Behaviour)]
 deliveries eco =
     [ ("direct", (documentedBehaviour eco){bDelivery = DeliveredDirectly})
     , ("bucket", (documentedBehaviour eco){bDelivery = DeliveredFromBucket})
+    , ("bucket-302", (documentedBehaviour eco){bDelivery = DeliveredFromBucket, bRedirect = status302})
+    , ("bucket-308", (documentedBehaviour eco){bDelivery = DeliveredFromBucket, bRedirect = status308})
     ]
+
+-- The digests a half copy can still be matched to its public release by.
+halfUnder :: Ecosystem -> [(Maybe Text, Behaviour)]
+halfUnder eco = (Nothing, documentedBehaviour eco) : [(Just "sha256-and-sha512", (documentedBehaviour eco){bPyPIDigest = DigestBoth}) | eco == PyPI]
 
 -- One change from the documented answers at a time, then every change at once.
 openQuestions :: Ecosystem -> [(Text, Behaviour)]
@@ -255,7 +327,8 @@ openQuestions eco = [(name, change (documentedBehaviour eco)) | (name, change) <
             <> case eco of
                 Npm -> []
                 PyPI ->
-                    [ ("sha512-only", \behaviour -> behaviour{bPyPIDigest = DigestSha512Only})
+                    [ ("sha256-and-sha512", \behaviour -> behaviour{bPyPIDigest = DigestBoth})
+                    , ("sha512-only", \behaviour -> behaviour{bPyPIDigest = DigestSha512Only})
                     , ("requires-python-lost", \behaviour -> behaviour{bRequiresPython = False})
                     , ("companions", \behaviour -> behaviour{bCompanions = True})
                     , ("absolute-urls", \behaviour -> behaviour{bRelativeUrls = False})
@@ -297,12 +370,17 @@ data Model = Model
     , mdPublicFiles :: IORef [StoredFile]
     , mdProxy :: IO Application
     -- ^ A proxy that remembers no listing of an earlier one, over the queue they all share.
-    , mdWork :: IO ()
-    -- ^ Run the mirror worker until it has taken every queued job.
+    , mdWork :: IO [MirrorJob]
+    -- ^ Run the mirror worker over every queued job, delivering each as often as a durable queue does. The jobs left never finished.
+    , mdRequeue :: IO ()
+    -- ^ Queue the mirror job of each release the public registry lists.
     }
 
 withModel :: Ecosystem -> Behaviour -> (Model -> IO a) -> IO a
-withModel eco behaviour action = do
+withModel eco behaviour action = newTestLogEnv >>= \logEnv -> withModelLogging logEnv eco behaviour action
+
+withModelLogging :: LogEnv -> Ecosystem -> Behaviour -> (Model -> IO a) -> IO a
+withModelLogging logEnv eco behaviour action = do
     fixture <- fixtureFor eco
     adapter <- requiredAdapter eco
     rules <- prepare inertRuleDeps [atDefaultPrecedence (AllowByIdentity (fxPackage fixture))]
@@ -317,6 +395,8 @@ withModel eco behaviour action = do
                 deps =
                     original
                         { pdMountBaseUrl = mountBase eco
+                        , -- The bound is the worker's own. A proxy that applied it to a read would fail every file here.
+                          pdLimits = (pdLimits original){maxMirrorArtifactBytes = 1}
                         , pdEgressUrl = Right . loopbackRegistryUrl
                         , pdUpstreams = withPrivateFileStore ["http://" <> caStoreHost service] (pdUpstreams original)
                         }
@@ -330,12 +410,44 @@ withModel eco behaviour action = do
                         , ptUsername = Nothing
                         , ptCredentials = staticProvider (AuthToken (mkSecret workerToken) Nothing)
                         }
-                work = do
+                newEnv jobs = newTestEnvLogging deadlines logEnv jobs (manager, manager) telemetryDisabled
+                DeliveryBudget deliveries' = defaultDeliveryBudget
+                work = deliver deliveries'
+                deliver left = do
+                    unfinished <- workOnce
+                    if null unfinished || left <= 1
+                        then pure unfinished
+                        else traverse_ (enqueue queue >=> (`shouldBe` Right ())) unfinished >> deliver (left - 1)
+                workOnce = do
                     idle <- newIORef False
-                    let observed = queue{receive = receive queue >>= \taken -> taken <$ when (either (const False) null taken) (writeIORef idle True)}
-                    env <- newTestEnvWithQueue deadlines observed manager
+                    taken <- newIORef Map.empty
+                    let observed =
+                            queue
+                                { receive =
+                                    receive queue >>= \batch -> do
+                                        for_ batch . traverse_ $ \message -> modifyIORef' taken (Map.insert (msgReceipt message) (msgJob message))
+                                        when (either (const False) null batch) (writeIORef idle True)
+                                        pure batch
+                                , ack = \receipt -> modifyIORef' taken (Map.delete receipt) >> ack queue receipt
+                                }
+                    env <- newEnv observed
                     runUntil 30_000_000 5_000 (runWorker (workerPolicies env bindings [target] 1_048_576) env) (readIORef idle)
-            action (Model eco fixture service up published (application (mkServerConfig bindings) <$> newTestEnvWithQueue deadlines queue manager) work)
+                    Map.elems <$> readIORef taken
+                requeue = do
+                    versions <- (\files -> Map.fromList [(sfVersion file, jobVersionOf eco file) | file <- files]) <$> readIORef published
+                    for_ versions $ \version -> enqueue queue (MirrorJob (mkPackageName eco Nothing (fxPackage fixture)) version Nothing Nothing) `shouldReturn` Right ()
+            action (Model eco fixture service up published (application (mkServerConfig bindings) <$> newEnv queue) work requeue)
+
+-- A PyPI job names the release as its files' names normalise it.
+jobVersionOf :: Ecosystem -> StoredFile -> Version
+jobVersionOf eco file
+    | eco == PyPI, Just coordinate <- fileCoordinate (mkPackageName PyPI Nothing (sfPackage file)) (sfName file) = fcVersion coordinate
+    | otherwise = mkVersion eco (sfVersion file)
+
+mirrorShouldHold :: Model -> [StoredFile] -> IO ()
+mirrorShouldHold model files = do
+    held <- heldFiles (mdService model) mirrorRepository
+    map sfName held `shouldMatchList` map sfName files
 
 mountBase :: Ecosystem -> Text
 mountBase eco = "http://ecluse.test/" <> ecosystemName eco
@@ -348,21 +460,37 @@ allOf :: [StoredFile] -> Installed
 allOf files = Right (Map.fromList [(sfName file, status200) | file <- files])
 
 install :: Model -> Application -> IO Installed
-install model app = do
+install model app
+    | mdEcosystem model /= RubyGems = installNamed (const True)
+    | otherwise = do
+        -- @gem install@ and Bundler read the directory first, and look no further for a release it doesn't name.
+        directory <- fetch "/rubygems/versions"
+        if simpleStatus directory /= status200
+            then pure (Left (simpleStatus directory))
+            else installNamed (`elem` [package <> "-" <> release <> ".gem" | row <- T.lines (decodeUtf8 (simpleBody directory)), [package, releases] <- [take 2 (words row)], release <- T.splitOn "," releases])
+  where
+    fetch = fetchFrom model app
+    installNamed = installListed model app
+
+installListed :: Model -> Application -> (Text -> Bool) -> IO Installed
+installListed model app named = do
     listing <- fetch (listingPath (mdEcosystem model) (fxPackage (mdFixture model)))
     if simpleStatus listing /= status200
         then pure (Left (simpleStatus listing))
         else do
             listed <- maybe (fail ("unreadable listing: " <> show (simpleBody listing))) pure (listedFiles (mdEcosystem model) (toStrict (simpleBody listing)))
-            Right . Map.fromList <$> forM listed download
+            Right . Map.fromList <$> forM (filter (named . lfName) listed) download
   where
-    fetch path = getPathWith [clientLogin (mdEcosystem model)] path app
+    fetch = fetchFrom model app
     download listed = do
         response <- fetch (lfPath listed)
         when (simpleStatus response == status200) $ lfVerifies listed (toStrict (simpleBody response)) `shouldBe` True
         -- @gem install@ reads the specification before the gem.
         specification <- maybe (pure status200) (fmap simpleStatus . fetch) (lfSpecification listed)
         pure (lfName listed, if specification == status200 then simpleStatus response else specification)
+
+fetchFrom :: Model -> Application -> ByteString -> IO SResponse
+fetchFrom model app path = getPathWith [clientLogin (mdEcosystem model)] path app
 
 withLogin :: Ecosystem -> Request
 withLogin eco = defaultRequest{requestHeaders = [clientLogin eco]}
@@ -391,7 +519,7 @@ listedFiles eco bytes = case eco of
             address <- textAt "url" fields
             hashes <- objectAt "hashes" fields
             let absolute = if "http" `T.isPrefixOf` address then address else mountBase PyPI <> "/simple/contract-package/" <> address
-            fileAt absolute (\content -> and [digest == String (hexSha256Of content) | Just digest <- [KeyMap.lookup "sha256" hashes]])
+            fileAt absolute (\content -> not (KeyMap.null hashes) && and [digest == String (digestOf content) | (algorithm, digestOf) <- [("sha256", hexSha256Of), ("sha512", hexSha512Of)], Just digest <- [KeyMap.lookup algorithm hashes]])
     Cargo ->
         forM (filter (not . T.null) (T.lines (decodeUtf8 bytes))) $ \line -> do
             row <- decode (encodeUtf8 line)
@@ -405,7 +533,7 @@ listedFiles eco bytes = case eco of
                 stem = "ecluse-fixture-platform-" <> release
             checksum <- listToMaybe (mapMaybe (T.stripPrefix "checksum:") (T.splitOn "," (T.drop 1 (T.dropWhile (/= '|') fields))))
             file <- fileAt (mountBase RubyGems <> "/gems/" <> stem <> ".gem") ((== checksum) . hexSha256Of)
-            pure file{lfSpecification = Just ("/rubygems/quick/Marshal.4.8/" <> encodeUtf8 stem <> ".gemspec.rz")}
+            pure file{lfSpecification = Just (compactSpecPath (stem <> ".gem"))}
   where
     document = decode (toLazy bytes)
     fileAt address verifies = do
@@ -419,6 +547,9 @@ listedFiles eco bytes = case eco of
     textAt key fields = case KeyMap.lookup key fields of
         Just (String found) -> Just found
         _ -> Nothing
+
+compactSpecPath :: Text -> ByteString
+compactSpecPath gem = "/rubygems/quick/Marshal.4.8/" <> encodeUtf8 (fromMaybe gem (T.stripSuffix ".gem" gem)) <> ".gemspec.rz"
 
 listingPath :: Ecosystem -> Text -> ByteString
 listingPath eco package = encodeUtf8 $ case eco of
