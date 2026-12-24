@@ -4,12 +4,6 @@
 
 -- | npm wire types shared by tree decoding and typed extraction during packing.
 module Ecluse.Core.Registry.Npm.Wire (
-    -- * Shared scalars
-    Person (..),
-    personFromFields,
-    License (..),
-    licenseFromFields,
-
     -- * The @dist@ object
     Dist (..),
     distFields,
@@ -22,57 +16,16 @@ module Ecluse.Core.Registry.Npm.Wire (
 
 import Data.Aeson (
     FromJSON (parseJSON),
-    Value (Bool, Object, String),
+    Value (Bool, String),
     withObject,
     (.!=),
     (.:),
     (.:?),
  )
 
-import Ecluse.Core.Json.Lenient (lenientOptional, typeMismatchOneOf)
+import Ecluse.Core.Json.Lenient (lenientOptional)
 import Ecluse.Core.Package (Availability (Available, Deprecated))
 import Ecluse.Core.Registry.Npm.DependencySource (ExternalDependency, externalDependencyOf)
-
--- | A publisher or contributor. Packed person strings stay verbatim in 'personName'.
-data Person = Person
-    { personName :: Text
-    -- ^ The name, or the whole packed string as sent.
-    , personEmail :: Maybe Text
-    , personUrl :: Maybe Text
-    }
-    deriving stock (Eq, Ord, Show)
-
-instance FromJSON Person where
-    parseJSON = \case
-        String name -> pure (Person name Nothing Nothing)
-        Object o ->
-            personFromFields (o .:? "name") (o .:? "email") (o .:? "url")
-        other -> typeMismatchOneOf "Person (object or string)" other
-
--- | Apply the person defaults to fields validated by the tree or packed read.
-personFromFields :: (Applicative f) => f (Maybe Text) -> f (Maybe Text) -> f (Maybe Text) -> f Person
-personFromFields name email url = Person . fromMaybe "" <$> name <*> email <*> url
-{-# INLINE personFromFields #-}
-
--- | A declared license, in npm's modern string form or its legacy object form.
-data License
-    = -- | An SPDX expression or identifier (@"MIT"@, @"(MIT OR Apache-2.0)"@).
-      LicenseSpdx Text
-    | -- | The legacy @{type, url?}@ object: a license name and a URL to its text.
-      LicenseObject Text (Maybe Text)
-    deriving stock (Eq, Ord, Show)
-
-instance FromJSON License where
-    parseJSON = \case
-        String spdx -> pure (LicenseSpdx spdx)
-        Object o ->
-            licenseFromFields (o .:? "type") (o .:? "url")
-        other -> typeMismatchOneOf "License (object or string)" other
-
--- | Apply the legacy licence default to validated fields without requiring an object.
-licenseFromFields :: (Applicative f) => f (Maybe Text) -> f (Maybe Text) -> f License
-licenseFromFields kind url = LicenseObject . fromMaybe "" <$> kind <*> url
-{-# INLINE licenseFromFields #-}
 
 -- | Artifact coordinates and digests that serving and mirroring preserve.
 data Dist = Dist
@@ -113,7 +66,6 @@ data VersionManifest = VersionManifest
     -- ^ Abbreviated form only. 'Nothing' in the full form, where 'vmScripts' carries it.
     , vmScripts :: Map Text Text
     -- ^ The @scripts@ map, lifecycle name to command, empty when absent.
-    , vmLicense :: Maybe License
     , vmExternalDependency :: Maybe ExternalDependency
     -- ^ The installable dependency a client would fetch from outside the registry, read as 'externalDependencyOf' reads it.
     }
@@ -128,7 +80,6 @@ instance FromJSON VersionManifest where
             <*> (availability <$> o .:? "deprecated")
             <*> o .:? "hasInstallScript"
             <*> o .:? "scripts" .!= mempty
-            <*> o .:? "license"
             <*> pure (externalDependencyOf o)
 
 -- | Only a nonempty string or @true@ declares deprecation. Other values remain available.

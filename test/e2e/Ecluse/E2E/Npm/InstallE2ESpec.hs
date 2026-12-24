@@ -10,6 +10,7 @@ module Ecluse.E2E.Npm.InstallE2ESpec (nativeInstallationContract) where
 import Data.Aeson (Value (Object, String))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import System.FilePath ((</>))
 
@@ -31,6 +32,7 @@ import Ecluse.E2E.Fixtures.Npm (
     headPkg,
     latestPkg,
     mirrorAuthorFields,
+    mirrorFunding,
     mirrorOmittedAuthorFields,
     mirrorPkg,
     mirrorRegistryDistFields,
@@ -127,7 +129,11 @@ scenarios recorder = do
                 let name = psName mirrorPkg
                     ver = psVersion mirrorPkg
                 verdaccioHasVersionNow e2e name ver `shouldReturn` False
-                void $ npmInstall e2e (name <> "@" <> ver) >>= shouldSucceedThroughProxy e2e
+                locked <- withNpmProject e2e $ \project -> do
+                    void $ npmInstallIn project (name <> "@" <> ver) >>= shouldSucceedThroughProxy e2e
+                    installedTree e2e project
+                -- npm copies the listing's funding into the lockfile, so a moved project's lockfile keeps it.
+                lockedFunding locked `shouldBe` Map.singleton ("node_modules/" <> name) mirrorFunding
                 verdaccioHasVersion e2e name ver `shouldReturn` True
                 stored <- verdaccioVersionObject e2e name ver
                 stored `shouldSatisfy` isJust

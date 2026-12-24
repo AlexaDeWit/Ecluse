@@ -16,6 +16,7 @@ module Ecluse.E2E.Fixtures.Npm (
     externalDependencyPkg,
     mirrorPkg,
     mirrorAuthorFields,
+    mirrorFunding,
     mirrorOmittedAuthorFields,
     mirrorRegistryFields,
     mirrorRegistryDistFields,
@@ -139,9 +140,14 @@ mirrorAuthorFields =
     , "bin" .= object ["e2e-mirror" .= ("index.js" :: Text)]
     , "engines" .= object ["node" .= (">=18" :: Text)]
     , "license" .= ("MIT" :: Text)
+    , "funding" .= mirrorFunding
     , "scripts" .= object ["test" .= ("node -e \"\"" :: Text)]
     , "deprecated" .= deprecationNotice
     ]
+
+-- | The funding entry 'mirrorPkg' declares, which npm copies into the lockfile.
+mirrorFunding :: Value
+mirrorFunding = object ["type" .= ("opencollective" :: Text), "url" .= ("https://opencollective.example/e2e-mirror" :: Text)]
 
 -- | Authored data deliberately omitted from the supported metadata representation.
 mirrorOmittedAuthorFields :: [Pair]

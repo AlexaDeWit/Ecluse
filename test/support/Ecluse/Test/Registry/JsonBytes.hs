@@ -76,8 +76,10 @@ genPackumentBytes = render <$> objectOf (Gen.list (Range.linear 0 7) member)
     fieldValue name = case name of
         "dist" -> objectOf (Gen.list (Range.linear 0 6) ((,) <$> genKey ["tarball", "shasum", "integrity", "signatures", "attestations", "fileCount", "unpackedSize"] <*> genValue ["keyid", "sig", "url", "provenance", "predicateType"] 3))
         "_npmUser" -> Gen.frequency [(1, genString), (2, objectOf (Gen.list (Range.linear 0 3) ((,) <$> genKey ["name", "email", "url"] <*> genScalar)))]
+        "funding" -> Gen.frequency [(1, genString), (1, genFunding), (2, arrayOf (Gen.list (Range.linear 0 3) (Gen.choice [genString, genFunding])))]
         "dependencies" -> objectOf (Gen.list (Range.linear 0 4) ((,) <$> genKey ["dep", "other", "tarball"] <*> genScalar))
         _ -> genValue releaseFields 3
+    genFunding = objectOf (Gen.list (Range.linear 0 3) ((,) <$> genKey ["type", "url"] <*> genScalar))
     timestamp = Gen.frequency [(4, pure "\"2026-05-14T19:25:26.000Z\""), (1, genScalar)]
     versionKey = Gen.frequency [(4, quoted . Builder.byteString <$> Gen.element releaseKeys), (1, genKey ["created", "modified"]), (1, genString)]
 
@@ -146,6 +148,7 @@ releaseFields =
     , "scripts"
     , "license"
     , "_npmUser"
+    , "funding"
     , "dependencies"
     , "devDependencies"
     , "peerDependenciesMeta"

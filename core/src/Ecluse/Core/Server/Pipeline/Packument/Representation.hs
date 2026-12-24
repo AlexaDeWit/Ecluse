@@ -64,7 +64,7 @@ packumentETag mountBaseUrl originBaseUrls name sources =
   where
     fingerprint :: Scratch st -> ST st ()
     fingerprint scratch = do
-        putRawBytes scratch "ecluse:packument-etag:v5\0"
+        putRawBytes scratch "ecluse:packument-etag:v6\0"
         traverse_ (putFramedText scratch) originBaseUrls
         putByte scratch 0
         putRawText scratch mountBaseUrl

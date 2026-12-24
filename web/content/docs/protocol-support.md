@@ -68,6 +68,7 @@ constraint, size, upload time, yank status and provenance URL. The proxy also pr
 project name, API version, serial, tracking declarations, alternate locations and project status.
 It derives the served version list from the admitted releases.
 An index can name its files relative to its own URL, as CodeArtifact's does. Écluse resolves each against that URL, and holds the result to the same host rules as an absolute one.
+A provenance value of an unexpected type never hides its file.
 
 The proxy retains canonical `core-metadata` declarations, including their exact digest names and values.
 It omits unknown fields and the legacy `dist-info-metadata` and `data-dist-info-metadata` aliases.
@@ -94,16 +95,20 @@ The version representation retains these supported fields:
 
 | Use | Fields |
 | --- | --- |
-| Identity and policy | `name`, `version`, `dist`, `deprecated`, `hasInstallScript`, `scripts`, `license`, `_npmUser` |
+| Identity and policy | `name`, `version`, `dist`, `deprecated`, `hasInstallScript`, `scripts` |
+| Descriptive | `license`, `_npmUser`, `funding` |
 | Dependency resolution | `dependencies`, `dependenciesMeta`, `acceptDependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `bundleDependencies`, `bundledDependencies` |
 | Runtime and type resolution | `main`, `module`, `browser`, `exports`, `imports`, `type`, `types`, `typings`, `typesVersions`, `sideEffects` |
 | Installation and platforms | `engines`, `engineStrict`, `os`, `cpu`, `libc`, `bin`, `man`, `directories`, `gypfile`, `preferGlobal`, `_hasShrinkwrap` |
 | Package configuration | `files`, `config`, `workspaces`, `packageManager`, `devEngines`, `publishConfig` |
 
+Descriptive fields play no part in policy or installation, so an unexpected type in one never hides the version.
+A `license` list serves as an empty list, and a `_npmUser` string is unchanged.
+
 The top-level document retains `name`, `versions`, `time` and `dist-tags`.
 Dependency names, script names, engine names, export conditions, import mappings and type mappings
 are protocol data, so their map entries remain available. Fixed schemas do not retain arbitrary keys:
-publisher records retain `name`, `email` and `url`, and legacy licence objects retain `type` and `url`.
+publisher records retain `name`, `email` and `url`. Licence and funding objects retain `type` and `url`.
 `dependenciesMeta` and `peerDependenciesMeta` retain each entry's `optional` flag and preserve its key.
 Yarn uses [dependency optionality](https://yarnpkg.com/configuration/manifest#dependenciesMeta.optional)
 from registry metadata throughout the dependency tree. Other dependency metadata flags are not retained.

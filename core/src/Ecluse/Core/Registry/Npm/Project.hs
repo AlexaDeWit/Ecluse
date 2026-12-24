@@ -19,8 +19,8 @@ module Ecluse.Core.Registry.Npm.Project (
     tarballCoordinate,
 ) where
 
-import Data.Aeson (FromJSON (parseJSON), Value, withObject, (.:?))
-import Data.Aeson.Types (Parser, parseEither)
+import Data.Aeson (FromJSON (parseJSON), Value)
+import Data.Aeson.Types (parseEither)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
@@ -49,7 +49,6 @@ import Ecluse.Core.Registry.Npm.Wire (
     Dist (..),
     VersionManifest (..),
  )
-import Ecluse.Core.Registry.Npm.Wire qualified as Wire
 import Ecluse.Core.Registry.VersionList (VersionListItem (..))
 import Ecluse.Core.Registry.WireSupport (
     nameComponentWith,
@@ -60,28 +59,18 @@ import Ecluse.Core.Strict (strictElements)
 import Ecluse.Core.Text (urlFilename)
 import Ecluse.Core.Version (Version, mkVersion, renderVersion)
 
--- A decoded version object. A malformed @_npmUser@ drops the release, though nothing keeps it.
-newtype VersionEntry = VersionEntry VersionManifest
-
-instance FromJSON VersionEntry where
-    parseJSON v =
-        withObject "npm version object" (\o -> VersionEntry <$> parseJSON v <* (o .:? "_npmUser" :: Parser (Maybe Wire.Person))) v
-
 -- | Project a compact release while retaining the decoder reason for the invalid-entry report.
 projectVersionEntryResult :: PackageName -> Version -> Maybe UTCTime -> Value -> Either String PackageDetails
 projectVersionEntryResult name version publishedAt value =
-    projectDetails name version publishedAt <$> parseEither parseJSON value
+    projectVersionManifest name version publishedAt <$> parseEither parseJSON value
 
 -- | Recognise a compact release with the same optional-field checks as a complete release.
 projectVersionListEntry :: Text -> Maybe Value -> VersionListItem
-projectVersionListEntry key raw = VersionListEntry (mkVersion Npm key <$ (raw >>= rightToMaybe . (parseEither parseJSON :: Value -> Either String VersionEntry)))
+projectVersionListEntry key raw = VersionListEntry (mkVersion Npm key <$ (raw >>= rightToMaybe . (parseEither parseJSON :: Value -> Either String VersionManifest)))
 
--- Every field is evaluated here, so a retained release never keeps its decoded manifest alive.
-projectDetails :: PackageName -> Version -> Maybe UTCTime -> VersionEntry -> PackageDetails
-projectDetails name version publishedAt (VersionEntry vm) =
-    projectVersionManifest name version publishedAt vm
-
--- | Project already decoded facts using the version-map key as the artifact identity.
+{- | Project already decoded facts using the version-map key as the artifact identity.
+Every field is evaluated here, so a retained release never keeps its decoded manifest alive.
+-}
 projectVersionManifest :: PackageName -> Version -> Maybe UTCTime -> VersionManifest -> PackageDetails
 projectVersionManifest name version publishedAt vm =
     PackageDetails

@@ -422,14 +422,15 @@ projectionSpec = describe "projectSimpleIndexFromValue" $ do
         info <- shouldProject requestsName (indexOf [withFileKeys [("hashes", object ["blake2b_256" .= ("ab" :: Text)])] (wheelFile "2.34.2")])
         artifactHashes info "2.34.2" `shouldBe` []
 
-    it "drops a file whose requires-python or provenance is not text, though neither is kept" $ do
+    -- An installer selects a file by its interpreter constraint. Nothing reads the provenance URL.
+    it "drops a file whose requires-python is not text, and keeps one whose provenance is not" $ do
         let unshaped key = withFileKeys [(key, toJSON (5 :: Int))] (sdistFile "2.34.2")
-            index = indexOf [unshaped "requires-python", unshaped "provenance", wheelFile "2.34.2"]
+            index = indexOf [unshaped "requires-python", withFileKeys [("provenance", toJSON (5 :: Int))] (wheelFile "2.34.2")]
         info <- shouldProject requestsName index
         (streamed, _) <- expectRight (projectPyPIIndex defaultLimits requestsName (encodeStrict index))
         for_ [info, streamed] $ \projected -> do
             artifactNames projected "2.34.2" `shouldBe` Just ["requests-2.34.2-py3-none-any.whl"]
-            map invalidKind (infoInvalidEntries projected) `shouldBe` [InvalidIndexFile, InvalidIndexFile]
+            map invalidKind (infoInvalidEntries projected) `shouldBe` [InvalidIndexFile]
 
     it "points latest at the highest release, preferring a final over a pre-release" $ do
         info <- shouldProject requestsName (indexOf [wheelFile "2.34.2", wheelFile "3.0.0rc1"])
@@ -752,7 +753,6 @@ runFile position (release, uploaded, withdrawal) =
         , ifUploadTime = uploaded
         , ifYanked = withdrawal
         , ifCoreMetadata = Nothing
-        , ifProvenance = Nothing
         }
     , release >>= \(spelling, kind) -> (`FileCoordinate` kind) <$> canonicalPep440 spelling
     )

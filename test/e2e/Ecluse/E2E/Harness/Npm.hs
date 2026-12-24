@@ -23,6 +23,7 @@ module Ecluse.E2E.Harness.Npm (
     linkedExecutable,
     installedTree,
     lockedSources,
+    lockedFunding,
     redactedProxy,
     localInstallSources,
 
@@ -215,11 +216,17 @@ redactedProxy = "<proxy>"
 
 -- | The registry location an 'installedTree' lockfile records for each package. Empty without a readable lockfile.
 lockedSources :: InstalledTree -> [Text]
-lockedSources tree = fromMaybe [] $ do
+lockedSources = mapMaybe (parseMaybe (.: "resolved")) . Map.elems . lockedPackages
+
+-- | The funding an 'installedTree' lockfile records, by the package's path in the tree.
+lockedFunding :: InstalledTree -> Map Text Value
+lockedFunding = Map.mapMaybe (parseMaybe (.: "funding")) . lockedPackages
+
+lockedPackages :: InstalledTree -> Map Text Object
+lockedPackages tree = fromMaybe mempty $ do
     TreeFile _ bytes <- Map.lookup lockfileName tree
     lockfile <- decodeStrict bytes
-    packages <- parseMaybe (.: "packages") (lockfile :: Object)
-    pure (mapMaybe (parseMaybe (.: "resolved")) (Map.elems (packages :: Map Text Object)))
+    parseMaybe (.: "packages") (lockfile :: Object)
 
 -- | What could supply an install without the registry: npm cache entries, a lockfile, and @node_modules@.
 localInstallSources :: NpmProject -> IO [FilePath]

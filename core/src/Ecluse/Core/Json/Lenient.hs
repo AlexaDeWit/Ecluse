@@ -6,7 +6,6 @@
 module Ecluse.Core.Json.Lenient (
     lenientOptional,
     lenientOptionalWith,
-    typeMismatchOneOf,
     valueKind,
 ) where
 
@@ -33,13 +32,6 @@ lenientOptionalWith decode o k = do
     pure $ case mv >>= parseMaybe decode of
         Just value -> Just $!! value
         Nothing -> Nothing
-
-{- | Fail a lenient decoder with a message that names the accepted shapes and the JSON kind
-it found.
--}
-typeMismatchOneOf :: String -> Value -> Parser a
-typeMismatchOneOf expected actual =
-    fail ("expected " <> expected <> ", but encountered " <> valueKind actual)
 
 -- | A short description of a JSON value's kind, for parse-error messages.
 valueKind :: Value -> String

@@ -11,7 +11,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.JsonStream.Lexer (Cursor, Element (..))
 
 import Ecluse.Core.Registry.Json.Intern (SipKey (SipKey), nameBytes, nameText, newInternTable)
-import Ecluse.Core.Registry.Json.Shape (Mode (Keep), Shape (..), Trees (Trees), namedMembers, readShape)
+import Ecluse.Core.Registry.Json.Shape (Mode (Keep), Shape (..), Trees (Trees), readShape)
 import Ecluse.Core.Registry.Json.Walk (Step, Walk (finish), eachMember, emit, isString, pureStep, readString, skipFrom, tooDeep, withElement)
 import Ecluse.Core.Registry.Npm.Project (projectVersionListEntry)
 import Ecluse.Core.Registry.VersionList (VersionListItem (..))
@@ -51,8 +51,6 @@ releaseField depth = \case
     "scripts" -> Just ("scripts", scriptsWitness (depth - 3))
     "deprecated" -> Just ("deprecated", ignoredWitness (depth - 3))
     "hasInstallScript" -> Just ("hasInstallScript", shapedWitness (Scalar (depth - 3)))
-    "license" -> Just ("license", shapedWitness (personShape ["type", "url"] (depth - 3)))
-    "_npmUser" -> Just ("_npmUser", shapedWitness (personShape ["name", "email", "url"] (depth - 3)))
     _ -> Nothing
 
 distField :: Int -> ByteString -> Maybe (Key.Key, WitnessReader s)
@@ -100,9 +98,6 @@ scriptsWitness budget element rest next
                 if isString value
                     then readString value afterKey (\_ -> continue valid)
                     else skipFrom value afterKey (continue False)
-
-personShape :: [Text] -> Int -> Shape
-personShape keys budget = StringOr budget (ObjectWith budget (namedMembers [(key, Scalar (budget - 1)) | key <- keys]) (Scalar budget))
 
 -- Keep never inserts source keys or strings, so this empty table does not hash upstream data.
 shapedWitness :: Shape -> WitnessReader s
