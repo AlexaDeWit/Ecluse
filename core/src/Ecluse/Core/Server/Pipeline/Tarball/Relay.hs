@@ -100,7 +100,8 @@ fileStoreAmong deps hosts validators = withRunInIO $ \run -> pure (fileStore (pd
         katipAddContext (sl "module" pipelineModule <> sl "host" host) $
             logFM WarningS $ case failure of
                 StoreUnknown -> "the private registry redirected a file read to a host that is not its known file store, so the read failed"
-                StoreAnswered status -> ls ("the private registry's file store answered " <> show (statusCode status) <> ", so the read failed" :: Text)
+                StoreAnswered code -> ls ("the private registry's file store answered " <> show code <> ", so the read failed" :: Text)
+                StoreOversized -> "the private registry's file store sent more than the read accepts, so the read failed"
                 StoreUnreachable fault -> ls ("the private registry's file store could not be read, so the read failed: " <> renderTransportFault fault)
 
 -- | Relay a public artifact or companion after shared authority admission.

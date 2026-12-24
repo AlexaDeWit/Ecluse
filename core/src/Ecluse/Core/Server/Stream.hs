@@ -25,7 +25,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Builder (Builder, byteString)
 import Network.HTTP.Client (BodyReader, Request, brRead, responseBody, responseClose, responseHeaders, responseStatus)
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (ResponseHeaders, Status, statusIsSuccessful)
+import Network.HTTP.Types (ResponseHeaders, Status, statusCode, statusIsSuccessful)
 import Network.Wai (StreamingBody)
 import UnliftIO.Exception (finally, mask, throwIO, try, tryAny)
 
@@ -107,7 +107,7 @@ withStoredResult store client progress request body accept relay respond =
   where
     served status = statusIsSuccessful status || isNotModified status
     settled stored = \case
-        UpstreamRejected status retry -> UpstreamStoreRejected status retry <$ storeFailed store stored (StoreAnswered status)
+        UpstreamRejected status retry -> UpstreamStoreRejected status retry <$ storeFailed store stored (StoreAnswered (statusCode status))
         result -> pure result
 
 -- One exchange, or the diversion its status and headers ask for, decided before any response is committed. The second

@@ -219,7 +219,7 @@ spec = do
                         resp <- askAt registryPort
                         (HTTP.responseStatus resp, responseBody resp) `shouldBe` (status, "STORE-REJECTED")
                         readIORef asked `shouldReturn` 1
-                        readIORef reported `shouldReturn` [("localhost:" <> show storePort, StoreAnswered status)]
+                        readIORef reported `shouldReturn` [("localhost:" <> show storePort, StoreAnswered (statusCode status))]
             deadPort <- testWithApplication (pure missingUpstream) pure
             withStoreAt deadPort $ \reported askAt ->
                 testWithApplication (pure (redirecting deadPort)) $ \registryPort -> do

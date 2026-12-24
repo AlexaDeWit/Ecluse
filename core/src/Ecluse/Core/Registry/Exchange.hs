@@ -64,7 +64,7 @@ import Ecluse.Core.Registry (
     isSuccessStatus,
  )
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
-import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreUnreachable), storeClient, storeFailed, storeRead)
+import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreOversized, StoreUnreachable), storeClient, storeFailed, storeRead)
 import Ecluse.Core.Registry.Progress (isProgressFloorFailure, meteredReader, meteredUpload, watched)
 import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled), withReadControl)
 import Ecluse.Core.Registry.ResponseWait (withResponse)
@@ -206,8 +206,9 @@ withStoredBody store client progress consume request =
         Right (Left stored) -> do
             answered <- withSuccessBody (storeClient client) progress consume stored
             case answered of
-                Right (UnreadStatus code _) -> storeFailed store stored (StoreAnswered (toEnum code))
+                Right (UnreadStatus code _) -> storeFailed store stored (StoreAnswered code)
                 Left (FetchTransport fault) -> storeFailed store stored (StoreUnreachable fault)
+                Left (FetchBoundExceeded _) -> storeFailed store stored StoreOversized
                 _ -> pass
             pure (answered <&> \case UnreadStatus code retry -> Left (code, retry); outcome -> Right outcome)
   where

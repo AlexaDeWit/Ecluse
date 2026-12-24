@@ -46,7 +46,9 @@ data StoreFailure
     = -- | The registry redirected to a host that is not its known store.
       StoreUnknown
     | -- | The store answered this status.
-      StoreAnswered Status
+      StoreAnswered Int
+    | -- | The store sent more than the read accepts.
+      StoreOversized
     | -- | The store could not be reached, or stopped before its answer was read.
       StoreUnreachable TransportFault
     deriving stock (Eq, Show)
