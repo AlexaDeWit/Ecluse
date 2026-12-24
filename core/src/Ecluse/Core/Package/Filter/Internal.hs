@@ -50,7 +50,7 @@ import Ecluse.Core.Security (
     hostPortAddress,
  )
 import Ecluse.Core.Security.Egress (registryUrlText, resolveTarballUrl)
-import Ecluse.Core.Text (httpsPrefix, isPrefixOfLowered, urlFilename)
+import Ecluse.Core.Text (httpsPrefix, isPrefixOfLowered, resolveReference, urlFilename)
 
 -- | The inputs every artifact of one document is checked against, derived once from its upstream.
 data ArtifactOrigin = ArtifactOrigin
@@ -60,6 +60,8 @@ data ArtifactOrigin = ArtifactOrigin
     -- ^ The upstream's dialled authority, when one extracts.
     , originHttpsHost :: Maybe Text
     -- ^ The upstream's bare host, or 'Nothing' for a non-https (loopback) upstream.
+    , originDocument :: Maybe Text
+    -- ^ The URL the document was read at, for a protocol whose documents name files relative to themselves.
     }
 
 -- | Derive a document's 'ArtifactOrigin' from its ecosystem's artifact hosts and upstream base URL.
@@ -69,6 +71,7 @@ artifactOrigin ecosystemHosts upstreamBaseUrl =
         { originHosts = ecosystemHosts
         , originAuthority = hostPortAddress upstreamBaseUrl
         , originHttpsHost = httpsUpstreamHost upstreamBaseUrl
+        , originDocument = Nothing
         }
 
 -- | A URL that passed the check, with what its text says about the file it names.
@@ -102,19 +105,21 @@ noAuthorityVerdict = NoAuthorityVerdict
 authority text. A non-https (loopback) upstream skips normalisation, not the authority check the download gate also applies.
 -}
 locateArtifact :: ArtifactOrigin -> AuthorityVerdict -> Text -> (AuthorityVerdict, Either LocationRefusal ArtifactLocation)
-locateArtifact origin previous url = case beforeAuthority of
+locateArtifact origin previous written = case beforeAuthority of
     Left refusal -> (previous, Left refusal)
     Right (filename, normalised, changed) -> case authorityVerdict origin previous (authorityText normalised) of
         verdict@(AuthorityVerdict _ True) ->
             (verdict, Right $! ArtifactLocation{locatedFilename = filename, locatedNormalised = changed, locatedTrimmedNamesFile = trimmedNamesFile})
         verdict -> (verdict, Left (LocationRefusal "artifact authority is neither the serving upstream nor a declared artifact host" normalised))
   where
+    url = maybe written (`resolveReference` written) (originDocument origin)
+
     beforeAuthority = do
         filename <- namedFile url
         normalised <- normaliseScheme
         -- Text equal to the original has passed the filename check already.
         changed <-
-            if normalised == url
+            if normalised == written
                 then Right Nothing
                 else Just normalised <$ namedFile normalised
         pure (filename, normalised, changed)
