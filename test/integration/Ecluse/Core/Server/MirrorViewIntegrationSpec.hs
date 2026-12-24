@@ -467,19 +467,24 @@ halfCopies = describe "half copies and public outages" $ do
                         for_ [gemPath held, compactPath held] $ \path -> pathAnswers status200 path app
                         for_ [gemPath missing, compactPath missing] $ \path -> pathAnswers status503 path app
                 _ -> expectationFailure "the platform fixture needs two releases"
-        it (caseLabel "integration/mirror-view/half-010" "reads a compact specification the private registry lacks from the public release it copied, and waits for it during an outage") $ do
+        it (caseLabel "integration/mirror-view/half-010" "reads a compact specification the private registry lacks from the public release it copied, and builds it from the held gem during an outage") $ do
             releases <- platforms
             withGems (withoutCompact (holding releases)) (holding releases) $ \app ->
                 for_ releases $ \release -> do
                     compact <- getPath (compactPath release) app
                     (simpleStatus compact, simpleBody compact == toLazy (releaseCompact release)) `shouldBe` (status200, True)
             withGems (withoutCompact (holding releases)) unavailable $ \app ->
-                for_ releases $ \release -> pathAnswers status503 (compactPath release) app
+                for_ releases $ \release -> pathAnswers status200 (compactPath release) app
         it (caseLabel "integration/mirror-view/half-013" "never answers for a private gem's missing compact specification with a public namesake's") $ do
             releases <- platforms
-            let own = [release{releaseInfoRow = T.replace (releaseChecksum release) (T.replicate 64 "b") (releaseInfoRow release)} | release <- releases]
-            withGems (withoutCompact (holding own)) (holding releases) $ \app ->
-                for_ releases $ \release -> pathAnswers status404 (compactPath release) app
+            let another = [release{releaseInfoRow = T.replace (releaseChecksum release) (T.replicate 64 "b") (releaseInfoRow release)} | release <- releases]
+            withGems (withoutCompact (holding releases)) (compactAnswers (responseLBS status200 [] "a namesake's") (holding another)) $ \app ->
+                for_ releases $ \release -> do
+                    compact <- getPath (compactPath release) app
+                    (simpleStatus compact, simpleBody compact == "a namesake's") `shouldBe` (status200, False)
+            -- A gem that isn't the one its row describes vouches for nothing.
+            withGems (withoutCompact (holding another)) (holding releases) $ \app ->
+                for_ releases $ \release -> pathAnswers status502 (compactPath release) app
 
         for_
             [ ("private-refused", responseLBS status403 [] "", status403)
@@ -499,9 +504,12 @@ halfCopies = describe "half copies and public outages" $ do
             , ("public-oversize", oversized, status502)
             ]
             $ \(identifier, answer, expected) ->
-                it (caseLabel ("integration/mirror-view/half-015/" <> identifier) "calls a compact specification absent only when both registries say so") $ do
+                it (caseLabel ("integration/mirror-view/half-015/" <> identifier) "builds a compact specification neither registry answers for from the held gem, and calls it absent only when both say so") $ do
                     releases <- platforms
                     withGemsUnder bounded (withoutCompact (holding releases)) (compactAnswers answer (holding releases)) $ \app ->
+                        for_ (take 1 releases) $ \release -> pathAnswers status200 (compactPath release) app
+                    -- The private listing still names the gem, and its file is gone.
+                    withGemsUnder bounded (gemOrigin (infoOf releases) []) (compactAnswers answer (holding releases)) $ \app ->
                         for_ (take 1 releases) $ \release -> pathAnswers expected (compactPath release) app
 
     it (caseLabel "integration/mirror-view/half-012/cargo" "lists the held crate, and nothing of a public index cut part way through") $ do

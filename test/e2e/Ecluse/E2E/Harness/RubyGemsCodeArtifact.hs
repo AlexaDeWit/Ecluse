@@ -30,7 +30,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Network.HTTP.Client qualified as Http
-import Network.HTTP.Types (status401, statusCode)
+import Network.HTTP.Types (status401, status404, statusCode)
 import Network.Wai qualified as Wai
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
@@ -105,6 +105,9 @@ nativeHost repository = if repository == "mirror" then "rubygems-mirror" else "r
 
 nativeApplication :: RubyRegistry -> Text -> Wai.Application
 nativeApplication registry repository request respond
+    -- CodeArtifact serves the compact index and gems. No page of its guide names this file, which gem install reads, and
+    -- https://github.com/ruby/rubygems/issues/8244 reports it absent.
+    | "quick" : _ <- Wai.pathInfo request = respond (Wai.responseLBS status404 [] "not found")
     | not (authorised request) = respond (Wai.responseLBS status401 [("WWW-Authenticate", "Basic realm=\"CodeArtifact Ruby fixture\"")] "declared native service credential required")
     | otherwise = do
         selected <- if repository == "cache" then cacheReader registry request else pure registry

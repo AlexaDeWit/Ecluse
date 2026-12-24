@@ -349,6 +349,7 @@ library ecluse-core
     Ecluse.Core.Registry.RubyGems.SourceState
     Ecluse.Core.Registry.RubyGems.Yanks
     Ecluse.Core.Registry.RubyGems.Archive
+    Ecluse.Core.Registry.RubyGems.Archive.Compact
     Ecluse.Core.Registry.RubyGems.Archive.Metadata
     Ecluse.Core.Registry.RubyGems.Archive.Yaml
     Ecluse.Core.Registry.Metadata.EntryFloor
@@ -1322,6 +1323,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.RubyGems.SourceStateSpec
     Ecluse.Core.Server.Pipeline.PublishSpec
     Ecluse.Core.Registry.RubyGems.AdapterSpec
+    Ecluse.Core.Registry.RubyGems.Archive.CompactSpec
     Ecluse.Core.Registry.RubyGems.Archive.MetadataSpec
     Ecluse.Core.Registry.RubyGems.Archive.YamlSpec
     Ecluse.Core.Registry.RubyGems.ArchiveSpec

@@ -6,6 +6,8 @@
 module Ecluse.Core.Registry.RubyGems.Archive (
     GemArchive,
     inspectGemArchive,
+    gemMetadataMember,
+    derivedCompactSpec,
     gemArchiveBytes,
     gemArchiveName,
     gemArchiveSpecification,
@@ -32,6 +34,7 @@ import Ecluse.Core.Package.Hash (HashAlg (SHA512), computeDigest, hexDigestText,
 import Ecluse.Core.Registry (ParseError (..), parseRefusal)
 import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (GzipMembers), inflateBounded, withInflatedChunks)
 import Ecluse.Core.Registry.Archive.Tar (TarMember (..), TarScan, scanTar, sourceReader, tarContents, tarMembers, tarRawNames)
+import Ecluse.Core.Registry.RubyGems.Archive.Compact (compactSpecOf)
 import Ecluse.Core.Registry.RubyGems.Archive.Metadata
 import Ecluse.Core.Registry.RubyGems.Archive.Yaml
 import Ecluse.Core.Registry.RubyGems.CompactSpec (GemSpecification (..), specificationCoordinate)
@@ -66,6 +69,22 @@ inspectGemArchive limits charge bytes
         unless (inventory == Set.fromList (metadataFiles metadata)) (throwError (ParseError "gem data inventory disagrees with metadata files"))
         digest <- evaluate (sha256Hex bytes)
         evaluate (GemArchive bytes metadata inventory digest rawNames)
+
+{- | Pull a whole gem and keep only its compressed metadata, so memory does not grow with the gem. The caller hashes the
+bytes it supplies, and the pull reaches their end.
+-}
+gemMetadataMember :: Limits -> (Int -> IO ()) -> IO ByteString -> IO (Either ParseError ByteString)
+gemMetadataMember limits charge readChunk =
+    (>>= member) <$> scanTar limits charge (\parts -> Right (parts == ["metadata.gz"])) (\consume -> consume (sourceReader (Right <$> readChunk)))
+  where
+    member = maybeToRight (ParseError "missing required gem envelope member") . Map.lookup "metadata.gz" . tarContents
+
+-- | The unchecked compact specification a gem's own compressed metadata describes.
+derivedCompactSpec :: Limits -> (Int -> IO ()) -> ByteString -> IO (Either ParseError ByteString)
+derivedCompactSpec limits pay metadataGzip = runExceptT $ do
+    raw <- ExceptT (inflateBounded (GzipMembers 1) "gem compressed metadata exceeds its inflated byte bound" (maxMetadataBytes limits) pay metadataGzip)
+    document <- ExceptT (decodeYaml limits pay raw)
+    ExceptT (evaluate (compactSpecOf document))
 
 -- Whether every outer member kept its raw name, then the metadata, data and checksum members, each still compressed.
 envelopeMembers :: Limits -> (Int -> IO ()) -> ByteString -> IO (Either ParseError (Bool, (ByteString, ByteString, ByteString)))

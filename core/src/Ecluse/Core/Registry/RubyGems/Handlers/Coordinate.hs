@@ -8,25 +8,29 @@ module Ecluse.Core.Registry.RubyGems.Handlers.Coordinate (
     serveCompactSpec,
 ) where
 
+import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.Set qualified as Set
+import Data.Text qualified as T
 import Network.HTTP.Types (Method)
 import Network.Wai (Request, ResponseReceived)
 import UnliftIO (try)
 
 import Ecluse.Core.Cve.Types (DbEtag)
 import Ecluse.Core.Package (Artifact (artFilename), PackageDetails (pkgArtifacts, pkgName, pkgVersion), PackageName)
+import Ecluse.Core.Package.Hash (hashValue)
 import Ecluse.Core.Registry (BodyOutcome (..), FetchFault (FetchUrlUnformable))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors))
 import Ecluse.Core.Registry.CachedDocument (rubyGemsCached)
-import Ecluse.Core.Registry.Exchange (boundedChargedRead, chargedRead, formThen, withSuccessBodyUsing)
-import Ecluse.Core.Registry.Public (ReadControl (..))
+import Ecluse.Core.Registry.Exchange (boundedChargedRead, chargedRead, digestingRead, formThen, withStoredBody, withSuccessBodyUsing)
+import Ecluse.Core.Registry.Public (ReadControl (Controlled))
 import Ecluse.Core.Registry.Request (artifactRequestByUrl)
+import Ecluse.Core.Registry.RubyGems.Archive (derivedCompactSpec, gemMetadataMember)
 import Ecluse.Core.Registry.RubyGems.CompactSpec (compactSpecBytes, validateCompactSpec)
 import Ecluse.Core.Registry.RubyGems.Credential (rubyReadCredential)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..))
 import Ecluse.Core.Registry.RubyGems.Handlers.Budget (newNativeDocumentBudget, newNativeReadBudget, withNativeRequest)
 import Ecluse.Core.Registry.RubyGems.Project (candidateCoordinates, coordinateFilename, coordinateName, coordinateVersion)
-import Ecluse.Core.Registry.RubyGems.Request (gemCompactSpecUrl)
+import Ecluse.Core.Registry.RubyGems.Request (gemArtifactUrl, gemCompactSpecUrl)
 import Ecluse.Core.Registry.RubyGems.Route.Response (RubyResponse, rubyBadRequest, rubyReplies)
 import Ecluse.Core.Rules.Types (EvalContext (ctxAdvisoryEtag))
 import Ecluse.Core.Security.Egress (registryUrlText)
@@ -42,8 +46,10 @@ import Ecluse.Core.Server.Pipeline.Packument (AdmittedDocument (..), DocumentRej
 import Ecluse.Core.Server.Pipeline.Shared (forwardedCredential, retryAfterHeaders, withListingAdmission, withMetadataAdmission)
 import Ecluse.Core.Server.Pipeline.Tarball (headTarball, serveTarball)
 import Ecluse.Core.Server.Pipeline.Tarball.Refusal (publicReadRefusal)
+import Ecluse.Core.Server.Pipeline.Tarball.Relay (privateFileStore)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (TarballReplies)
 import Ecluse.Core.Server.Response (RejectReason (..), Rejection (Rejection, rejectionReason), ServeDecision (Reject), Transience (WillResolve), mkRefusal, packumentStatus, rejectUnavailable)
+import Ecluse.Core.Snapshot (digestBytes)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind (Companion))
@@ -231,40 +237,54 @@ fetchCompact ticket observe request (row, source) = do
         privateFailure = \case
             ReadUnavailable retry -> unavailableAfter retry
             ReadInvalid -> badGateway (pdHelp deps) "the private compact specification source returned an invalid or unusable reply"
-        -- The private copy answers first, as for the archive. A specification it lacks is read where the listing took the row.
-        fromPrivate = case pdPrivateBaseUrl deps of
-            Nothing -> pure (Left unavailable)
-            Just base ->
-                readCompact Uncontrolled (srPrivateClient rt) token base >>= \case
-                    Right (SuccessBody _ (_, body)) -> pure (Right body)
-                    Right (UnreadStatus code _) | code == 401 || code == 403 -> pure (Left (privateRefused code))
-                    Right (UnreadStatus 404 _)
-                        | rsPublic source -> fromPublic
-                        | rsPublicUnread source -> pure (Left unavailable)
-                        | otherwise -> pure (Left absent)
-                    Right (UnreadStatus code retry) -> pure (Left (privateFailure (statusReadFailure code retry)))
-                    Left (CompactBound fault) -> pure (Left (overBudget fault))
-                    Left (CompactFetch fault) -> pure (Left (privateFailure (fetchReadFailure fault)))
+        overBudget fault = badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault)
+        unusableGem = badGateway (pdHelp deps) "the private gem disagrees with its listing or holds no readable specification"
+        specificationBody pay = fmap (fmap snd) . boundedChargedRead pay (MetadataBodyLimit (maxMetadataBytes limits)) . chargedRead observe
+        -- One read under its own memory region, with the cumulative metadata bound reported apart from a transport failure.
+        reading exchange consume address = do
+            pay <- newChargeRegion (charge ticket)
+            try (formThen FetchUrlUnformable (exchange (consume pay)) address) <&> \case
+                Left (ObservedReadBoundExceeded fault) -> Left (CompactBound fault)
+                Right outcome -> first CompactFetch outcome
         fromPublic =
-            readCompact (Controlled (srPublicControl rt) Companion) (srPublicClient rt) Nothing (pdPublicBaseUrl deps) <&> \case
-                Right (SuccessBody _ (_, body)) -> Right body
+            reading (withSuccessBodyUsing (Controlled (srPublicControl rt) Companion) (srPublicClient rt) (progressFloor limits)) specificationBody (gemCompactSpecUrl (registryUrlText (pdPublicBaseUrl deps)) coordinate >>= artifactRequestByUrl rubyReadCredential Nothing) <&> \case
+                Right (SuccessBody _ body) -> Right body
                 Right (UnreadStatus 404 _) -> Left absent
                 Left (CompactBound fault) -> Left (overBudget fault)
                 _ -> Left unavailable
-        overBudget fault = badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault)
-        readCompact control client credential base = do
-            pay <- newChargeRegion (charge ticket)
-            try
-                ( formThen
-                    FetchUrlUnformable
-                    (withSuccessBodyUsing control client (progressFloor limits) (boundedChargedRead pay (MetadataBodyLimit (maxMetadataBytes limits)) . chargedRead observe))
-                    (gemCompactSpecUrl (registryUrlText base) coordinate >>= artifactRequestByUrl rubyReadCredential credential)
-                )
-                <&> \case
-                    Left (ObservedReadBoundExceeded fault) -> Left (CompactBound fault)
-                    Right (Left fault) -> Left (CompactFetch fault)
-                    Right (Right outcome) -> Right outcome
-    bytes <- liftIO (if rsPrivate source then fromPrivate else fromPublic)
+        -- One file of the private registry. A 404 is the caller's to settle.
+        readPrivate store consume address missing found =
+            reading (withStoredBody store (srPrivateClient rt) (progressFloor limits)) consume (address >>= artifactRequestByUrl rubyReadCredential token) >>= \case
+                Right (Right (SuccessBody _ body)) -> found body
+                Right (Right (UnreadStatus 404 _)) -> missing
+                Right (Right (UnreadStatus code retry))
+                    | code == 401 || code == 403 -> pure (Left (privateRefused code))
+                    | otherwise -> pure (Left (privateFailure (statusReadFailure code retry)))
+                Right (Left (code, retry)) -> pure (Left (privateFailure (statusReadFailure code retry)))
+                Left (CompactBound fault) -> pure (Left (overBudget fault))
+                Left (CompactFetch fault) -> pure (Left (privateFailure (fetchReadFailure fault)))
+        -- The private copy answers first, as for the archive. A specification it lacks is read where the listing took the row,
+        -- and otherwise built from the gem the private registry holds.
+        fromPrivate store = case registryUrlText <$> pdPrivateBaseUrl deps of
+            Nothing -> pure (Left unavailable)
+            Just base ->
+                let held = fromHeldGem store base
+                    elsewhere
+                        | rsPublic source = fromPublic >>= either held (pure . Right)
+                        | otherwise = held (if rsPublicUnread source then unavailable else absent)
+                 in readPrivate store specificationBody (gemCompactSpecUrl base coordinate) elsewhere (pure . Right)
+        -- A gem the private registry lacks as well leaves the answer of the last place asked.
+        fromHeldGem store base missing =
+            readPrivate store heldMetadata (gemArtifactUrl base coordinate) (pure (Left missing)) $ \case
+                Right (metadata, digest) | hexOf digest == T.toLower (hashValue (grChecksum row)) -> do
+                    pay <- newChargeRegion (charge ticket)
+                    first (const unusableGem) <$> derivedCompactSpec limits pay metadata
+                _ -> pure (Left unusableGem)
+        -- The gem is hashed as it streams, and only its metadata is kept.
+        heldMetadata pay readChunk = Right <$> digestingRead (gemMetadataMember limits pay) readChunk
+        hexOf digest = decodeUtf8 (convertToBase Base16 (digestBytes digest) :: ByteString)
+    store <- privateFileStore deps []
+    bytes <- liftIO (if rsPrivate source then fromPrivate store else fromPublic)
     case bytes of
         Left refusal -> liftIO refusal
         Right body -> do
