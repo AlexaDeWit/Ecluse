@@ -18,7 +18,7 @@ An admitted public artifact GET can enqueue mirroring. The job identifies the ve
 For PyPI, the job covers every supported wheel and source distribution in the admitted version, plus declared metadata companions.
 For Cargo, it covers the version's `.crate` archive and its admitted index row. For RubyGems, it covers every supported platform archive of the admitted raw version, with its original compact specification.
 
-The worker copies past a file it cannot fetch or publish, logs why, and tries that file again on a later delivery. After three failures in a row that a retry could clear, it leaves the rest for that delivery, because the registry is then likely out. The file whose download queued the job is always tried first. Bytes or a mirror copy that contradict the public digest end the job at once, and the next download of a missing file starts a new one.
+The worker copies past a file it cannot fetch or publish, logs why, and tries that file again on a later delivery. After three failures in a row that a retry could clear, it leaves the rest for that delivery, because the registry is then likely out. The file whose download queued the job is tried first, unless it is one a client would build from. Bytes or a mirror copy that contradict the public digest end the job at once, and the next download of a missing file starts a new one.
 
 The file a client would build from, a source distribution or a generic gem, is copied last, and only once every other file is held. A release with a file that can never be mirrored, such as one above the size limit, so never gets its source build.
 

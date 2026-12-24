@@ -111,9 +111,9 @@ privateSelection ctx token ticket = case pdPrivateBase deps of
 
     -- A record holds only the companions its complete copy declared. One it holds and cannot return is not absent.
     retained mirror record details = case selectSidecar (pdMinTrustedIntegrity deps) (tarballHostHonoured TrustedOrigin deps privateHost . hostPortAddress . artUrl) (unFilename (arFile ctx)) details of
-        Just _
+        Just artifact
             | isJust (recordVersion (arVersion ctx) record) ->
-                maybe (Left versionAbsent) (first (const upstreamUnavailable)) <$> liftIO (readMirrorCompanion mirror ticket record (arVersion ctx) (unFilename (arFile ctx)))
+                maybe (Left versionAbsent) (first (const upstreamUnavailable)) <$> liftIO (readMirrorCompanion mirror ticket record (arVersion ctx) (unFilename (arFile ctx)) (artHashes artifact))
         _ -> pure (Left versionAbsent)
 
     held doc result absent = case result of

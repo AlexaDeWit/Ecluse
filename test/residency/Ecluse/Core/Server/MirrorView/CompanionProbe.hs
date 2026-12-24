@@ -19,7 +19,7 @@ import UnliftIO.Exception (bracket, evaluate)
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Mirror.State
-import Ecluse.Core.Package (artFilename)
+import Ecluse.Core.Package (artFilename, artHashes)
 import Ecluse.Core.Registry.Exchange (boundedChargedRead)
 import Ecluse.Core.Registry.MirrorUpload (ExpectedMirrorFile, MirrorInventory, expectedArtifact, inventoryFiles)
 import Ecluse.Core.Registry.MirrorUpload.Internal (restoreMirrorInventory)
@@ -181,7 +181,7 @@ performRead mode context
 {-# NOINLINE readAndHold #-}
 readAndHold :: Text -> Context -> MemoryTicket -> IO (Heap.HeapSample, Int, Maybe Int, Text)
 readAndHold mode context ticket = do
-    attempted <- fromMaybe (Left StateMissingCompanion) <$> readMirrorCompanion (ctxView context) ticket (ctxRecord context) (ctxVersion context) (ctxFilename context)
+    attempted <- fromMaybe (Left StateMissingCompanion) <$> readMirrorCompanion (ctxView context) ticket (ctxRecord context) (ctxVersion context) (ctxFilename context) (artHashes (expectedArtifact (ctxFile context)))
     checked <- case attempted of
         Left fault -> pure (Left (show fault))
         Right bytes | mode `elem` ["RubyCompanionValidate", "RubyCompanionCancelValidation"] -> do

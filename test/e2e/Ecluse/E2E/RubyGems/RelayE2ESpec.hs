@@ -302,8 +302,8 @@ conditionalRevision plane = withRelay plane $ \registry release -> do
 -- After the miss, the public gate reads public metadata. A revocation in those facts refuses before any public archive read.
 privateMiss :: GlobalDataPlane -> IO ()
 privateMiss plane = withRelay plane $ \registry release -> do
-    let privateDigest = T.replicate 64 "0"
-        private = release{releaseChecksum = privateDigest, releaseInfoRow = T.replace (releaseChecksum release) privateDigest (releaseInfoRow release)}
+    let otherDigest = T.replicate 64 "0"
+        namesake = release{releaseChecksum = otherDigest, releaseInfoRow = T.replace (releaseChecksum release) otherDigest (releaseInfoRow release)}
         config = serveOnly{ecExtraEnv = [("ECLUSE_MOUNTS__RUBYGEMS__PRIVATE_UPSTREAM__REGISTRY__URL", stubUrl RubyGemsPrivate)]}
         revoked = config{ecExtraEnv = ecExtraEnv config <> [("ECLUSE_MOUNTS__RUBYGEMS__RULES", "{\"revoke-leaf\":{\"type\":\"DenyByIdentity\",\"identity\":\"" <> rubyLeaf <> "@" <> rubyVersion <> "\"}}")]}
         missed rules = withObservedNativeProxy rules plane $ \observed -> do
@@ -313,8 +313,13 @@ privateMiss plane = withRelay plane $ \registry release -> do
             exchanges <- drop before <$> requests registry
             pure (response, map (\(host, method, _) -> (host, method)) archives, map (\(host, method, path, _) -> (host, method, path)) exchanges)
         publicInfo = ("rubygems-upstream", "GET", "/info/" <> rubyLeaf)
-    seedRubyRegistry registry "rubygems-private" [private]
     setReply registry "rubygems-private" release (nativeReply 404 False "")
+    -- A private row that contradicts the public one names another gem, so its missing bytes stay a miss.
+    seedRubyRegistry registry "rubygems-private" [namesake]
+    (contradicted, contradictedArchives, _) <- missed config
+    rejected 404 contradicted
+    contradictedArchives `shouldBe` [("rubygems-private", "GET")]
+    seedRubyRegistry registry "rubygems-private" [release]
     (refused, refusedArchives, refusedReads) <- missed revoked
     rejected 403 refused
     refusedArchives `shouldBe` [("rubygems-private", "GET")]

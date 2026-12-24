@@ -26,7 +26,7 @@ import Ecluse.Core.Registry.RubyGems.CompactSpec (compactSpecBytes, validateComp
 import Ecluse.Core.Registry.RubyGems.Credential (rubyReadCredential)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..))
 import Ecluse.Core.Registry.RubyGems.Handlers.Budget (newNativeDocumentBudget, newNativeReadBudget, withNativeRequest)
-import Ecluse.Core.Registry.RubyGems.Project (GemCoordinate, candidateCoordinates, coordinateFilename, coordinateName, coordinateVersion)
+import Ecluse.Core.Registry.RubyGems.Project (candidateCoordinates, coordinateFilename, coordinateName, coordinateVersion)
 import Ecluse.Core.Registry.RubyGems.Request (gemCompactSpecUrl)
 import Ecluse.Core.Registry.RubyGems.Route.Response (RubyResponse, rubyBadRequest, rubyReplies)
 import Ecluse.Core.Rules.Types (EvalContext (ctxAdvisoryEtag))
@@ -266,7 +266,7 @@ fetchCompact ticket observe request (row, source) = do
                     Left (ObservedReadBoundExceeded fault) -> Left (CompactBound fault)
                     Right (Left fault) -> Left (CompactFetch fault)
                     Right (Right outcome) -> Right outcome
-    retained <- if rsPrivate source then retainedCompact ticket deps coordinate else pure (Right Nothing)
+    retained <- if rsPrivate source then retainedCompact ticket deps row else pure (Right Nothing)
     -- A specification the record holds and cannot return exists, so a miss elsewhere does not make it absent.
     let missing = either (const unavailable) (const absent) retained
     bytes <- liftIO $ case retained of
@@ -286,12 +286,14 @@ fetchCompact ticket observe request (row, source) = do
 
 data CompactFault = CompactBound LimitError | CompactFetch FetchFault
 
--- The specification a mirror record retains for a held archive, or 'Nothing' when none was retained.
-retainedCompact :: MemoryTicket -> PackumentDeps -> GemCoordinate -> Handler (Either MirrorStateFault (Maybe ByteString))
-retainedCompact ticket deps coordinate = case pdMirrorState deps of
+-- The specification a mirror record retains for the listed archive, or 'Nothing' when none was retained.
+retainedCompact :: MemoryTicket -> PackumentDeps -> GemRow -> Handler (Either MirrorStateFault (Maybe ByteString))
+retainedCompact ticket deps row = case pdMirrorState deps of
     Nothing -> pure (Right Nothing)
     Just mirror ->
         liftIO (validateMirrorProject mirror ticket (coordinateName coordinate)) >>= \case
             Left fault -> pure (Left fault)
             Right Nothing -> pure (Right Nothing)
-            Right (Just (_, record)) -> sequenceA <$> liftIO (readMirrorCompanion mirror ticket record (coordinateVersion coordinate) (unFilename (coordinateFilename coordinate)))
+            Right (Just (_, record)) -> sequenceA <$> liftIO (readMirrorCompanion mirror ticket record (coordinateVersion coordinate) (unFilename (coordinateFilename coordinate)) [grChecksum row])
+  where
+    coordinate = grCoordinate row

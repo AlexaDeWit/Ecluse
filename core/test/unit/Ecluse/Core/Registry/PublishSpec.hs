@@ -18,11 +18,15 @@ import Ecluse.Core.BuildIdentity (userAgent)
 import Ecluse.Core.Credential (bareCredential, mkSecret)
 import Ecluse.Core.Credential.Refresh (CredentialError (BreakerOpen))
 import Ecluse.Core.Deadline (Deadlines)
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
+import Ecluse.Core.Package (mkPackageName)
 import Ecluse.Core.Registry (
     FetchFault (FetchBoundExceeded, FetchCredential, FetchUrlUnformable),
     PublishFault (PublishFetch),
     UrlFormationError (UnparseableUrl),
  )
+import Ecluse.Core.Registry.Cargo.Metadata (cargoChargeFactors)
+import Ecluse.Core.Registry.Cargo.Publish (cargoPublishCodec)
 import Ecluse.Core.Registry.Metadata (MetadataError (MetadataBoundExceeded, MetadataFetch, MetadataUndecodable))
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..), staticRead)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (EcosystemRead (erRequest))
@@ -36,11 +40,15 @@ import Ecluse.Core.Registry.Publish (
     PublishPlan (PublishPlan, ppLatest),
     newMirrorPublish,
  )
+import Ecluse.Core.Registry.PyPI.Publish (pypiPublishCodec)
 import Ecluse.Core.Registry.Request (AuthMechanism (AuthRawKey), baseRequestUrl, declaredPresentation, nativePresentation)
+import Ecluse.Core.Registry.RubyGems.Metadata (rubyGemsChargeFactors)
+import Ecluse.Core.Registry.RubyGems.Publish (rubyPublishCodec)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge, TooManyVersions), Limits (maxMetadataBytes, maxVersionCount), defaultLimits)
 import Ecluse.Core.Security.Egress (registryUrlText)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
+import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Deadline (untracedClient, withExchangeClient, withSweeper)
 import Ecluse.Test.Package (v1_0_0)
 import Ecluse.Test.Port (passthroughTracingPort)
@@ -231,6 +239,17 @@ spec = do
                 _ <- mpProbeInventory publish Nothing isOdd
                 captured <- lastCaptured stub
                 headerValue "User-Agent" captured `shouldBe` Just userAgent
+
+    describe "pcBuildsFromSource (the file a client builds, copied last)"
+        $ for_
+            [ ("npm", npmPublishCodec nativePresentation, Npm, [("demo-1.0.0.tgz", False)])
+            , ("Cargo", cargoPublishCodec cargoChargeFactors nativePresentation, Cargo, [("demo-1.0.0.crate", False)])
+            , ("PyPI", pypiPublishCodec nativePresentation, PyPI, [("demo-1.0.0.tar.gz", True), ("demo-1.0.0.zip", True), ("demo-1.0.0-py3-none-any.whl", False)])
+            , ("RubyGems", rubyPublishCodec rubyGemsChargeFactors nativePresentation, RubyGems, [("demo-1.0.0.gem", True), ("demo-1.0.0-x86_64-linux.gem", False), ("demo-1.0.0-java.gem", False)])
+            ]
+        $ \(label, codec, ecosystem, files) ->
+            it ("tells a source build from the other files of a release on " <> label) $
+                [(file, pcBuildsFromSource codec (mkPackageName ecosystem Nothing "demo") (mkVersion ecosystem "1.0.0") file) | (file, _) <- files] `shouldBe` files
 
 {- A codec that forms its requests with @http-client@ directly, as a second ecosystem's author
 may. It composes no shared attach, so its requests arrive unsealed. -}

@@ -259,6 +259,17 @@ integrationObligations =
         , "integration/mirror-view/half-012/cargo"
         , "integration/mirror-view/half-012/rubygems"
         , "integration/mirror-view/half-013"
+        , "integration/mirror-view/half-014/pypi"
+        , "integration/mirror-view/half-014/rubygems"
+        , "integration/mirror-view/half-015/private-refused"
+        , "integration/mirror-view/half-015/private-error"
+        , "integration/mirror-view/half-015/private-cut"
+        , "integration/mirror-view/half-015/private-oversize"
+        , "integration/mirror-view/half-015/public-absent"
+        , "integration/mirror-view/half-015/public-error"
+        , "integration/mirror-view/half-015/public-cut"
+        , "integration/mirror-view/half-015/public-oversize"
+        , "integration/mirror-view/half-016"
         ]
     , required
         "integration/egress"

@@ -126,9 +126,10 @@ checkExchanges count fixture = do
     cachedRead <- readManagedProject session
     advanceReadSession session
     third <- readManagedProject session
-    checkResult count (3 * count + 3) initialRead
-    checkResult count (3 * count + 3) cachedRead
-    checkResult count (3 * count + 4) third
+    -- The private registry holds one file the first revision does not name, so that version keeps its private rows.
+    checkResult (count - 1, 3 * count - 3) (2, 7) initialRead
+    checkResult (count - 1, 3 * count - 3) (2, 7) cachedRead
+    checkResult (count, 3 * count + 1) (1, 3) third
     readBody cachedRead `shouldBe` readBody initialRead
     exchanges <- readExchanges session
     case exchanges of
@@ -159,19 +160,20 @@ checkPhase mode prepared = do
     putStrLn ("managed-mirror-residency " <> decodeUtf8 (encode measured))
     checkMeasurement measured
 
-checkResult :: Int -> Int -> ReadResult -> Expectation
-checkResult versions files result = do
-    readManagedVersions result `shouldBe` versions
-    readUnmanagedVersions result `shouldBe` 1
+-- The version and file counts the record describes, and those left on their private rows.
+checkResult :: (Int, Int) -> (Int, Int) -> ReadResult -> Expectation
+checkResult (managed, managedFiles) (unmanaged, unmanagedFiles) result = do
+    readManagedVersions result `shouldBe` managed
+    readUnmanagedVersions result `shouldBe` unmanaged
     readUnmanagedPreserved result `shouldBe` True
     (info, _) <- expectRight (projectPyPIIndex readLimits mirrorPackage (readBody result))
-    Map.size (infoVersions info) `shouldBe` versions + 1
-    sum (map (length . pkgArtifacts) (Map.elems (infoVersions info))) `shouldBe` files
+    Map.size (infoVersions info) `shouldBe` managed + unmanaged
+    sum (map (length . pkgArtifacts) (Map.elems (infoVersions info))) `shouldBe` managedFiles + unmanagedFiles
     wire <- expectRight (eitherDecodeStrict (readBody result))
     let entries = [fields | (_, Object fields) <- simpleFiles (documentFromValue wire)]
-    length [() | fields <- entries, KeyMap.lookup "requires-python" fields == Just (String ">=3.8")] `shouldBe` files - 3
-    length [() | fields <- entries, KeyMap.lookup "upload-time" fields == Just (String "2020-01-01T00:00:00Z")] `shouldBe` files - 3
-    length [() | fields <- entries, KeyMap.lookup "requires-python" fields == Just (String ">=3.9")] `shouldBe` 3
+    length [() | fields <- entries, KeyMap.lookup "requires-python" fields == Just (String ">=3.8")] `shouldBe` managedFiles
+    length [() | fields <- entries, KeyMap.lookup "upload-time" fields == Just (String "2020-01-01T00:00:00Z")] `shouldBe` managedFiles
+    length [() | fields <- entries, KeyMap.lookup "requires-python" fields == Just (String ">=3.9")] `shouldBe` unmanagedFiles
 
 measurement :: Prepared -> Phase -> Observed -> Measurement
 measurement prepared mode observed =

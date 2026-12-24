@@ -186,7 +186,10 @@ spec = do
                 inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 6]
                 writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
                 let policy = (mfPolicy fixture){wpArtifactLimits = defaultLimits{maxMirrorArtifactBytes = B.length tarballBytes}}
-                runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isDeadLettered)
+                (outcome, logs) <- captureJsonLogAt InfoS (\logEnv -> runManagedWithLog logEnv managedJob fixture{mfPolicy = policy})
+                outcome `shouldSatisfy` isDeadLettered
+                for_ [1 .. 4] $ \number -> logs `shouldSatisfy` T.isInfixOf ("mirror file not copied: demo@1 " <> mirrorFilename number)
+                logs `shouldNotSatisfy` T.isInfixOf "left for a later delivery"
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [5, 6]
 
         it "refuses a file whose published size exceeds the bound without fetching it" $

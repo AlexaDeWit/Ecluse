@@ -29,10 +29,11 @@ import Ecluse.Core.Mirror.Documents (MirrorDocuments (..))
 import Ecluse.Core.Mirror.State
 import Ecluse.Core.Mirror.State.Format (MirrorStateFormat)
 import Ecluse.Core.Mirror.State.Internal (StateRevision (..), targetKey)
-import Ecluse.Core.Package (Artifact (..), PackageDetails (..), PackageInfo (..), PackageName)
+import Ecluse.Core.Package (Artifact (..), Hash, PackageDetails (..), PackageInfo (..), PackageName)
 import Ecluse.Core.Registry.CachedDocument (weighCachedDoc)
 import Ecluse.Core.Registry.Metadata (Manifest (..), VersionDoc (..))
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
+import Ecluse.Core.Registry.MirrorUpload (expectedArtifact, expectedTargetMatchesWith)
 import Ecluse.Core.Security (Limits)
 import Ecluse.Core.Server.Admission.Meter (MemoryTicket, charge, newChargeRegion)
 import Ecluse.Core.Server.Cache.Backend (Recency (RefreshRecency), RetentionOperations (..))
@@ -142,14 +143,21 @@ mirrorVersionView documents version record current = case recordVersion version 
   where
     files = maybe [] (toList . pkgArtifacts . vdDetails) current
 
-{- | Read a retained declared companion only after the parent version passed current private proof. 'Nothing' is a
-companion the record never retained, and a fault is one it retained and the store did not return.
+{- | Read a retained companion of the file the private registry now lists under these digests. 'Nothing' is a
+companion the record never retained for that file: another file under its name can be another project's. A fault is
+a companion it retained and the store did not return.
 -}
-readMirrorCompanion :: MirrorView -> MemoryTicket -> ProjectMirrorRecord -> Version -> Text -> IO (Maybe (Either MirrorStateFault ByteString))
-readMirrorCompanion (MirrorView _ _ store _ _ _) ticket record version filename =
-    case recordVersion version record >>= Map.lookup filename . versionCompanions of
-        Just (CompanionRetained reference) -> do
+readMirrorCompanion :: MirrorView -> MemoryTicket -> ProjectMirrorRecord -> Version -> Text -> [Hash] -> IO (Maybe (Either MirrorStateFault ByteString))
+readMirrorCompanion (MirrorView _ _ store _ _ _) ticket record version filename digests =
+    case recordVersion version record >>= retainedReference of
+        Just reference -> do
             stateCharge <- newChargeRegion (charge ticket)
             attempted <- tryAny (msReadCompanion store stateCharge reference)
             pure (Just (either (const (Left StateMissingCompanion)) (>>= verifyRetainedCompanion reference) attempted))
-        _ -> pure Nothing
+        Nothing -> pure Nothing
+  where
+    retainedReference mirror = do
+        CompanionRetained reference <- Map.lookup filename (versionCompanions mirror)
+        recorded <- Map.lookup filename (versionFiles mirror)
+        guard (expectedTargetMatchesWith recorded (Map.lookup filename (versionVerifiedIdentities mirror)) (expectedArtifact recorded){artHashes = digests})
+        pure reference

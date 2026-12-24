@@ -500,12 +500,9 @@ refuseConflict job target verified file =
     name = artFilename (expectedArtifact file)
 
 outcomeReason :: JobOutcome -> Text
-outcomeReason = \case
-    Succeeded -> "succeeded"
-    Dropped reason -> reason
-    SourceUnavailable reason -> reason
-    DeadLettered reason -> reason
-    Retried _ reason -> reason
+outcomeReason outcome = fromMaybe label reason
+  where
+    JobSpanOutcome label reason = jobSpanOutcome outcome
 
 -- A failure that a later delivery can clear keeps the job, and one before publication keeps its lease.
 passOutcome :: NonEmpty JobOutcome -> JobOutcome

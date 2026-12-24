@@ -29,7 +29,7 @@ import Ecluse.Core.Package.Admission (
     admissionTransience,
     admitArtifactWithDecision,
  )
-import Ecluse.Core.Package.Merge (disagreeOnFile)
+import Ecluse.Core.Package.Merge (contradictoryReleases)
 import Ecluse.Core.Queue (
     MirrorJob (MirrorJob, jobPackage, jobTraceContext, jobTriggerFilename, jobVersion),
     RemoteSpanContext,
@@ -54,7 +54,7 @@ import Ecluse.Core.Server.Context (
     pdTarballHostGate,
     tarballHostHonoured,
  )
-import Ecluse.Core.Server.Path (Filename, unFilename)
+import Ecluse.Core.Server.Path (Filename)
 import Ecluse.Core.Server.Pipeline.Internal (
     VersionVerdict (..),
     evalTier,
@@ -99,7 +99,7 @@ import Ecluse.Core.Telemetry.Upstream qualified as PublicRead
 import Ecluse.Core.Version (renderVersion)
 
 {- | Gate the requested version under the mount's admission budget, then relay it. The private release is the one
-that lists the file without its bytes: a public file it contradicts is a namesake's, and never stands in for it.
+that lists the file without its bytes: a public release it contradicts is a namesake, and never stands in for it.
 -}
 servePublicArtifact :: ArtifactRequest response -> Maybe PackageDetails -> Handler ResponseReceived
 servePublicArtifact ctx listed = do
@@ -152,7 +152,7 @@ gatePublicVersion ctx listed advisoryEtag readSelected = do
         VersionCooling retry -> pure (Refused (upstreamCooling retry))
         VersionMetadataUnavailable -> pure (Refused upstreamUnavailable)
         VersionMissing -> pure (Refused versionAbsent)
-        VersionPresent doc _ | any (disagreeOnFile (unFilename (arFile ctx)) (vdDetails doc)) listed -> pure (Refused versionAbsent)
+        VersionPresent doc _ | any (contradictoryReleases (vdDetails doc)) listed -> pure (Refused versionAbsent)
         VersionPresent doc _ ->
             liftIO $
                 spanRuleEval (srTracing rt) (arPackage ctx) (arVersion ctx) $ do

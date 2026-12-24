@@ -19,7 +19,7 @@ module Ecluse.Core.Package.Merge (
     mergePackuments,
     withoutTrustedReleases,
     isOriginalOf,
-    disagreeOnFile,
+    contradictoryReleases,
 
     -- * The merge accumulator
     -- $accumulator
@@ -103,7 +103,7 @@ data MergePlan = MergePlan
     -}
     , mpArtifacts :: ~(Map Text (NonEmpty AdmittedEntry))
     -- ^ Exact admitted entries from each version's describing source snapshot.
-    , mpAdditions :: ~(Map Text (SourceId, NonEmpty AdmittedEntry))
+    , mpAdditions :: Map Text (SourceId, NonEmpty AdmittedEntry)
     -- ^ The files of a surviving version that only the other source lists, under that source.
     , mpTime :: ~(Map Text UTCTime)
     -- ^ Publish times from winning candidates. A winner with no known time contributes no entry.
@@ -270,22 +270,24 @@ planFrom acc = do
     pure
         MergePlan
             { mpName = name
-            , mpSurvivors = describedBy candSourceId
-            , mpArtifacts = describedBy admittedEntries
+            , mpSurvivors = survivors
+            , mpArtifacts = Map.mapWithKey (\key -> admittedEntries . describing key) versions
             , mpAdditions = Map.mapMaybe additions compared
             , mpDistTags = reconciledTags acc
-            , mpTime = if Map.null compared then Map.mapMaybe (published . winnerOf) versions else Map.mapMaybe published (describedBy id)
+            , mpTime = Map.mapMaybeWithKey (\key -> pkgPublishedAt . candDetails . describing key) versions
             , mpDivergences = divergencesOf compared
             }
   where
     versions = mergeVersions acc
     -- Only a release that several sources list enters this map, so a one-source merge builds none of it.
     compared = Map.mapMaybe compareCopies versions
-    published = pkgPublishedAt . candDetails
-    describedBy :: (Candidate -> a) -> Map Text a
-    describedBy fact
-        | Map.null compared = Map.map (fact . winnerOf) versions
-        | otherwise = Map.mapWithKey (\key candidates -> fact (fromMaybe (winnerOf candidates) (ccOriginal =<< Map.lookup key compared))) versions
+    survivors
+        | Map.null compared = Map.map (candSourceId . winnerOf) versions
+        | otherwise = Map.mapWithKey (\key candidates -> candSourceId (fromMaybe (winnerOf candidates) (ccOriginal =<< Map.lookup key compared))) versions
+    -- The lazy fields find the describing copy by its source, so rendering a listing keeps no comparison live.
+    describing key candidates
+        | Set.size candidates <= 1 = winnerOf candidates
+        | otherwise = fromMaybe (winnerOf candidates) (find ((== Map.lookup key survivors) . Just . candSourceId) candidates)
     additions copies = do
         original <- ccOriginal copies
         guard (not (digestsSpelledAlike (candDetails (ccWinner copies)) (candDetails original)))
@@ -331,11 +333,9 @@ nothing, so an internal package never takes files from a public namesake.
 isOriginalOf :: PackageDetails -> PackageDetails -> Bool
 isOriginalOf public trusted = isOriginal (relationTo trusted (digestsByKey trusted) public)
 
--- | Whether two releases give this file contradicting digests.
-disagreeOnFile :: Text -> PackageDetails -> PackageDetails -> Bool
-disagreeOnFile file a b = contradicts (digestsOf a) (digestsOf b)
-  where
-    digestsOf = Map.filterWithKey (\(name, _) _ -> name == file) . digestsByKey
+-- | Whether two releases give any file they share contradicting digests.
+contradictoryReleases :: PackageDetails -> PackageDetails -> Bool
+contradictoryReleases a b = contradicts (digestsByKey a) (digestsByKey b)
 
 -- What the digests of two copies of a release say of each other.
 data Relation = Relation
