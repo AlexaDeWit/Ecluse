@@ -250,6 +250,17 @@ spec = do
             unSecret (authSecret tok) `shouldBe` "tok-1"
             authExpiresAt tok `shouldBe` Just (addUTCTime 1000 t0)
 
+        it "reports the cause of a background mint failure, which no caller sees" $ do
+            (clock, setClock) <- newTestClock t0
+            script <- newIORef [pure (tokenExpiringIn "tok-1" 1000), throwIO MintBoom, pure (tokenExpiringIn "tok-2" 860)]
+            causes <- newEmptyMVar
+            let reporters = noCredentialReporters{crMintFailed = putMVar causes}
+            provider <- refreshingProvider (testConfig clock (scriptedMint script)){rcReporters = reporters}
+            setClock (addUTCTime 850 t0)
+            unSecret . authSecret <$> currentToken provider `shouldReturn` "tok-1"
+            reported <- timeout 2_000_000 (takeMVar causes)
+            (fromException =<< reported) `shouldBe` Just MintBoom
+
         it "surfaces failure to the caller only once the token has expired and mint still fails" $ do
             (clock, setClock) <- newTestClock t0
             failRef <- newIORef False
@@ -441,6 +452,17 @@ spec = do
 
     -- Direct unit tests for the pure state-transition helpers, so a regression localises to
     -- the function rather than only surfacing through 'currentToken'.
+    describe "settledMint" $ do
+        it "yields what the mint returned" $
+            settledMint (pure ("token" :: Text)) `shouldReturn` Right "token"
+
+        it "settles a mint failure and a breaker refusal as their rendered causes" $ do
+            settledMint (throwIO MintBoom :: IO ()) `shouldReturn` Left "MintBoom"
+            settledMint (throwIO BreakerOpen :: IO ()) `shouldReturn` Left "BreakerOpen"
+
+        it "lets an unwired leaf escape, since no retry can fix the wiring" $
+            settledMint (throwIO (Unconfigured "rcMint") :: IO ()) `shouldThrow` (== Unconfigured "rcMint")
+
     describe "refreshDueAt" $ do
         it "schedules the refresh at the configured fraction of the lifetime" $ do
             -- Default knobs: 0.8 fraction, 30s floor, no jitter. A 1000s token
@@ -517,6 +539,7 @@ spec = do
         it "reports each refresh outcome and the breaker trip → probe → reset transitions" $ do
             (clock, setClock) <- newTestClock t0
             (breakerLog, refreshLog, breakerR, refreshR) <- capturingReporters
+            causes <- newIORef []
             script <-
                 newIORef
                     [ pure (tokenExpiringIn "eager" 10) -- the eager construction mint
@@ -526,7 +549,7 @@ spec = do
             let cfg =
                     (testConfig clock (scriptedMint script))
                         { rcBreakerThreshold = 1
-                        , rcReporters = CredentialReporters breakerR refreshR
+                        , rcReporters = CredentialReporters breakerR refreshR (\fault -> modifyIORef' causes (<> [fromException fault]))
                         }
             provider <- refreshingProvider cfg
             -- Construction's eager mint records nothing: the reporters fire on refreshes.
@@ -538,6 +561,7 @@ spec = do
             currentToken provider `shouldThrow` anyException
             (map breakerPhase <$> readIORef breakerLog) `shouldReturn` [Open (addUTCTime 50 t0)]
             readIORef refreshLog `shouldReturn` [ReportedFailure (Just (addUTCTime 10 t0))]
+            readIORef causes `shouldReturn` [Just MintBoom]
             -- The 30s cooldown elapses by t0+51, so the breaker admits a half-open probe. It
             -- succeeds, resetting the breaker and recording the fresh token's expiry.
             setClock (addUTCTime 51 t0)
@@ -978,7 +1002,7 @@ recoverySpec = describe "owned credential recovery" $ do
                 , atomically (putTMVar entered ()) >> atomically (takeTMVar gate) >> pure (tokenExpiringIn "fresh" 5000)
                 ]
         (breakerLog, refreshLog, breakerR, refreshR) <- capturingReporters
-        let cfg = (testConfig clock (scriptedMint script)){rcBreakerThreshold = 1, rcReporters = CredentialReporters breakerR refreshR}
+        let cfg = (testConfig clock (scriptedMint script)){rcBreakerThreshold = 1, rcReporters = CredentialReporters breakerR refreshR (const pass)}
         provider <- refreshingProvider cfg
         setClock (addUTCTime 20 t0)
         currentToken provider `shouldThrow` (== MintBoom)
@@ -1012,7 +1036,7 @@ recoverySpec = describe "owned credential recovery" $ do
                         3 -> whenM (readIORef armed) (unless handoff park) >> pure (tokenExpiringIn "fresh" 5000)
                         _ -> pure (tokenExpiringIn "fresh" 5000)
                 reporter = noRefreshReporter{onRefreshFailed = \_ -> modifyIORef' refreshEvents (+ 1) >> myThreadId >>= atomically . putTMVar failed}
-                cfg = (testConfig clock mint){rcBreakerThreshold = 1, rcReporters = CredentialReporters noBreakerReporter reporter}
+                cfg = (testConfig clock mint){rcBreakerThreshold = 1, rcReporters = CredentialReporters noBreakerReporter reporter (const pass)}
             provider <- refreshingProviderWith hook cfg
             setClock (addUTCTime 850 t0)
             unSecret . authSecret <$> currentToken provider `shouldReturn` "seed"

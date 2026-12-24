@@ -67,7 +67,7 @@ import Ecluse.Core.Rules.Types (
  )
 import Ecluse.Core.Server.Response (
     PackumentStatus (PackumentBadGateway, PackumentDenied, PackumentForbidden, PackumentOk, PackumentServerError, PackumentUnavailable),
-    RejectReason (BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
+    RejectReason (Absent, BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
     Rejection (Rejection),
     RuleName (RuleName),
     ServeDecision (Admit, Reject),
@@ -157,6 +157,7 @@ serveDecisionClass = \case
         BelowIntegrityFloor -> Metric.Deny
         Unavailable{} -> Metric.Unavailable
         UpstreamInvalid -> Metric.Unavailable
+        Absent -> Metric.Absent
 
 -- | The @ecluse.rule.denials@ labels: the deciding rule of a policy denial, and the bounded reason class.
 denialLabels :: RejectReason -> (Maybe Text, Metric.ReasonClass)
@@ -166,6 +167,7 @@ denialLabels = \case
     BelowIntegrityFloor -> (Nothing, Metric.ReasonBelowIntegrityFloor)
     Unavailable _ -> (Nothing, Metric.ReasonUnavailable)
     UpstreamInvalid -> (Nothing, Metric.ReasonUnavailable)
+    Absent -> (Nothing, Metric.ReasonAbsent)
 
 -- | The rule-evaluation tier of a duration: effectful when any prepared rule reads through a resilience policy.
 evalTier :: [PreparedRule] -> Metric.Tier
@@ -255,6 +257,7 @@ policyReasons = \case
     MissingIntegrity -> []
     BelowIntegrityFloor -> []
     UpstreamInvalid -> []
+    Absent -> []
 
 -- | 'logSkippedChecks' once per package, version and skipped rule set for the outage, so a public serve that admits again repeats no line.
 logSkippedChecksOnce :: (KatipContext m) => (AdmissionIdentity -> IO Bool) -> PackageName -> Text -> Maybe DbEtag -> [SkippedCheck] -> m ()

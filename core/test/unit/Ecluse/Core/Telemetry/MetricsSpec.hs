@@ -19,6 +19,7 @@ import Ecluse.Core.Telemetry.Metrics (
     BreakerState (Closed, HalfOpen, Open),
     CacheResult (..),
     CacheStore (..),
+    Cause (NotFound, Timeout, UpstreamStatus),
     CredentialResult (..),
     Decision (..),
     Label (..),
@@ -113,9 +114,10 @@ renderSpec = describe "renderLabel" $ do
         map (renderLabel . LCacheStore) [FullStore, VersionStore, AssembledStore, DirectoryStore]
             `shouldBe` [("store", "full"), ("store", "version"), ("store", "assembled"), ("store", "directory")]
 
-    it "renders the serve decision to admit/deny/unavailable" $ do
+    it "renders the serve decision to admit/deny/not_found/unavailable" $ do
         renderLabel (LDecision Admit) `shouldBe` ("decision", "admit")
         renderLabel (LDecision Deny) `shouldBe` ("decision", "deny")
+        renderLabel (LDecision Absent) `shouldBe` ("decision", "not_found")
         renderLabel (LDecision Unavailable) `shouldBe` ("decision", "unavailable")
 
     it "carries the configured rule name" $
@@ -130,6 +132,11 @@ renderSpec = describe "renderLabel" $ do
     it "buckets a denial reason into a bounded class, never the message" $ do
         renderLabel (LReasonClass ReasonMissingIntegrity) `shouldBe` ("reason_class", "missing_integrity")
         renderLabel (LReasonClass ReasonBelowIntegrityFloor) `shouldBe` ("reason_class", "below_integrity_floor")
+        renderLabel (LReasonClass ReasonAbsent) `shouldBe` ("reason_class", "not_found")
+
+    it "keeps an absence apart from a timeout and an upstream failure" $
+        map (renderLabel . LCause) [NotFound, Timeout, UpstreamStatus]
+            `shouldBe` [("cause", "not_found"), ("cause", "timeout"), ("cause", "upstream_status")]
 
     it "renders an advisory sync attempt's outcome, never the artifact it fetched" $ do
         renderLabel (LAdvisorySyncResult AdvisorySwapped) `shouldBe` ("result", "swapped")

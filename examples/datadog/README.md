@@ -167,7 +167,7 @@ The mirror section can show those publication records when its log section is en
 
 ## Signal inventory and validation
 
-[signals.json](modules/dashboard/signals.json) lists the 53 instrument names, types, SDK units, and label vocabulary.
+[signals.json](modules/dashboard/signals.json) lists the 54 instrument names, types, SDK units, and label vocabulary.
 A vocabulary can include an enum value that no configured role emits.
 Datadog lowercases metric tags, including values such as `codeArtifact` and `mirrorTarget`.
 Logs preserve their attribute case.

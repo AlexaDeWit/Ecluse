@@ -51,9 +51,11 @@ import Ecluse.Config (
 import Ecluse.Config.Target (resolvePrivateBackend)
 import Ecluse.Core.BuildIdentity (identityManagerSettings)
 import Ecluse.Core.Credential (ClientCredential (ClientCredential), CredentialProvider, bareCredential, mintSecret)
+import Ecluse.Core.Credential.Refresh (settledMint)
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem)
 import Ecluse.Core.Fault.Http (typedTlsManagerSettings)
+import Ecluse.Core.Registry (FetchFault (FetchCredential))
 import Ecluse.Core.Registry.Exchange (singleAttemptSettings)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ExchangeClient), untracedExchange)
 import Ecluse.Core.Registry.Maintenance (
@@ -79,6 +81,7 @@ import Ecluse.Core.Registry.Maintenance.Protocol (
     newProtocolObservation,
  )
 import Ecluse.Core.Registry.Maintenance.Upstream (UpstreamSafety (Undecidable, Unsafe), noUpstreamMechanism)
+import Ecluse.Core.Registry.Metadata (MetadataError (MetadataFetch))
 import Ecluse.Core.Registry.Origin (OriginClient, originClient)
 import Ecluse.Core.Registry.Sweep.Pacing (derivedCapacity)
 import Ecluse.Core.Security (Limits (maxVersionCount), authorityLabel)
@@ -250,10 +253,12 @@ storeAccess ports limits cleared = do
 
 -- Resolve the current secret for each read because managed tokens expire.
 storeManifestRead :: StorePorts -> Limits -> ClearedBackend -> ExchangeClient -> StoreManifestRead
-storeManifestRead ports limits cleared client name = do
-    token <- traverse mintSecret (spCredential ports)
-    first storeFaultOfMetadata
-        <$> cbFetchManifest cleared (spTracing ports) (storeOrigin limits cleared client (ClientCredential (cbUsername cleared) <$> token)) name
+storeManifestRead ports limits cleared client name =
+    settledMint (traverse mintSecret (spCredential ports)) >>= \case
+        Left cause -> pure (Left (storeFaultOfMetadata (MetadataFetch (FetchCredential cause))))
+        Right token ->
+            first storeFaultOfMetadata
+                <$> cbFetchManifest cleared (spTracing ports) (storeOrigin limits cleared client (ClientCredential (cbUsername cleared) <$> token)) name
 
 storeOrigin :: Limits -> ClearedBackend -> ExchangeClient -> Maybe ClientCredential -> OriginClient
 storeOrigin limits cleared client = originClient limits client (cbUrl cleared)

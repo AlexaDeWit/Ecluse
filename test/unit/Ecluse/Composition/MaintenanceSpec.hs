@@ -26,14 +26,15 @@ import Ecluse.Composition.Vet (runVet)
 import Ecluse.Config (AppConfig (cfgMounts), Config (configApp, configMounts), MountConfig (mntPrivateUpstream), PrivateEndpoint, QuotaOverride (QuotaOverride, qoQuotas, qoScope, qoWeights))
 import Ecluse.Core.BuildIdentity (parseOperatorContact, renderUserAgent, userAgent)
 import Ecluse.Core.Credential (AuthToken (AuthToken), CredentialProvider (CredentialProvider), mkSecret)
+import Ecluse.Core.Credential.Refresh (CredentialError (MintedTokenAlreadyExpired))
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
-import Ecluse.Core.Fault (TransportCause (TransportProtocol), transportFault)
+import Ecluse.Core.Fault (TransportCause (TransportProtocol), TransportFault (tfDetail), transportFault)
 import Ecluse.Core.Package (PackageInfo (infoName, infoVersions), PackageName, mkPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchTransport))
 import Ecluse.Core.Registry.Adapter (adapterFor)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.Maintenance (CompletionNotion (CompletesOnCall), ConsentVerdict (ConsentGranted, ConsentWithheld), DeleteCeiling (AtMost), RefillPosture (RefillPermitted), RetryAdvice (RetryWorthwhile), StoreFacts (..), StoreFault (faultRetry), StoreMaintenance (deleteVersions, readStoreManifest, storeFacts, verifyConsent), StoreManifestRead, StoreObservation (obFacts, obReadManifest, obVerifyConsent), VersionOutcome (VersionRemoved))
+import Ecluse.Core.Registry.Maintenance (CompletionNotion (CompletesOnCall), ConsentVerdict (ConsentGranted, ConsentWithheld), DeleteCeiling (AtMost), RefillPosture (RefillPermitted), RetryAdvice (RetryWorthwhile), StoreFacts (..), StoreFault (faultRetry, faultTransport), StoreMaintenance (deleteVersions, readStoreManifest, storeFacts, verifyConsent), StoreManifestRead, StoreObservation (obFacts, obReadManifest, obVerifyConsent), VersionOutcome (VersionRemoved))
 import Ecluse.Core.Registry.Maintenance.Budget (QuotaDimension (StoreRequests), QuotaOrigin (QuotaDeclared, QuotaDerived), RequestGate (RequestGate, gateSpend), RequestKind (CursorWrite, DeleteBatch, ListingPage), StoreBudget (bgCosts, bgOrigin, bgQuotas, bgScope), mkQuotaScope, requestKinds, undeclaredBudget)
 import Ecluse.Core.Registry.Maintenance.Upstream (ExternalConnection (ExternalConnection), RepositoryName (RepositoryName), UndecidabilityReason (NetworkFailure, NoMechanism), UnsafeReason (ConfigurationEvidence), UpstreamSafety (Safe, Undecidable, Unsafe))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (MetadataFetch))
@@ -171,6 +172,18 @@ metadataCredentialSpec = describe "maintenance metadata credentials" $ do
                         let provider = CredentialProvider (pure (AuthToken (mkSecret "token-1") Nothing))
                         map (filter ((/= "Host") . fst) . capHeaders) <$> captureMetadataRequests store name build cleared (Just provider)
                 observed `shouldBe` expectedStoreReads
+    for_ metadataBuilders $ \(registryRole, role, build) ->
+        it ("answers a failed mint as a store fault worth retrying, sending nothing, during " <> role) $ withAmbientAws $ do
+            config <- expectConfig twoStoreEnv Nothing
+            targets <- clearedMetadataTargets registryRole Npm config
+            for_ targets $ \cleared -> withRoutedStub absentStore $ \storeStub -> withSweeper $ \deadlines -> do
+                let endpoint = loopbackRegistryUrl (stubBaseUrl storeStub <> registryPath (clearedUrl cleared))
+                    provider = CredentialProvider (throwIO MintedTokenAlreadyExpired)
+                readManifest <- build (anonymousPorts deadlines){spCredential = Just provider} defaultLimits cleared{cbUrl = endpoint}
+                outcome <- readManifest aPackage
+                first (\fault -> (faultRetry fault, tfDetail (faultTransport fault))) (void outcome)
+                    `shouldBe` Left (RetryWorthwhile, "the store's credential could not be obtained: MintedTokenAlreadyExpired")
+                allCaptured storeStub `shouldReturn` []
     it "keeps an anonymous private observation unauthenticated" $ do
         config <- expectConfig (withObservablePrivate (withoutPrivateAuthority codeArtifactEnvVars)) Nothing
         caches <- either (fail . show) pure (privateCaches adapterFor MirrorPreviewer config)

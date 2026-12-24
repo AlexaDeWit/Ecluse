@@ -174,7 +174,8 @@ allocate between them.
 makes inside one call is not counted, and a version enumeration counts as one request however many
 pages the store takes to answer it. A maintenance client replays no request on a reused connection
 below that accounting. A connection failure that remains after backend retry handling reaches the
-store-fault policy. A metadata read that fails keeps its package until a later cycle.
+store-fault policy. A metadata read that fails leaves its package to be
+decided on identity alone.
 
 ## What is deleted, and what never is
 

@@ -172,6 +172,7 @@ terminalRejection :: Rejection -> Bool
 terminalRejection rejection = case rejectionReason rejection of
     Unavailable{} -> True
     UpstreamInvalid -> True
+    Absent -> True
     ByPolicy{} -> False
     MissingIntegrity -> False
     BelowIntegrityFloor -> False

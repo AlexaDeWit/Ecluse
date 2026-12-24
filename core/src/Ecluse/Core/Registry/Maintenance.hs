@@ -86,7 +86,7 @@ import Ecluse.Core.Fault (
 import Ecluse.Core.Fault.Http (isRetryableStatusCode)
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable),
+    FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable),
     UrlFormationError,
     renderUrlFormationError,
  )
@@ -439,6 +439,7 @@ storeFaultOfFetch = \case
             , faultRetry = if transportRetryable (tfCause fault) then RetryWorthwhile else RetryFutile
             }
     FetchCooldown retry -> StoreFault (transportFault TransportProtocol "the public upstream is cooling down") (RetryDelayed retry)
+    FetchCredential cause -> StoreFault (transportFault TransportProtocol ("the store's credential could not be obtained: " <> cause)) RetryWorthwhile
     FetchBoundExceeded _ -> protocolFault "the store's answer crossed the response-size bound"
     FetchUrlUnformable err -> unformableFault err
 

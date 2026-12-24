@@ -17,7 +17,7 @@ import Network.Wai (Request, RequestBodyLength (ChunkedBody, KnownLength), Respo
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable),
+    FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable),
     ParseError (parseErrorMessage),
     PublishBodyFault (PublishMalformed, PublishUnsupported),
     PublishRelayResponse (PublishRelayResponse),
@@ -198,6 +198,8 @@ renderRelay replies deps = \case
     Left (FetchTransport _fault) ->
         publishError replies status502 [] (appendHelp (pubHelp deps) "the publication target could not be reached")
     Left (FetchCooldown _retry) ->
+        publishError replies status502 [] (appendHelp (pubHelp deps) "the publication target could not be reached")
+    Left (FetchCredential _cause) ->
         publishError replies status502 [] (appendHelp (pubHelp deps) "the publication target could not be reached")
     Left (FetchBoundExceeded _limit) ->
         publishError replies status502 [] (appendHelp (pubHelp deps) "the publication target could not be reached")

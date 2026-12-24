@@ -28,6 +28,7 @@ catalogueSpec = describe "metric-name catalogue" $ do
                             , "ecluse.rule.breaker.state"
                             , "ecluse.serve.admission.in_flight"
                             , "ecluse.serve.admission.queued"
+                            , "ecluse.serve.admission.shed"
                             , "ecluse.serve.admission.memory.budget_bytes"
                             , "ecluse.serve.admission.memory.charged_bytes"
                             , "ecluse.serve.admission.memory.brake_level"

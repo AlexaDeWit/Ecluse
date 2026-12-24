@@ -61,7 +61,7 @@ import Ecluse.Core.Server.Response (
     rejectUnavailable,
  )
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
-import Ecluse.Core.Telemetry.Record (MetricsPort (mpMemoryAdmissionShed, mpServeDecision))
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpMemoryAdmissionShed, mpServeAdmissionShed, mpServeDecision))
 
 -- | Match the configured inbound secret without content-dependent early exit. An unconfigured edge is open.
 edgeTokenMatches :: Maybe Secret -> Maybe ClientCredential -> Bool
@@ -109,7 +109,7 @@ metadataAdmission runtime shed gated held answer =
     meter = srMemoryMeter runtime
     refuse line headers = do
         liftIO $ do
-            when (line == meterLine meter) (mpMemoryAdmissionShed metrics)
+            if line == meterLine meter then mpMemoryAdmissionShed metrics else mpServeAdmissionShed metrics
             mpServeDecision metrics Metric.Unavailable
         shed headers
     attempt =

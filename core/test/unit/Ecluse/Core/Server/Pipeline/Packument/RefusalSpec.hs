@@ -78,12 +78,12 @@ absentNameSpec = do
                     it (named <> route <> " answers " <> show expectedStatus <> " for GET and HEAD when the public origin answers " <> show (statusCode publicStatus)) $ do
                         responses <- capturedAfter publicStatus noopMetricsPort path
                         map (statusCode . responseStatus) responses `shouldBe` [expectedStatus, expectedStatus]
-            it (named <> fst listing <> " records an unavailable decision and its denial for GET and HEAD when neither origin holds the name") $ do
+            it (named <> fst listing <> " records a not-found decision and its denial for GET and HEAD when neither origin holds the name") $ do
                 (recording, decisions) <- recordingMetricsPort
                 (metrics, denials) <- recordingDenials recording
                 void (capturedAfter status404 metrics (snd listing))
-                decisions `shouldReturn` [Unavailable, Unavailable]
-                denials `shouldReturn` replicate 2 (Nothing, Metric.ReasonUnavailable)
+                decisions `shouldReturn` [Metric.Absent, Metric.Absent]
+                denials `shouldReturn` replicate 2 (Nothing, Metric.ReasonAbsent)
             it (named <> fst listing <> " answers 503 with the public Retry-After for GET and HEAD when the public origin answers 500 with one") $ do
                 responses <-
                     withPrivateOrigin (Just notFoundOrigin) $ \privatePort ->
@@ -93,16 +93,26 @@ absentNameSpec = do
                     `shouldBe` replicate 2 (503, Just "120")
     for_ [entry | entry@(RubyGems, _, _, _, _) <- absentNameRoutes] $ \(ecosystem, router, credential, _, artifacts) ->
         for_ artifacts $ \(route, path) ->
-            it ("rubygems " <> route <> " records an unavailable decision and its denial for GET and HEAD when neither origin holds the gem") $ do
+            it ("rubygems " <> route <> " records a not-found decision and its denial for GET and HEAD when neither origin holds the gem") $ do
                 (recording, decisions) <- recordingMetricsPort
                 (metrics, denials) <- recordingDenials recording
                 void (withAbsentPrivate ecosystem router credential status404 metrics $ \rt binding -> traverse (\method -> captureRouted rt binding method path) [methodGet, methodHead])
-                decisions `shouldReturn` [Unavailable, Unavailable]
-                denials `shouldReturn` replicate 2 (Nothing, Metric.ReasonUnavailable)
+                decisions `shouldReturn` [Metric.Absent, Metric.Absent]
+                denials `shouldReturn` replicate 2 (Nothing, Metric.ReasonAbsent)
     describe "a public reply Écluse cannot use beside a private 404, through ecosystem routes" $
         invalidPublicReplyRoutes (Just (const notFoundOrigin))
     it "answers the npm packument 502 for GET and HEAD beside a private 404 when the public document names another package" $
         listingOver notFoundOrigin (\_ respond -> respond (responseLBS status200 [(hContentType, "application/json")] (encode misnamedPackument))) id 502 Nothing Unavailable
+
+-- A GET and a HEAD recorded alike: a 404 as an absence, and any other refusal here as unavailable.
+recordedAs :: Int -> IO [Metric.Decision] -> IO [(Maybe Text, Metric.ReasonClass)] -> Expectation
+recordedAs status decisions denials = do
+    decisions `shouldReturn` replicate 2 decision
+    denials `shouldReturn` replicate 2 (Nothing, reason)
+  where
+    (decision, reason)
+        | status == 404 = (Metric.Absent, Metric.ReasonAbsent)
+        | otherwise = (Metric.Unavailable, Metric.ReasonUnavailable)
 
 -- An origin that answers 404 for every path.
 notFoundOrigin :: Application
@@ -183,12 +193,11 @@ unconfiguredPrivateSpec = do
                 it (named <> route <> " answers " <> show expectedStatus <> " for GET and HEAD") $ do
                     responses <- captured noopMetricsPort path
                     map (statusCode . responseStatus) responses `shouldBe` [expectedStatus, expectedStatus]
-            it (named <> fst listing <> " records an unavailable decision and its denial for GET and HEAD") $ do
+            it (named <> fst listing <> " records the decision and the denial of that answer for GET and HEAD") $ do
                 (recording, decisions) <- recordingMetricsPort
                 (metrics, denials) <- recordingDenials recording
                 void (captured metrics (snd listing))
-                decisions `shouldReturn` [Unavailable, Unavailable]
-                denials `shouldReturn` replicate 2 (Nothing, Metric.ReasonUnavailable)
+                recordedAs expectedStatus decisions denials
 
 -- Every listing route answers each public reply Écluse cannot use with 502, an unavailable decision and its
 -- denial, and, unless the read budget refused first, a body naming the public upstream.
@@ -351,13 +360,12 @@ placedListingAnswers placements expected named cause =
                 withDocuments metrics action =
                     withPrivateOrigin (($ ecosystem) <$> private) $ \privatePort ->
                         withPublicOrigin ecosystem router credential privatePort (public ecosystem) id metrics action
-            it (routed <> " answers " <> show expected <> " for GET and HEAD with " <> label <> ", recording an unavailable decision and its denial") $ do
+            it (routed <> " answers " <> show expected <> " for GET and HEAD with " <> label <> ", recording the decision and the denial of that answer") $ do
                 (recording, decisions) <- recordingMetricsPort
                 (metrics, denials) <- recordingDenials recording
                 responses <- withDocuments metrics $ \rt binding -> traverse (\method -> captureRouted rt binding method path) [methodGet, methodHead]
                 map (statusCode . responseStatus) responses `shouldBe` [expected, expected]
-                decisions `shouldReturn` [Unavailable, Unavailable]
-                denials `shouldReturn` replicate 2 (Nothing, Metric.ReasonUnavailable)
+                recordedAs expected decisions denials
             when (ecosystem `elem` named) $
                 it (routed <> " names its cause in its body with " <> label) $ do
                     body <- withDocuments noopMetricsPort $ \rt binding -> captureRouted rt binding methodGet path >>= responseBytes

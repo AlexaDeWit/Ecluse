@@ -23,6 +23,7 @@ module Ecluse.Core.Credential.Refresh.Internal (
 
     -- * Failure
     CredentialError (..),
+    settledMint,
 
     -- * State and pure\/transition helpers (exposed for direct testing)
     CacheState (..),
@@ -39,7 +40,7 @@ import Control.Concurrent.STM (retry)
 import Data.Ord (clamp)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import UnliftIO (asyncWithUnmask, throwIO, try)
-import UnliftIO.Exception (mask, onException)
+import UnliftIO.Exception (mask, onException, tryJust)
 
 import Ecluse.Core.Breaker (
     Attempt,
@@ -56,6 +57,8 @@ import Ecluse.Core.Breaker (
     reportBreakerChange,
  )
 import Ecluse.Core.Credential (AuthToken (..), CredentialProvider (..))
+import Ecluse.Core.Fault (boundedDetail)
+import Ecluse.Core.Fault.Http (displayFaultT)
 import Ecluse.Core.InFlight (guardInFlight)
 
 -- | A failure from credential minting or refresh policy.
@@ -69,6 +72,14 @@ data CredentialError
     deriving stock (Eq, Show)
 
 instance Exception CredentialError
+
+{- | Settle a failed mint as its rendered cause, for a loop that must account for the work it could not do.
+An unwired leaf still escapes, since no retry can fix it.
+-}
+settledMint :: IO a -> IO (Either Text a)
+settledMint = tryJust $ \fault -> case fromException fault of
+    Just (Unconfigured _) -> Nothing
+    _ -> Just (boundedDetail (displayFaultT fault))
 
 -- | Observe refresh outcomes with the active token's absolute expiry, absent for non-expiring tokens.
 data RefreshReporter = RefreshReporter
@@ -88,11 +99,15 @@ data CredentialReporters = CredentialReporters
     -- ^ Observes the mint breaker's state transitions (@ecluse.rule.breaker.state@).
     , crRefreshReporter :: RefreshReporter
     -- ^ Observes each refresh outcome (@ecluse.credential.refresh@ \/ @.token.ttl@).
+    , crMintFailed :: SomeException -> IO ()
+    {- ^ Observes the cause of each counted refresh failure, for a log line. A background failure
+    reaches no caller, so nothing else reports it. The mint breaker bounds how often it fires.
+    -}
     }
 
--- | The inert pair: a provider built with it records nothing on either signal.
+-- | The inert reporters: a provider built with them records nothing.
 noCredentialReporters :: CredentialReporters
-noCredentialReporters = CredentialReporters noBreakerReporter noRefreshReporter
+noCredentialReporters = CredentialReporters noBreakerReporter noRefreshReporter (const pass)
 
 -- | Refresh policy with injected mint, clock, jitter and observers.
 data RefreshConfig = RefreshConfig
@@ -238,10 +253,10 @@ attemptMint cfg stateVar claim = do
             when committed (onRefreshSucceeded (crRefreshReporter (rcReporters cfg)) (authExpiresAt token))
             pure (Minted token)
         Right _ -> do
-            recordMintFailure cfg stateVar claim now
+            recordMintFailure cfg stateVar claim now (toException MintedTokenAlreadyExpired)
             pure MintedExpired
         Left (e :: SomeException) -> do
-            recordMintFailure cfg stateVar claim now
+            recordMintFailure cfg stateVar claim now e
             pure (MintThrew e)
 
 mintSynchronously :: RefreshConfig -> TVar CacheState -> MintClaim -> IO AuthToken
@@ -259,11 +274,15 @@ releaseSingleFlight stateVar claim@(MintClaim _ ticket _ _) = atomically $
             then st{csMintClaim = Nothing, csBreaker = release ticket (csBreaker st)}
             else st
 
-recordMintFailure :: RefreshConfig -> TVar CacheState -> MintClaim -> UTCTime -> IO ()
-recordMintFailure cfg stateVar claim now = do
+recordMintFailure :: RefreshConfig -> TVar CacheState -> MintClaim -> UTCTime -> SomeException -> IO ()
+recordMintFailure cfg stateVar claim now fault = do
     cached <- csToken <$> readTVarIO stateVar
     committed <- commitBreakerFold cfg stateVar claim (onMintFailure claim cfg now)
-    when committed (onRefreshFailed (crRefreshReporter (rcReporters cfg)) (authExpiresAt cached))
+    when committed $ do
+        onRefreshFailed (crRefreshReporter reporters) (authExpiresAt cached)
+        crMintFailed reporters fault
+  where
+    reporters = rcReporters cfg
 
 commitBreakerFold :: RefreshConfig -> TVar CacheState -> MintClaim -> (CacheState -> CacheState) -> IO Bool
 commitBreakerFold cfg stateVar claim step = do

@@ -46,8 +46,9 @@ import Ecluse.Composition.Types (
     BootRole (BootMirrorPipeline, BootStorePreview, BootStorePruner, BootWithoutPipeline),
     MirrorRole (MirrorOnly, ServeAndMirror, ServeOnly),
  )
-import Ecluse.Config (DeletionConsent (DeletionPermitted), StoreBackend (BackendCodeArtifact, BackendRegistry, BackendVerdaccio))
+import Ecluse.Config (DeletionConsent (DeletionPermitted), StoreBackend (BackendCodeArtifact, BackendRegistry, BackendVerdaccio), StoreTag (TagCodeArtifact))
 import Ecluse.Core.Credential (mintSecret, mkSecret, unSecret)
+import Ecluse.Core.Credential.Refresh (CredentialReporters (crMintFailed))
 import Ecluse.Core.Deadline (newDeadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
 import Ecluse.Core.Osv.Schema (EpssRequirement (EpssOptional, EpssRequired))
@@ -78,7 +79,7 @@ import Ecluse.Runtime.Cve.Sync (SyncEnv (syncEpssRequirement))
 import Ecluse.Runtime.Maintenance.CodeArtifact.Decide (CodeArtifactStore (CodeArtifactStore, casDomain, casDomainOwner, casFormat, casRegion, casRepository), codeArtifactFormat)
 import Ecluse.Service (mountBindingFor)
 import Ecluse.Test.Env (withAmbientAws)
-import Ecluse.Test.Log (newTestLogEnv)
+import Ecluse.Test.Log (captureJsonLog, newTestLogEnv)
 import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance, fakeObservation, readFakeContents), FakeStoreConfig (fakeUpstream), defaultFakeStoreConfig, newFakeStore, seededStoreConfig)
 import Ecluse.Test.Package (npmVersion, sampleManifest, unscopedNpm)
 import Ecluse.Test.Port (passthroughTracingPort)
@@ -180,6 +181,22 @@ spec = describe "planExecutable" $ do
                     >>= expectMirrorWiring
             calls `shouldReturn` [npmAndPypiMirrorTargets]
             map ptEcosystem (bwPublishTargets (mwBootWiring mirror)) `shouldBe` [Npm, PyPI]
+
+    for_ [(BootMirrorPipeline MirrorOnly, npmAndPypiMirrorEnv, inertStore), (BootStorePruner, codeArtifactEnvVars, inertStore)] $ \(role, env, builds) ->
+        it ("warns with the provider and the cause when a credential cannot be renewed, under " <> show role) $ do
+            reporters <- newIORef Nothing
+            let keepingReporters reportersFor _ = writeIORef reporters (Just reportersFor) $> Right noCredentialProviders
+            config <- expectConfig env Nothing
+            bootPlan <- expectPlanFor role env Nothing config noCeiling
+            deadlines <- newDeadlines
+            (_, logged) <- captureJsonLog $ \logEnv -> do
+                void (planExecutable logEnv passthroughTracingPort deadlines (\_ _ _ -> Nothing) refusingQueue keepingReporters builds bootPlan)
+                reportersFor <- maybe (fail "the credential build was not called") pure =<< readIORef reporters
+                crMintFailed (reportersFor Npm TagCodeArtifact) (toException NoCredentials)
+            logged `shouldSatisfy` T.isInfixOf "\"sev\":\"Warning\""
+            logged `shouldSatisfy` T.isInfixOf "could not renew a registry credential"
+            logged `shouldSatisfy` T.isInfixOf "\"provider\":\"codeArtifact\""
+            logged `shouldSatisfy` T.isInfixOf "\"cause\":\"NoCredentials\""
 
     it "mints nothing on a serve-only boot, and plans it no publish target" $ do
         -- A build that refuses every mint still yields the plan, because the serve-only role

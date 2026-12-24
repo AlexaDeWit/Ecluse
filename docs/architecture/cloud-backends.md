@@ -370,5 +370,7 @@ mint and recovery claims without counting a failure or adding a cooldown, so ano
 probe immediately. Older owners cannot settle or release a newer claim.
 
 An expired token with a failed or refused mint fails the dependent store operation. The mirror
-worker leaves that job un-acked, and it retries or dead-letters. Client reads forward the caller's
-own credential and do not use these providers.
+worker counts that job as failed, with the mint's cause or `BreakerOpen` during a cooldown, and
+leaves it un-acked, holding its lease so the outage cannot spend the delivery budget at once. It
+retries or dead-letters. Client reads forward the caller's own credential and do not use these
+providers.

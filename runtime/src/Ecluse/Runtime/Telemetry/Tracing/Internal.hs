@@ -67,7 +67,7 @@ import Ecluse.Core.Queue (RemoteSpanContext (RemoteSpanContext, rscTraceparent, 
 import Ecluse.Core.Registry.Exchange.Types (TraceExchange, untracedExchange)
 import Ecluse.Core.Security.Authority (authorityLabel)
 import Ecluse.Core.Server.Response (
-    RejectReason (BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
+    RejectReason (Absent, BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
     Rejection (rejectionMessage, rejectionReason),
     RuleName (RuleName),
     ServeDecision (Admit, Reject),
@@ -258,6 +258,7 @@ reasonClass = \case
     MissingIntegrity -> "missing_integrity"
     BelowIntegrityFloor -> "below_integrity_floor"
     UpstreamInvalid -> "upstream_invalid"
+    Absent -> "not_found"
 
 -- Only a policy denial has a rule to attribute, so no other refusal carries the field.
 ruleNameField :: RejectReason -> [(Text, Text)]
@@ -267,6 +268,7 @@ ruleNameField = \case
     MissingIntegrity -> []
     BelowIntegrityFloor -> []
     UpstreamInvalid -> []
+    Absent -> []
 
 {- Run an action within a domain span, or against 'Nothing' without telemetry. The span nests under
 the ambient one, and records an escaping request-carrying exception by its typed cause. -}

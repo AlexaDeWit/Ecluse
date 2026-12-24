@@ -5,6 +5,9 @@
 -- | The CodeArtifact mint through HTTP stubs and a closed port: the shared token contract, and how a failed mint renders.
 module Ecluse.Runtime.Credential.CodeArtifactSpec (spec) where
 
+import Amazonka qualified as AWS
+import Amazonka.Auth.Exception (AuthError (InvalidFileError))
+import Control.Exception (throw)
 import Data.Aeson (encode, object, (.=))
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
@@ -16,7 +19,7 @@ import Test.Hspec
 import Ecluse.Core.Credential (AuthToken (..), CredentialProvider, mkSecret)
 import Ecluse.Core.Fault (TransportCause (TransportUnreachable), renderTransportCause)
 import Ecluse.Core.Supervision (FaultDisposition (Transient))
-import Ecluse.Runtime.Aws.Fault (AwsAnswer (AwsAnswer), AwsFault (AwsStatus), AwsParty (AwsEndpointAt), AwsRequestFailed (AwsRequestFailed))
+import Ecluse.Runtime.Aws.Fault (AwsAnswer (AwsAnswer), AwsCredentialFault (AwsCredentialUnusable), AwsFault (AwsStatus), AwsParty (AwsEndpointAt), AwsRequestFailed (AwsRequestFailed))
 import Ecluse.Runtime.Credential.CodeArtifact.Internal (CodeArtifactConfig (..), providerForEnv)
 import Ecluse.Runtime.Test.Aws (canonicalRequestMessage, loopbackAwsEnv, plantedHeader, refusedAtClosedPort)
 import Ecluse.Runtime.Test.CodeArtifact (refusedMint)
@@ -47,6 +50,12 @@ spec = do
             testWithApplication (pure refusingApp) $ \port ->
                 (loopbackAwsEnv port >>= \env -> providerForEnv noCredentialReporters env stubConfig)
                     `shouldThrow` (== AwsRequestFailed (AwsEndpointAt "127.0.0.1" port) (AwsStatus (AwsAnswer 403 "InvalidSignature" (Just "req-1") Nothing)))
+
+        it "raises credentials it cannot use by their own typed fault, never the file's contents" $ do
+            env <- loopbackAwsEnv 1
+            let unusable = env{AWS.auth = Identity (AWS.Auth (throw (InvalidFileError "/root/.aws/config: parse error\naws_session_token = token-secret")))}
+            providerForEnv noCredentialReporters unusable stubConfig
+                `shouldThrow` (== AwsCredentialUnusable "/root/.aws/config: parse error")
 
 -- Serve the application, and build a provider whose mint dials it.
 withStubbedProvider :: Application -> (CredentialProvider -> IO ()) -> IO ()

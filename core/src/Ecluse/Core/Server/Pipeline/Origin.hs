@@ -40,7 +40,7 @@ import UnliftIO.Exception (tryAny)
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Fault (RetryAfter)
 import Ecluse.Core.Package (PackageName, renderPackageName)
-import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable))
+import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors, metadataRead))
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.Metadata (
@@ -177,6 +177,7 @@ fetchReadFailure = \case
     FetchBoundExceeded _ -> ReadInvalid
     FetchTransport _ -> ReadUnavailable Nothing
     FetchCooldown retry -> ReadUnavailable (Just retry)
+    FetchCredential _ -> ReadUnavailable Nothing
     FetchUrlUnformable _ -> ReadUnavailable Nothing
 
 -- | The resolved manifest an origin contributed, if any.

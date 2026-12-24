@@ -31,7 +31,7 @@ import Ecluse.Core.Credential.Refresh (
     refreshingProvider,
  )
 import Ecluse.Runtime.Aws.Env (newAwsEnv)
-import Ecluse.Runtime.Aws.Fault (sendRaising)
+import Ecluse.Runtime.Aws.Fault (retypeAmazonkaEscapes, sendRaising)
 
 -- @GetAuthorizationToken@ answered without a token.
 data CodeArtifactMintError = AuthorizationTokenMissing
@@ -64,7 +64,7 @@ providerForEnv :: CredentialReporters -> AWS.Env -> CodeArtifactConfig -> IO Cre
 providerForEnv reporters env cfg =
     refreshingProvider
         defaultRefreshConfig
-            { rcMint = mintToken (regioned env) (tokenRequest cfg)
+            { rcMint = retypeAmazonkaEscapes (mintToken (regioned env) (tokenRequest cfg))
             , rcClock = getCurrentTime
             , rcReporters = reporters
             }

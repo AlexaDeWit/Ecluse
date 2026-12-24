@@ -12,12 +12,14 @@ import Network.HTTP.Types (Header, Status)
 import Network.HTTP.Types.Header (hLocation)
 import Network.HTTP.Types.Status (status200, status302)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
+import UnliftIO.Exception (throwIO)
 
 import Ecluse.Core.BuildIdentity (userAgent)
 import Ecluse.Core.Credential (bareCredential, mkSecret)
+import Ecluse.Core.Credential.Refresh (CredentialError (BreakerOpen))
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Registry (
-    FetchFault (FetchBoundExceeded, FetchUrlUnformable),
+    FetchFault (FetchBoundExceeded, FetchCredential, FetchUrlUnformable),
     PublishFault (PublishFetch),
     UrlFormationError (UnparseableUrl),
  )
@@ -121,6 +123,16 @@ spec = do
                 headerValue "Authorization" captured `shouldBe` Just "Bearer minted-token"
                 minted <- readIORef mints
                 minted `shouldBe` 1
+
+        it "reports a failed mint as a FetchCredential value on the probe and the write, sending nothing" $
+            withStub status200 "{}" $ \stub ->
+                withExchangeClient (Client.newManager Client.defaultManagerSettings) $ \exchanges -> do
+                    let target = loopbackRegistryUrl (stubBaseUrl stub)
+                        transport = MirrorTransport{ptClient = exchanges, ptMintCredential = throwIO BreakerOpen, ptLimits = defaultLimits, ptTracing = passthroughTracingPort}
+                        publish = newMirrorPublish transport target target (npmPublishCodec nativePresentation)
+                    mpProbeInventory publish Nothing isOdd `shouldReturn` Left (MetadataFetch (FetchCredential "BreakerOpen"))
+                    publishFixture publish `shouldReturn` Left (PublishFetch (FetchCredential "BreakerOpen"))
+                    allCaptured stub `shouldReturn` []
 
         it "reports an unformable probe URL as a FetchFault value, never thrown" $ withSweeper $ \deadlines -> do
             publish <- publishAt deadlines ""

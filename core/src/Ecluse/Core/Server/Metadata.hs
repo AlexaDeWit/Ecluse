@@ -19,6 +19,8 @@ module Ecluse.Core.Server.Metadata (
 
     -- * Recording one upstream read
     recordedFetch,
+    recordedFetchAs,
+    metadataErrorCause,
 
     -- * Projecting one version
     selectVersion,
@@ -28,8 +30,9 @@ import Data.Map.Strict qualified as Map
 
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
+import Ecluse.Core.Fault (TransportCause (TransportProtocol, TransportTimeout, TransportTls, TransportUnreachable), TransportFault (tfCause))
 import Ecluse.Core.Package (PackageDetails, PackageInfo (infoInvalidEntries, infoName, infoVersions), PackageName, pkgEcosystem)
-import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchTransport, FetchUrlUnformable))
+import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable))
 import Ecluse.Core.Registry.Exchange (withinServeCap)
 import Ecluse.Core.Registry.Metadata (
     Manifest (Manifest, manifestBodyBytes, manifestDigest, manifestInfo, manifestRaw, manifestRetainedEntries),
@@ -211,16 +214,21 @@ entryToManifest entry =
 
 -- | Record one upstream metadata read's latency or error cause. Only leaders call it, so followers and hits do not inflate it.
 recordedFetch :: MetricsPort -> Metric.Upstream -> IO (Either MetadataError a) -> IO (Either MetadataError a)
-recordedFetch metrics upstream action = do
+recordedFetch = recordedFetchAs metadataErrorCause
+
+-- | 'recordedFetch' for a read whose errors name their own causes.
+recordedFetchAs :: (MetadataError -> Metric.Cause) -> MetricsPort -> Metric.Upstream -> IO (Either MetadataError a) -> IO (Either MetadataError a)
+recordedFetchAs causeOf metrics upstream action = do
     (result, seconds) <- timedSeconds action
     case result of
         Right _ -> mpUpstreamFetch metrics upstream Metric.Status2xx seconds
-        Left err -> mpUpstreamFetchError metrics upstream (metadataErrorCause err)
+        Left err -> mpUpstreamFetchError metrics upstream (causeOf err)
     pure result
 
+-- | The bounded cause of a failed read of one package's metadata, whose 404 is an absence and not a failure.
 metadataErrorCause :: MetadataError -> Metric.Cause
 metadataErrorCause = \case
-    MetadataAbsent -> Metric.UpstreamStatus
+    MetadataAbsent -> Metric.NotFound
     MetadataHttpFailure _ _ -> Metric.UpstreamStatus
     MetadataAuthorisationFailure _ -> Metric.OtherCause
     MetadataUndecodable -> Metric.Decode
@@ -228,5 +236,13 @@ metadataErrorCause = \case
     MetadataBoundExceeded _ -> Metric.OtherCause
     MetadataFetch (FetchUrlUnformable _) -> Metric.OtherCause
     MetadataFetch (FetchBoundExceeded _) -> Metric.OtherCause
-    MetadataFetch (FetchTransport _) -> Metric.Connection
+    MetadataFetch (FetchTransport fault) -> transportErrorCause (tfCause fault)
     MetadataFetch (FetchCooldown _) -> Metric.UpstreamStatus
+    MetadataFetch (FetchCredential _) -> Metric.OtherCause
+
+transportErrorCause :: TransportCause -> Metric.Cause
+transportErrorCause = \case
+    TransportTimeout -> Metric.Timeout
+    TransportUnreachable -> Metric.Connection
+    TransportTls -> Metric.Connection
+    TransportProtocol -> Metric.Connection

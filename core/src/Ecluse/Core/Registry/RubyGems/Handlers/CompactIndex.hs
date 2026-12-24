@@ -31,7 +31,7 @@ import Ecluse.Core.Server.Admission.Meter (ChargePart, MemoryTicket, awaitingFli
 import Ecluse.Core.Server.Cache (resolveDirectory)
 import Ecluse.Core.Server.Cache.Types (directoryKey)
 import Ecluse.Core.Server.Context
-import Ecluse.Core.Server.Metadata (recordedFetch)
+import Ecluse.Core.Server.Metadata (metadataErrorCause, recordedFetchAs)
 import Ecluse.Core.Server.Pipeline.Diagnostics (logDirectoryFailure, logDirectoryInvalidEntries)
 import Ecluse.Core.Server.Pipeline.Origin (ReadFailure (ReadInvalid, ReadUnavailable), metadataReadFailure, publicSource)
 import Ecluse.Core.Server.Pipeline.Packument (PackumentReplies (..), answerDigestedMetadataBytes, mapPackumentReplies, withObservedAdmittedDocument)
@@ -107,12 +107,18 @@ readPublicDirectory ticket deps publicRead = do
     withRunInIO $ \runInIO ->
         awaitingFlight ticket flight $
             resolveDirectory (srMetrics runtime) (srMetadataCache runtime) key $
-                recordedFetch (srMetrics runtime) Metric.Public $
+                recordedFetchAs directoryErrorCause (srMetrics runtime) Metric.Public $
                     fetchDirectory runInIO (srTracing runtime) (chargePart (servingPart flight publicRead)) limits source
   where
     limits = pdLimits deps
     key = directoryKey (publicSource deps) (maxMetadataBytes limits)
     flight = flightOf key
+
+-- A directory 404 leaves discovery without its source, so it is a failure and not an absence.
+directoryErrorCause :: MetadataError -> Metric.Cause
+directoryErrorCause = \case
+    MetadataAbsent -> Metric.UpstreamStatus
+    fault -> metadataErrorCause fault
 
 -- A public directory past its byte bound or name ceiling refuses the request, as an exceeded npm input bound does.
 boundBreach :: MetadataError -> Bool

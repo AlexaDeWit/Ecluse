@@ -17,7 +17,7 @@ import Ecluse.Core.Package (
     InvalidEntryKind (InvalidDistTag, InvalidIndexFile, InvalidVersionListing, InvalidVersionManifest),
     mkInvalidEntry,
  )
-import Ecluse.Core.Registry (FetchFault (FetchUrlUnformable), UrlFormationError (EmptyBaseUrl, UnparseableUrl))
+import Ecluse.Core.Registry (FetchFault (FetchCredential, FetchUrlUnformable), UrlFormationError (EmptyBaseUrl, UnparseableUrl))
 import Ecluse.Core.Registry.Metadata (
     MetadataError (MetadataAbsent, MetadataAuthorisationFailure, MetadataFetch, MetadataHttpFailure, MetadataNameMismatch, MetadataUndecodable),
  )
@@ -73,6 +73,12 @@ upstreamWarningSpec = describe "logMetadataFailure on a bad upstream" $ do
         logged `shouldSatisfy` T.isInfixOf "\"urlError\":\"EmptyBaseUrl\""
         logged `shouldSatisfy` T.isInfixOf "could not be formed"
 
+    it "logs a WARNING naming the origin and the mint's cause when a read had no credential to send" $ do
+        logged <- runJsonLog (logMetadataFailure (unscopedNpm "is-odd") "http://upstream.test" (MetadataFetch (FetchCredential "the mint was refused")))
+        logged `shouldSatisfy` T.isInfixOf "\"sev\":\"Warning\""
+        logged `shouldSatisfy` T.isInfixOf "\"origin\":\"upstream.test:443\""
+        logged `shouldSatisfy` T.isInfixOf "\"cause\":\"the mint was refused\""
+
     it "reduces the offending URL to its authority, dropping userinfo and query" $ do
         -- The URL a fault carries can be an upstream-supplied artifact location.
         -- That location can hold a credential in its userinfo or a signed query,
@@ -96,7 +102,7 @@ metadataFailureSpec = describe "logMetadataFailure" $ do
         runJsonLogAt InfoS (logMetadataFailure (unscopedNpm "mix") upstream MetadataAbsent)
             `shouldReturn` ""
 
-    for_ [(MetadataAbsent, 404, "Debug"), (MetadataHttpFailure 404 Nothing, 404, "Debug"), (MetadataHttpFailure 301 Nothing, 301, "Warning"), (MetadataHttpFailure 400 Nothing, 400, "Warning"), (MetadataAuthorisationFailure 401, 401, "Warning"), (MetadataAuthorisationFailure 403, 403, "Warning"), (MetadataHttpFailure 408 Nothing, 408, "Error"), (MetadataHttpFailure 429 Nothing, 429, "Error"), (MetadataHttpFailure 500 Nothing, 500, "Error"), (MetadataHttpFailure 503 Nothing, 503, "Error")] $ \(failure, code, severity) ->
+    for_ [(MetadataAbsent, 404, "Debug"), (MetadataHttpFailure 404 Nothing, 404, "Debug"), (MetadataHttpFailure 301 Nothing, 301, "Warning"), (MetadataHttpFailure 400 Nothing, 400, "Warning"), (MetadataAuthorisationFailure 401, 401, "Warning"), (MetadataAuthorisationFailure 403, 403, "Warning"), (MetadataHttpFailure 408 Nothing, 408, "Warning"), (MetadataHttpFailure 429 Nothing, 429, "Warning"), (MetadataHttpFailure 500 Nothing, 500, "Warning"), (MetadataHttpFailure 503 Nothing, 503, "Warning")] $ \(failure, code, severity) ->
         it ("logs " <> show failure <> " as " <> toString severity <> " without credentials") $ do
             logged <- runJsonLog (logMetadataFailure (unscopedNpm "mix") "https://deploy:hunter2@registry.npmjs.org/path?sig=abc" failure)
             logged `shouldSatisfy` T.isInfixOf ("\"sev\":\"" <> severity <> "\"")
@@ -173,7 +179,7 @@ directoryFailureSpec = describe "logDirectoryFailure" $ do
         logged `shouldSatisfy` (not . T.isInfixOf "\"package\"")
     it "logs a directory refusal with its upstream and status and no package field" $ do
         logged <- runJsonLog (logDirectoryFailure "https://index.rubygems.org" (MetadataHttpFailure 503 Nothing))
-        logged `shouldSatisfy` T.isInfixOf "\"sev\":\"Error\""
+        logged `shouldSatisfy` T.isInfixOf "\"sev\":\"Warning\""
         logged `shouldSatisfy` T.isInfixOf "\"module\":\"Ecluse.Server.Pipeline\""
         logged `shouldSatisfy` T.isInfixOf "\"upstream\":\"index.rubygems.org:443\""
         logged `shouldSatisfy` T.isInfixOf "\"status\":503"

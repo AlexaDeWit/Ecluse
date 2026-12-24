@@ -32,7 +32,7 @@ Metrics need [telemetry turned on](@/docs/operations.md#telemetry-opt-in). Log q
 env:production service:ecluse* status:error
 ```
 
-Read the message first. A single `429` or `5xx` from a registry on one metadata read also logs at `error`, so see whether the line repeats.
+Read the message first. One failed read from a registry logs at `warn` instead, and [registry failures](#registry-failures) shows whether it lasts.
 
 ### A rising share of failed responses {#failed-responses}
 
@@ -43,7 +43,7 @@ sum:http.server.request.count{env:production AND service:ecluse-proxy AND http.r
 / sum:http.server.request.count{env:production AND service:ecluse-proxy}.as_count()
 ```
 
-Check your private registry first, because [its outage stops every build on the mount](@/docs/private-reads.md#private-outage). The proxy's `warn` and `error` lines name the registry that failed. Two other things move this share, and no tag separates them. It counts the backpressure described under [refusals](#refusals), and it counts health probes, including the `503` that `/readyz` gives while a pod starts.
+Check your private registry first, because [its outage stops every build on the mount](@/docs/private-reads.md#private-outage). The proxy's `warn` lines name the registry that failed. Two other things move this share, and no tag separates them. It counts the backpressure described under [refusals](#refusals), and it counts health probes, including the `503` that `/readyz` gives while a pod starts.
 
 ### A proxy that stops reporting {#silent-proxy}
 
@@ -61,6 +61,7 @@ A few `503` responses with `Retry-After` are normal backpressure. A share that s
 
 ```text
 sum:ecluse.serve.admission.memory.shed{env:production AND service:ecluse-proxy}.as_count()
+sum:ecluse.serve.admission.shed{env:production AND service:ecluse-proxy}.as_count()
 sum:ecluse.serve.admission.overflow.shed{env:production AND service:ecluse-proxy}.as_count()
 sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy}.as_count()
 ```
@@ -68,12 +69,23 @@ sum:ecluse.serve.admission.overflow.full{env:production AND service:ecluse-proxy
 | Series | What a rise means |
 | --- | --- |
 | `memory.shed` | The memory gate refused the request. Check the [memory plan](@/docs/operations.md#memory-admission). |
+| `admission.shed` | The request found no free CPU slot in time. |
 | `overflow.shed` | The request got a place in the queue, but its wait ran out before it was admitted. |
 | `overflow.full` | Every queue place was taken. |
 
-Look for one client sending most of the traffic before you add replicas or cores. One request can count in more than one series. A request that runs out of time waiting for a CPU slot can count in none, and then shows only as a failed response. Uploads refused because the publish budget is full have their own counter, `ecluse.publish.body.shed`.
+Look for one client sending most of the traffic before you add replicas or cores. Every refusal counts once under the gate that refused it, and can count again in `overflow.shed` or `overflow.full`, so do not add the series together. Uploads refused because the publish budget is full have their own counter, `ecluse.publish.body.shed`.
 
 ## Registries and package integrity {#registries}
+
+### A registry that keeps failing {#registry-failures}
+
+Installs that need the registry fail, and a private registry that fails stops every install on its mount. A missing package does not count here, because it has its own cause, `not_found`.
+
+```text
+sum:ecluse.upstream.fetch.errors{env:production AND service:ecluse-proxy AND cause IN (upstream_status,timeout,connection)} by {upstream,cause}.as_count()
+```
+
+`upstream` says whether the private or the public registry failed. The proxy's `warn` lines name the host, and usually the status or fault. A few errors are ordinary, so alert on a rate that lasts.
 
 ### A public registry throttling you {#throttled}
 
@@ -146,13 +158,13 @@ The proxy warns on the first full buffer and the first refused job, then on ever
 
 ### Registry tokens that cannot be renewed {#credentials}
 
-Mirroring and cleanup stop when the current token expires. Developers use their own tokens, so installs keep working. Until the token expires, no log line reports the failure. After that, the worker and the Dredger log `iteration faulted`, and the jobs the worker could not publish do not count as `failed`.
+Mirroring stops when the current token expires. Developers use their own tokens, so installs keep working. Each failed renewal logs a `warn` line that starts `could not renew a registry credential` and gives the cause, often before the token expires. After that, mirror jobs count as `failed`. A missing token alone does not halt the Dredger. It logs an `error` when it cannot read a package's metadata and [decides that package on identity alone](@/docs/dredger.md#what-is-deleted-and-what-never-is), so its identity and advisory denies still delete. A failure of the AWS identity itself can still halt its cycle or end its process.
 
 ```text
 sum:ecluse.credential.refresh{env:production AND result:failed} by {provider}.as_count()
 ```
 
-`ecluse.credential.token.ttl.seconds` shows the time left. Check the [token permissions](@/docs/permissions.md#aws) on the service's identity, and look for the refused `GetAuthorizationToken` call in CloudTrail.
+`ecluse.credential.token.ttl.seconds` shows the time left. Read the cause on the warning, then check the [token permissions](@/docs/permissions.md#aws) on the service's identity and look for the refused `GetAuthorizationToken` call in CloudTrail.
 
 ## Cleanup and background work {#background}
 
@@ -202,9 +214,8 @@ These series move for ordinary reasons. Chart them, and use the entries above fo
 
 | Signal | Why it misleads |
 | --- | --- |
-| `ecluse.serve.decision` with `decision:unavailable` | It also counts a request for a name that no registry holds, which gets a `404`. A misspelled package raises it. |
-| `ecluse.upstream.fetch.errors` with `cause:upstream_status` | It counts a `404` for an absent package together with a registry's `5xx`. |
-| `ecluse.rule.denials` | With `reason_class:policy`, a rule or a `firstParty` declaration refused a request as you intended. With `reason_class:unavailable`, it also counts missing names. |
+| Anything with the value `not_found` | A client asked for a package or version that no registry holds, or a private registry does not hold a public package. A misspelled name raises it. |
+| `ecluse.rule.denials` with `reason_class:policy` | A rule or a `firstParty` declaration refused a request as you intended. |
 | `ecluse.credential.token.ttl.seconds` at zero | Écluse renews on demand, so an [idle token expires](@/docs/operations.md#credential-expiry) without a fault. |
 | `ecluse.rule.breaker.state` and the cache gauges | They keep their last value, so a stale reading can outlast the condition. |
 

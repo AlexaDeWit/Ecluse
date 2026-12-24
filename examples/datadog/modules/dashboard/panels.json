@@ -349,8 +349,14 @@
         "modifier": "rate"
       },
       {
+        "metric": "ecluse.serve.admission.shed",
+        "alias": "Slot shed",
+        "aggregation": "sum",
+        "modifier": "rate"
+      },
+      {
         "metric": "ecluse.serve.admission.memory.shed",
-        "alias": "Shed",
+        "alias": "Memory shed",
         "aggregation": "sum",
         "modifier": "rate"
       },

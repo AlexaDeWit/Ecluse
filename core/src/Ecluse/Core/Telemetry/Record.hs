@@ -55,11 +55,13 @@ Host labels name permitted public destinations. Other dimensions use bounded lab
 -}
 data MetricsPort = MetricsPort
     { mpServeDecision :: Decision -> IO ()
-    -- ^ Record one serve decision (@ecluse.serve.decision@): admit, deny, or unavailable.
+    -- ^ Record one serve decision (@ecluse.serve.decision@): admit, deny, not found, or unavailable.
     , mpServeAdmissionInFlight :: Int -> IO ()
     -- ^ Record a change (+1 or -1) to in-flight metadata parses (@ecluse.serve.admission.in_flight@).
     , mpServeAdmissionQueued :: IO ()
     -- ^ Record one admission that waited for a slot (@ecluse.serve.admission.queued@).
+    , mpServeAdmissionShed :: IO ()
+    -- ^ Record one request refused for lack of a serve slot (@ecluse.serve.admission.shed@).
     , mpMemoryAdmissionQueued :: IO ()
     -- ^ Record one request that waited for its memory entry step (@ecluse.serve.admission.memory.queued@).
     , mpMemoryAdmissionShed :: IO ()
@@ -143,6 +145,7 @@ inertMetricsPort =
         , mpServeAdmissionQueued = pass
         , mpPublishBodyInFlightBytes = const pass
         , mpPublishBodyShed = pass
+        , mpServeAdmissionShed = pass
         , mpMemoryAdmissionQueued = pass
         , mpMemoryAdmissionShed = pass
         , mpMemoryAdmissionPause = pass

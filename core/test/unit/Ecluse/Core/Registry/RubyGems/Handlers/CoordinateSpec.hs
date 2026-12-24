@@ -71,7 +71,7 @@ spec = do
                         simpleStatus response `shouldBe` expected
                         decisions `shouldReturn` [decision]
         let unavailable = [(Nothing, Metric.ReasonUnavailable)]
-        for_ [(status401, status403, Metric.Deny, []), (status302, status502, Metric.Unavailable, unavailable), (status200, status502, Metric.Unavailable, unavailable), (status404, status404, Metric.Unavailable, unavailable), (status503, status503, Metric.Unavailable, unavailable)] $ \(failed, expected, decision, counted) ->
+        for_ [(status401, status403, Metric.Deny, []), (status302, status502, Metric.Unavailable, unavailable), (status200, status502, Metric.Unavailable, unavailable), (status404, status404, Metric.Absent, [(Nothing, Metric.ReasonAbsent)]), (status503, status503, Metric.Unavailable, unavailable)] $ \(failed, expected, decision, counted) ->
             it ("records one decision and its denial for a private compact specification " <> show failed) $
                 withCoordinateSources (PrivateCompactSource failed) $ \runtime binding _ _ -> do
                     (recording, decisions) <- recordingMetricsPort
@@ -167,14 +167,14 @@ spec = do
                         simpleStatus response `shouldBe` status404
                         observed <- readIORef hits
                         observed `shouldSatisfy` all (\parts -> take 2 parts == ["public", "info"])
-                it ("records one unavailable decision and its denial for a coordinate its admitted document lacks for " <> show (method, path)) $
+                it ("records one not-found decision and its denial for a coordinate its admitted document lacks for " <> show (method, path)) $
                     withCoordinateSources PublicMixedCandidateSource $ \runtime binding _ _ -> do
                         (recording, decisions) <- recordingMetricsPort
                         (metrics, denials) <- recordingDenials recording
                         response <- capture runtime{srMetrics = metrics} binding method path []
                         simpleStatus response `shouldBe` status404
-                        decisions `shouldReturn` [Metric.Unavailable]
-                        denials `shouldReturn` [(Nothing, Metric.ReasonUnavailable)]
+                        decisions `shouldReturn` [Metric.Absent]
+                        denials `shouldReturn` [(Nothing, Metric.ReasonAbsent)]
 
         let loggedCases =
                 [("public", PublicMixedCandidateSource, "GET", "/quick/Marshal.4.8/acme-1-2.0.gemspec.rz", status403, 1, False), ("public", PublicMixedCandidateSource, "GET", "/quick/Marshal.4.8/acme-1-1.0.gemspec.rz", status200, 0, False)]
@@ -197,7 +197,7 @@ spec = do
                     length rejected `shouldBe` count
                     readIORef tags `shouldReturn` 2
                     -- An absent coordinate records the denial an absent Cargo or PyPI artifact records.
-                    denials `shouldReturn` (replicate count (if missingDatabase then (Nothing, Metric.ReasonUnavailable) else (Just "BlockedByDefault", Metric.ReasonPolicy)) <> [(Nothing, Metric.ReasonUnavailable) | expected == status404])
+                    denials `shouldReturn` (replicate count (if missingDatabase then (Nothing, Metric.ReasonUnavailable) else (Just "BlockedByDefault", Metric.ReasonPolicy)) <> [(Nothing, Metric.ReasonAbsent) | expected == status404])
                     for_ rejected $ \line -> do
                         line `shouldSatisfy` T.isInfixOf "\"package\":\"acme-1\""
                         line `shouldSatisfy` T.isInfixOf "\"version\":\"2.0\""

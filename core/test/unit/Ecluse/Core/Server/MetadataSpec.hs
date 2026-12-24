@@ -18,7 +18,7 @@ import UnliftIO.Concurrent (threadDelay)
 
 import Ecluse.Core.Credential (bareCredential, mkSecret)
 import Ecluse.Core.Deadline (newDeadlines)
-import Ecluse.Core.Fault (TransportCause (TransportTimeout, TransportUnreachable), TransportFault (tfCause), transportFault)
+import Ecluse.Core.Fault (TransportCause (TransportProtocol, TransportTimeout, TransportTls, TransportUnreachable), TransportFault (tfCause), transportFault)
 import Ecluse.Core.Package (
     Artifact (..),
     Availability (Available),
@@ -48,7 +48,7 @@ import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Cache (MetadataCache, Source (Source), newMetadataCacheWithProvider)
 import Ecluse.Core.Server.Cache.Backend (BackendStorage (ExternalStorage))
 import Ecluse.Core.Server.Cache.Provider (cacheProvider)
-import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, newMetadataReads, privateMetadataClient, publicMetadataClient, selectVersion, withinRequestCap)
+import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, metadataErrorCause, newMetadataReads, privateMetadataClient, publicMetadataClient, selectVersion, withinRequestCap)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpCacheRequest, mpUpstreamFetchError, mpVersionCacheRequest))
 import Ecluse.Core.Version (Version)
@@ -320,6 +320,10 @@ spec = do
             fmap (infoName . manifestInfo) second' `shouldBe` Right name
             readIORef calls `shouldReturn` 2
 
+        for_ [(TransportTimeout, Metric.Timeout), (TransportUnreachable, Metric.Connection), (TransportTls, Metric.Connection), (TransportProtocol, Metric.Connection)] $ \(cause, expected) ->
+            it ("records a " <> show cause <> " read as " <> show expected) $
+                metadataErrorCause (MetadataFetch (FetchTransport (transportFault cause "refused"))) `shouldBe` expected
+
         it "records the public upstream and the Connection error cause for an unreachable upstream" $ do
             calls <- newIORef (0 :: Int)
             causes <- newIORef ([] :: [(Metric.Upstream, Metric.Cause)])
@@ -395,7 +399,7 @@ selectVersionSpec = describe "selectVersion" $ do
 httpFailures :: [(MetadataError, Metric.Cause)]
 httpFailures =
     [(MetadataAuthorisationFailure code, Metric.OtherCause) | code <- [401, 403]]
-        <> [(MetadataAbsent, Metric.UpstreamStatus)]
+        <> [(MetadataAbsent, Metric.NotFound)]
         <> [(MetadataHttpFailure code Nothing, Metric.UpstreamStatus) | code <- [301, 400, 408, 429, 500, 503]]
         <> [(MetadataUndecodable, Metric.Decode)]
 

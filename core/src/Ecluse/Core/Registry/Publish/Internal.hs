@@ -20,9 +20,10 @@ import Data.JsonStream.Lexer (Cursor)
 import Network.HTTP.Client (Request)
 
 import Ecluse.Core.Credential (ClientCredential)
+import Ecluse.Core.Credential.Refresh (settledMint)
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Package (PackageInfo, PackageName)
-import Ecluse.Core.Registry (BodyOutcome, FetchFault (FetchBoundExceeded, FetchUrlUnformable), ParseError, PublishError (PublishError), PublishFault (PublishFetch, PublishRejected), PublishRelayResponse, UrlFormationError)
+import Ecluse.Core.Registry (BodyOutcome, FetchFault (FetchBoundExceeded, FetchCredential, FetchUrlUnformable), ParseError, PublishError (PublishError), PublishFault (PublishFetch, PublishRejected), PublishRelayResponse, UrlFormationError)
 import Ecluse.Core.Registry.Exchange (accumulatingCharge, boundedExchange, boundedRelay, formThen, withSuccessBody)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.Json.Walk (Step, readJsonWalk)
@@ -126,10 +127,15 @@ probeInventory :: MirrorTransport -> RegistryUrl -> PrepareRead -> Int -> Maybe 
 probeInventory transport target targetRead factor metered name = do
     pay <- accumulatingCharge (fromMaybe (const pass) metered)
     workspace <- newChargeRegion pay
-    credential <- ptMintCredential transport
     -- The initial and final target snapshots can overlap during completion.
-    let origin = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = workspace <$ metered}
-    fmap manifestInfo <$> prepareManifest targetRead (ptTracing transport) origin name
+    let origin credential = (originClient (ptLimits transport) (ptClient transport) target credential){ocChargeFullRead = pay . scaleCharge (2 * factor), ocChargeFullReadWorkspace = workspace <$ metered}
+    mintedCredential transport >>= \case
+        Left fault -> pure (Left (MetadataFetch fault))
+        Right credential -> fmap manifestInfo <$> prepareManifest targetRead (ptTracing transport) (origin credential) name
+
+-- A failed mint fails the exchange that needed it, so the worker counts the job and logs why.
+mintedCredential :: MirrorTransport -> IO (Either FetchFault (Maybe ClientCredential))
+mintedCredential transport = first FetchCredential <$> settledMint (ptMintCredential transport)
 
 -- | Preserve the native publication response under the origin's metadata and progress limits.
 relayPublishRequest :: OriginClient -> Either UrlFormationError Request -> IO (Either FetchFault PublishRelayResponse)
@@ -146,18 +152,20 @@ fetchVersionList client limits walk request =
     versions streamed = streamValue streamed >>= finishVersionList
 
 publishUpload :: MirrorTransport -> RegistryUrl -> RegistryUrl -> (Int -> IO ()) -> (OriginClient -> RegistryUrl -> IO (Either MetadataError RegistryUrl)) -> (Text -> Maybe ClientCredential -> PublishPlan -> MirrorUploadData metadata -> Either PublishFault Request) -> (Int -> ByteString -> Either PublishFault ()) -> MirrorUploadData metadata -> PublishPlan -> IO (Either PublishFault ())
-publishUpload transport readTarget target charge prepare request outcome upload plan = do
-    credential <- ptMintCredential transport
-    pay <- accumulatingCharge charge
-    let origin = (originClient (ptLimits transport) (ptClient transport) readTarget credential){ocChargeFullRead = pay}
-    prepared <- prepare origin target
-    case prepared of
-        Left fault -> pure (Left (publishTargetFault fault))
-        Right approved ->
-            either
-                (pure . Left)
-                (writeUpload transport outcome . sealRequest)
-                (request (registryUrlText approved) credential plan upload)
+publishUpload transport readTarget target charge prepare request outcome upload plan =
+    mintedCredential transport >>= either (pure . Left . PublishFetch) publish
+  where
+    publish credential = do
+        pay <- accumulatingCharge charge
+        let origin = (originClient (ptLimits transport) (ptClient transport) readTarget credential){ocChargeFullRead = pay}
+        prepared <- prepare origin target
+        case prepared of
+            Left fault -> pure (Left (publishTargetFault fault))
+            Right approved ->
+                either
+                    (pure . Left)
+                    (writeUpload transport outcome . sealRequest)
+                    (request (registryUrlText approved) credential plan upload)
 
 publishTargetFault :: MetadataError -> PublishFault
 publishTargetFault = \case

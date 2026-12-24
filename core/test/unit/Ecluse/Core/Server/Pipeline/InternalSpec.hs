@@ -83,7 +83,7 @@ import Ecluse.Core.Server.Pipeline.Internal (
     transienceCause,
  )
 import Ecluse.Core.Server.Response (
-    RejectReason (BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
+    RejectReason (Absent, BelowIntegrityFloor, ByPolicy, MissingIntegrity, Unavailable, UpstreamInvalid),
     Rejection (Rejection, rejectionMessage),
     RuleName (RuleName),
     ServeDecision (Admit, Reject),
@@ -142,6 +142,9 @@ spec = do
             serveDecisionClass (Reject (Rejection (Unavailable (WillResolve Nothing)) "m")) `shouldBe` Metric.Unavailable
             serveDecisionClass (Reject (Rejection UpstreamInvalid "m")) `shouldBe` Metric.Unavailable
 
+        it "maps a name or version no upstream holds to an absence, apart from an outage" $
+            serveDecisionClass (Reject (Rejection Absent "m")) `shouldBe` Metric.Absent
+
     describe "denialLabels (rule-denial labels)" $ do
         it "carries the deciding rule name only for a policy denial" $ do
             denialLabels (ByPolicy (RuleName "min-age") [ScopeNotAllowListed (mkScope "myorg")]) `shouldBe` (Just "min-age", Metric.ReasonPolicy)
@@ -149,6 +152,7 @@ spec = do
             denialLabels BelowIntegrityFloor `shouldBe` (Nothing, Metric.ReasonBelowIntegrityFloor)
             denialLabels (Unavailable (WillResolve Nothing)) `shouldBe` (Nothing, Metric.ReasonUnavailable)
             denialLabels UpstreamInvalid `shouldBe` (Nothing, Metric.ReasonUnavailable)
+            denialLabels Absent `shouldBe` (Nothing, Metric.ReasonAbsent)
 
     describe "evalTier (rule-evaluation tier)" $ do
         it "is the structural tier for an empty rule set" $

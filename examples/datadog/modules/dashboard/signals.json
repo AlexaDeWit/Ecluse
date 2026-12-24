@@ -7,6 +7,7 @@
       "decision": [
         "admit",
         "deny",
+        "not_found",
         "unavailable"
       ]
     },
@@ -21,6 +22,13 @@
   },
   {
     "name": "ecluse.serve.admission.queued",
+    "instrument": "counter",
+    "unit": "{request}",
+    "labels": {},
+    "source": "runtime/src/Ecluse/Runtime/Telemetry/Instruments/Internal.hs"
+  },
+  {
+    "name": "ecluse.serve.admission.shed",
     "instrument": "counter",
     "unit": "{request}",
     "labels": {},
@@ -56,6 +64,7 @@
         "policy",
         "missing_integrity",
         "below_integrity_floor",
+        "not_found",
         "unavailable",
         "limit"
       ],
@@ -163,6 +172,7 @@
         "timeout",
         "connection",
         "decode",
+        "not_found",
         "upstream_status",
         "other"
       ]
