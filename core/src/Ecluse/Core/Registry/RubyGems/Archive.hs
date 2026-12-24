@@ -82,8 +82,12 @@ gemMetadataMember limits charge readChunk =
 -- | The unchecked compact specification a gem's own compressed metadata describes.
 derivedCompactSpec :: Limits -> (Int -> IO ()) -> ByteString -> IO (Either ParseError ByteString)
 derivedCompactSpec limits pay metadataGzip = runExceptT $ do
-    raw <- ExceptT (inflateBounded (GzipMembers 1) "gem compressed metadata exceeds its inflated byte bound" (maxMetadataBytes limits) pay metadataGzip)
-    document <- ExceptT (decodeYaml limits pay raw)
+    (documentCharge, specificationCharge) <- liftIO (newChargePair pay)
+    raw <- ExceptT (inflateBounded (GzipMembers 1) "gem compressed metadata exceeds its inflated byte bound" (maxMetadataBytes limits) documentCharge metadataGzip)
+    document <- ExceptT (decodeYaml limits documentCharge raw)
+    -- The specification writes every alias out, so it is held to a multiple of what the author wrote.
+    weight <- hoistEither (maybeToRight (ParseError "gem metadata grows past its bound once its aliases are written out") (expandedWeight (65536 + 8 * BS.length raw) document))
+    liftIO (specificationCharge (32 * weight))
     ExceptT (evaluate (compactSpecOf document))
 
 -- Whether every outer member kept its raw name, then the metadata, data and checksum members, each still compressed.

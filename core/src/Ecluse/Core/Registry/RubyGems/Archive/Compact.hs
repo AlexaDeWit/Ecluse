@@ -39,7 +39,7 @@ compactSpecOf document = do
         listed = orElse (MArray []) stringList
     name <- field "name" >>= yamlText
     version <- field "version" >>= versionValue
-    schema <- field "specification_version" >>= yamlText >>= maybeToRight (ParseError "invalid gem specification version") . readMaybe . toString
+    schema <- field "specification_version" >>= yamlText >>= maybeToRight (ParseError "invalid gem specification version") . schemaNumber
     requiredRuby <- field "required_ruby_version" >>= requirementValue
     requiredGems <- field "required_rubygems_version" >>= requirementValue
     dependencies <- field "dependencies" >>= yamlSequence >>= traverse dependencyValue
@@ -75,6 +75,10 @@ compactSpecOf document = do
             , licences
             , metadata
             ]
+
+-- Every known schema is one digit, or -1. A longer spelling is not worth parsing.
+schemaNumber :: Text -> Maybe Integer
+schemaNumber written = guard (T.compareLength written 2 /= GT) >> readMaybe (toString written)
 
 nullableValue :: YamlValue -> Either ParseError MarshalValue
 nullableValue value = case value of

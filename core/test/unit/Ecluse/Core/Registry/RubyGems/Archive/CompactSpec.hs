@@ -5,12 +5,13 @@
 -- | A specification built from a gem carries what Ruby wrote for the same gem.
 module Ecluse.Core.Registry.RubyGems.Archive.CompactSpec (spec) where
 
+import Codec.Compression.GZip qualified as GZip
 import Data.ByteString qualified as BS
 import System.Directory (listDirectory)
 import Test.Hspec
 
 import Ecluse.Core.Registry (ParseError)
-import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (ZlibStream), inflateBounded)
+import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (GzipMembers, ZlibStream), inflateBounded)
 import Ecluse.Core.Registry.RubyGems.Archive (derivedCompactSpec, gemMetadataMember)
 import Ecluse.Core.Registry.RubyGems.Archive.Compact (nativePlatformParts)
 import Ecluse.Core.Registry.RubyGems.Marshal
@@ -41,6 +42,17 @@ spec = describe "a compact specification built from its gem" $ do
             ]
             $ \(limits, chunks) -> member limits chunks >>= (`shouldSatisfy` isLeft)
         derivedCompactSpec defaultLimits free (BS.drop 1 whole) >>= (`shouldSatisfy` isLeft)
+    it "refuses metadata whose aliases or numbers grow past what the author wrote, before building anything" $ do
+        plain <- readFileBS (toString gems <> "/ecluse-fixture-root-1.0.0.gem") >>= member defaultLimits . one >>= expectRight
+        yaml <- inflateBounded (GzipMembers 1) "too long" (maxMetadataBytes defaultLimits) free plain >>= expectRight
+        let rows = filter (not . BS.null) (BS.split 10 yaml)
+            derived changed = derivedCompactSpec defaultLimits free (toStrict (GZip.compress (toLazy (BS.intercalate "\n" changed <> "\n"))))
+            replacing key row = [if (key <> ":") `BS.isPrefixOf` held then key <> ": " <> row else held | held <- rows]
+        derived rows >>= (`shouldSatisfy` isRight)
+        derived (replacing "summary" "[&a x, *a]") >>= (`shouldSatisfy` isLeft)
+        derived (replacing "description" ("[&a word" <> BS.concat (replicate 100 ", *a") <> "]")) >>= (`shouldSatisfy` isRight)
+        derived (replacing "description" ("[&a " <> BS.replicate 1048576 97 <> BS.concat (replicate 20000 ", *a") <> "]")) >>= (`shouldSatisfy` isLeft)
+        derived (replacing "specification_version" (BS.replicate 3000000 57)) >>= (`shouldSatisfy` isLeft)
     it "splits a platform name as Gem::Platform does" $
         for_ rubyPlatforms $
             \(name, parts) -> (name, nativePlatformParts name) `shouldBe` (name, parts)
