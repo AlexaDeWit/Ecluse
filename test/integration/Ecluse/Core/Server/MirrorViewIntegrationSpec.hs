@@ -700,6 +700,18 @@ halfCopies = describe "half copies and public outages" $ do
         withMountProxy RubyGems adapter id view (gemInfo original) (native status404 []) $
             recordedPathAnswers status503 "/rubygems/quick/Marshal.4.8/ecluse-fixture-platform-1.0.0.gemspec.rz"
 
+    it (caseLabel "integration/mirror-view/half-018/pypi" "refuses a file and its companion while the mirror state cannot be read, and never answers from the public registry") $ do
+        view <- testView (pure (Left (StateInvalid "state outage")))
+        withManagedProxy view False (native status200 [1]) (nativeWith True "public" status200 [1]) $ \app ->
+            for_ [artifactPath, artifactPath <> ".metadata"] $ \path -> recordedPathAnswers status503 path app
+
+    it (caseLabel "integration/mirror-view/half-018/rubygems" "refuses a compact specification while the mirror state cannot be read, and never calls it absent") $ do
+        view <- viewAt rubyGemsStateFormat rubyGemsMirrorDocuments (stateTarget "https://private.test/rubygems") (pure (Left (StateInvalid "state outage"))) (\_ -> pure (Left StateMissingCompanion))
+        original <- readFileBS "test/fixtures/rubygems/info/ecluse-fixture-platform"
+        adapter <- requiredAdapter RubyGems
+        withMountProxy RubyGems adapter id view (gemInfo original) (native status404 []) $
+            recordedPathAnswers status503 "/rubygems/quick/Marshal.4.8/ecluse-fixture-platform-1.0.0.gemspec.rz"
+
     it (caseLabel "integration/mirror-view/half-014/pypi" "answers with the private registry's own companion when the record holds one for another file of that name") $ do
         inventory <- mirrorSample [1] True "https://public.test/" "source"
         other <- expectRight (mkHash SHA256 (T.replicate 64 "b"))

@@ -4,6 +4,7 @@
 
 module Ecluse.Core.PackageSpec (spec) where
 
+import Data.Aeson (Value (Null))
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
 import Hedgehog (forAll, (===))
@@ -51,6 +52,22 @@ spec = do
             pkgCanonical published `shouldBe` "acme_tools"
         it "keeps hyphen and underscore lookup names distinct" $
             mkPackageName Cargo Nothing "acme-tools" `shouldNotBe` mkPackageName Cargo Nothing "acme_tools"
+
+    describe "droppedEveryEntry" $ do
+        let emptied kinds =
+                PackageInfo
+                    { infoName = mkPackageName PyPI Nothing "demo"
+                    , infoVersions = Map.empty
+                    , infoDistTags = Map.empty
+                    , infoInvalidEntries = [mkInvalidEntry kind "1.0" Null "malformed" | kind <- kinds]
+                    }
+        for_ [(InvalidVersionManifest, True), (InvalidIndexFile, True), (InvalidDistTag, False), (InvalidPublishTime, False), (InvalidVersionListing, False)] $ \(kind, dropped) ->
+            it (toString ("reads a document emptied by its " <> renderInvalidEntryKind kind <> " entries as " <> if dropped then "a failed read" else "holding no version")) $
+                droppedEveryEntry (emptied [kind]) `shouldBe` dropped
+        it "keeps a document that still lists a version" $
+            droppedEveryEntry (emptied [InvalidIndexFile]){infoVersions = Map.singleton "2.0" (sampleDetails (mkPackageName PyPI Nothing "demo") (mkVersion PyPI "2.0"))} `shouldBe` False
+        it "keeps a document that listed nothing" $
+            droppedEveryEntry (emptied []) `shouldBe` False
 
     describe "isAsciiNameComponent" $ do
         it "accepts an ordinary ASCII component" $
