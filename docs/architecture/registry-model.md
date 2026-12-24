@@ -173,7 +173,8 @@ bucket AWS documents for the endpoint's region
 setting names them and a region without a documented bucket follows nothing. The second request is
 built from the address and the client's two cache validators, and sealed like any other, so it
 carries no credential and follows no further redirect. The address is signed, so no log line, span
-or response holds it. That read opens no span, so a warning records each one that fails.
+or response holds it. That read opens no span, so a warning records each one that fails before the client
+is answered.
 
 It covers private file reads on the serve path: artifacts, metadata companions, and a gem's compact
 specification. The mirror worker proves a copy from the target's listing and downloads nothing from

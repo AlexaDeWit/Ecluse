@@ -60,7 +60,7 @@ AWS documents that CodeArtifact [redirects npm downloads to Amazon S3](https://d
 - as a new request that carries no login, no cookie and nothing else of the caller's but the two cache validators, `If-None-Match` and `If-Modified-Since`
 - never a second time, and never for a listing, the public registry, a publication or another store tag
 
-Any other redirect of a file answers `502`. A failure from the bucket, `404` included, is a failed private read, so the public registry never answers for it. The proxy logs a warning for each, with the host and the cause. The address CodeArtifact returns is signed and grants the read by itself, so Écluse never logs it, traces it or passes it to a client.
+Any other redirect of a file answers `502`. A failure from the bucket, `404` included, is a failed private read, so the public registry never answers for it. The proxy logs a warning with the host and the cause for each one that fails before the client is answered. The address CodeArtifact returns is signed and grants the read by itself, so Écluse never logs it, traces it or passes it to a client.
 
 A `HEAD` for a file is sent to CodeArtifact as a `GET`, because the signed address works for one method, and Écluse leaves the body unread.
 
