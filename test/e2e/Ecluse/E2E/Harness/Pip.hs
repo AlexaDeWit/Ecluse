@@ -143,8 +143,8 @@ advertisedDigests field e2e project = do
 
 -- A refusal reaches the wire as a bare status, so its reason exists only in the proxy's own
 -- JSONL. An index that never resolved leaves the failed metadata read there, naming the upstream
--- and its status or transport cause. A denial leaves "denied" lines naming the rule, at debug
--- level only.
+-- and its status or transport cause. A denial leaves one info line with the grouped reasons, and
+-- "denied" lines naming the rule at debug level.
 indexRefusal :: Text -> Int -> Text -> Text
 indexRefusal project status logs =
     "the pypi mount answered "

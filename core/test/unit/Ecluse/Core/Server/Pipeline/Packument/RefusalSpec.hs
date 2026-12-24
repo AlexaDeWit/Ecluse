@@ -32,7 +32,7 @@ import Ecluse.Core.Registry.RubyGems.Route (rubyGemsRouter)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Security (Limits (maxMetadataBytes), defaultLimits)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
-import Ecluse.Core.Server.Context (MountBinding (bindingRouter), MountRouter, PackumentDeps (pdLimits, pdMountBaseUrl, pdRules), ServeRuntime (srMetadataCache))
+import Ecluse.Core.Server.Context (MountBinding (bindingRouter), MountRouter, PackumentDeps (pdLimits, pdMountBaseUrl, pdRules), ResponseAction (RunPipeline), RouteAction (RouteAction), ServeRuntime (srMetadataCache))
 import Ecluse.Core.Server.Pipeline (servePackument)
 import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
 import Ecluse.Core.Server.Pipeline.Support
@@ -62,6 +62,7 @@ spec = describe "listing and artifact refusals over a ServeRuntime" $ do
     emptyListingSpec
     deniedListingSpec
     integrityDenialLogSpec
+    refusedListingLogSpec
 
 -- Both origins answering 404 settle the name as absent on every ecosystem. A failed public read beside a
 -- private 404 does not, so its own cause answers: 503 with the public delay, or 502 for a reply Écluse cannot use.
@@ -420,6 +421,24 @@ integrityDenialLogSpec = describe "the denied lines of an npm listing an integri
                     statusCode (responseStatus response) `shouldBe` 404
                     [(lineField ["data", "version"] line, lineField ["data", "reason_class"] line) | line <- lines logged, lineMessage line == Just "denied"]
                         `shouldBe` [(Just "1.0.0", Just reasonClass)]
+
+-- A PyPI refusal reaches the client as a bare status, so by default this line is the only record of its rule.
+refusedListingLogSpec :: Spec
+refusedListingLogSpec = describe "the default-level line for a listing policy refused in full"
+    $ for_
+        [ (Npm, npmRouter, npmCredential, ["leftpad"], upstreamApp, "leftpad")
+        , (PyPI, pypiRouter, pypiCredential, ["simple", "requests"], pypiPublicApp status200, "requests")
+        ]
+    $ \(ecosystem, router, credential, path, public, package) ->
+        it ("names the deciding rule once per request on " <> toString (ecosystemName ecosystem)) $ do
+            (response, logged) <- captureJsonLog $ \logEnv ->
+                withPublicOrigin ecosystem router credential Nothing public id noopMetricsPort $ \rt binding ->
+                    case bindingRouter binding methodGet [] path of
+                        RouteAction contract (RunPipeline _ action) -> captureServeWithLog logEnv contract rt binding (action defaultRequest)
+                        _ -> fail "the listing route ran no pipeline"
+            statusCode (responseStatus response) `shouldBe` 404
+            [(lineField ["sev"] line, lineField ["data", "package"] line, lineMessage line) | line <- lines logged, maybe False ("refused the request" `T.isPrefixOf`) (lineMessage line)]
+                `shouldBe` [(Just "Info", Just package, Just "refused the request: no version was admitted. BlockedByDefault: no allow rule matched (rejection entries: 1)")]
 
 -- An origin serving leftpad 1.0.0 with only a SHA-1 digest, below the public and the default trusted floor.
 belowFloorApp :: Application

@@ -75,6 +75,7 @@ import Ecluse.Core.Server.Pipeline.Internal (
     denialLabels,
     evalTier,
     logDenials,
+    logRefusedListing,
     logSkippedChecks,
     packumentServeDecision,
     recordDenials,
@@ -214,6 +215,17 @@ spec = do
         it "omits policy denial details without disabling the logging environment" $ do
             let denied = VersionVerdict "1.0.0" (Reject (Rejection (ByPolicy (RuleName "BlockedByDefault") [quarantine]) "denied"))
             runJsonLogAt InfoS (logDenials (unscopedNpm "is-odd") Nothing [denied]) `shouldReturn` ""
+
+    describe "logRefusedListing" $
+        it "counts the refusals by cause in one line at the default level, naming the package" $ do
+            let refused reason = Reject (Rejection reason "detail")
+                byDefault = refused (ByPolicy (RuleName "BlockedByDefault") [quarantine])
+            logged <- runJsonLogAt InfoS (logRefusedListing (unscopedNpm "is-odd") (Just (DbEtag "etag-1")) [byDefault, byDefault, refused MissingIntegrity])
+            length (T.lines logged) `shouldBe` 1
+            logged `shouldSatisfy` T.isInfixOf "\"sev\":\"Info\""
+            logged `shouldSatisfy` T.isInfixOf "\"package\":\"is-odd\""
+            logged `shouldSatisfy` T.isInfixOf "\"active_advisory_db_etag\":\"etag-1\""
+            logged `shouldSatisfy` T.isInfixOf "BlockedByDefault: no allow rule matched (rejection entries: 2). MissingIntegrity: artifacts lack an integrity digest (rejection entries: 1)"
 
     describe "logDenials" $
         -- An open rule-source breaker fast-fails to this verdict, so it is the routine

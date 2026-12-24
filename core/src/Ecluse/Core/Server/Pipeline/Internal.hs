@@ -34,6 +34,7 @@ module Ecluse.Core.Server.Pipeline.Internal (
     DenialAudit (..),
     denialAuditPayload,
     logDenials,
+    logRefusedListing,
     logSkippedChecks,
     logSkippedChecksOnce,
 ) where
@@ -41,7 +42,7 @@ module Ecluse.Core.Server.Pipeline.Internal (
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Katip (KatipContext, Severity (DebugS), SimpleLogPayload, katipAddContext, logFM, ls, sl)
+import Katip (KatipContext, Severity (DebugS, InfoS), SimpleLogPayload, katipAddContext, logFM, ls, sl)
 
 import Ecluse.Core.Cve.Types (DbEtag (..))
 import Ecluse.Core.Package (
@@ -74,6 +75,7 @@ import Ecluse.Core.Server.Response (
     Transience (WillResolve, WontResolve),
     packumentStatus,
  )
+import Ecluse.Core.Server.Response.Summary (summarisedRejections)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort, mpRuleDenial, mpRuleEffectfulFailure)
 import Ecluse.Core.Version (renderVersion)
@@ -232,10 +234,12 @@ denialAuditPayload da =
 -- The fields every per-version audit line carries, so the denial and the skipped-check lines
 -- are queried by the same names.
 versionAuditPayload :: PackageName -> Text -> Maybe DbEtag -> SimpleLogPayload
-versionAuditPayload pkg version etag =
+versionAuditPayload pkg version etag = packageAuditPayload pkg etag <> sl "version" version
+
+packageAuditPayload :: PackageName -> Maybe DbEtag -> SimpleLogPayload
+packageAuditPayload pkg etag =
     sl "module" pipelineInternalModule
         <> sl "package" (renderPackageName pkg)
-        <> sl "version" version
         <> maybe mempty (\(DbEtag e) -> sl "active_advisory_db_etag" e) etag
 
 -- | Emit debug details per denied version. 'recordDenials' counts them at every log level.
@@ -249,6 +253,14 @@ logDenials pkg etag = traverse_ logOne
                 audit = DenialAudit pkg (vvVersion vv) rule reasonClass etag (policyReasons reason)
              in katipAddContext (denialAuditPayload audit) $
                     logFM DebugS (ls ("denied" :: Text))
+
+{- | One default-level line for a request whose every version policy or an integrity floor refused, counted
+by cause. A PyPI refusal carries no reason to the client, so this line is the only one an operator has by default.
+-}
+logRefusedListing :: (KatipContext m) => PackageName -> Maybe DbEtag -> [ServeDecision] -> m ()
+logRefusedListing pkg etag decisions =
+    katipAddContext (packageAuditPayload pkg etag) $
+        logFM InfoS (ls ("refused the request: no version was admitted. " <> summarisedRejections decisions))
 
 policyReasons :: RejectReason -> [Reason]
 policyReasons = \case

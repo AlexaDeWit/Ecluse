@@ -366,8 +366,9 @@ wins:
 - Otherwise `500` if none is retryable but an exclusion is a permanent inability.
 - Otherwise `404` if every exclusion is a policy or integrity refusal. The body names the
   refusals on npm, Cargo and RubyGems. A PyPI body carries only the operator's help message, so
-  there the reasons are in the logs only: each refused version gets a `denied` line at debug level
-  on every ecosystem, with the deciding rule and the reason class but not the refusal text. The
+  there the reasons are in the logs only. On every ecosystem the request writes one `info` line with
+  the grouped refusal text, and each refused version also gets a `denied` line at debug level with
+  the deciding rule and the reason class. The
   serve decision and denial metrics record a denial. A private `404` beside such a public document
   is settled too, so it does not turn the answer into `503`.
 - Otherwise `404`, when the upstream documents list no version entry at all, as for an npm package

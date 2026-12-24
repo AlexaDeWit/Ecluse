@@ -60,14 +60,14 @@ import Ecluse.Core.Server.Conditional (ETag)
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ResponseAction (RunPipeline), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBaseUrl, pdPublicBaseUrl)
 import Ecluse.Core.Server.Fault (RenderEscape (RenderEscape))
 import Ecluse.Core.Server.Pipeline.Diagnostics (logVersionlessRefusal, warnDivergences)
-import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict, vvDecision), admitByIntegrity, evalTier, logDenials, packumentServeDecision, recordDenials, recordEffectfulFailures, statusServeDecision)
+import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict, vvDecision), admitByIntegrity, evalTier, logDenials, logRefusedListing, packumentServeDecision, recordDenials, recordEffectfulFailures, statusServeDecision)
 import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), OriginResult (OriginAbsent, OriginAuthorisationFailure, OriginBudgetExceeded, OriginNotFound), ReadFailure, fetchPrivateOriginObserved, fetchPublicOriginObserved, originManifest, originMiss, publicFailure)
 import Ecluse.Core.Server.Pipeline.Packument.Answer (PackumentServe (..), answerDigestedMetadataBytes, answerMetadataBytes, answerMetadataConditional)
 import Ecluse.Core.Server.Pipeline.Packument.Refusal (collectDecisions, firstPartyMissDecision, firstPartyMissReply, malformedEntries, noSurvivors, notFoundReply, privateDecision, unheldMessage)
 import Ecluse.Core.Server.Pipeline.Packument.Replies (PackumentReplies (..), mapPackumentReplies, uncacheable)
 import Ecluse.Core.Server.Pipeline.Packument.Representation (Contribution (Contribution, srcBodyBytes, srcDigest, srcInfo, srcProvenance), assembleServedBody, fingerprintPiece, outputBasisBytes, packumentETag)
 import Ecluse.Core.Server.Pipeline.Shared (edgeTokenMatches, flightOf, forwardedCredential, integrityBelowFloor, integrityMissing, privateAuthorisationRefusal, shedMessage, trustedIntegrityBelowFloor, trustedIntegrityMissing, unauthorisedMessage, withListingAdmission)
-import Ecluse.Core.Server.Response (RejectReason (UpstreamInvalid), Rejection (Rejection), ServeDecision (..), mkRefusal, packumentStatus, serveDecisionOf)
+import Ecluse.Core.Server.Response (PackumentStatus (PackumentDenied), RejectReason (UpstreamInvalid), Rejection (Rejection), ServeDecision (..), mkRefusal, packumentStatus, serveDecisionOf)
 import Ecluse.Core.Server.Route (isHead)
 import Ecluse.Core.Snapshot (Snapshot (..))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
@@ -488,6 +488,7 @@ noServeableVersions ::
 noServeableVersions serving etag verdicts decisions = do
     liftIO (mpServeDecision metrics (statusServeDecision status))
     liftIO (recordDenials metrics decisions)
+    when (status == PackumentDenied) $ logRefusedListing (psvName serving) etag decisions
     logDenials (psvName serving) etag verdicts
     pure (noSurvivors (psvReplies serving) (pdHelp (psvDeps serving)) status decisions)
   where
