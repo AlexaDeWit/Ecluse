@@ -69,7 +69,8 @@ import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Text (isAsciiAlphaNum, joinUrlPath)
 
 {- | Seal the outbound invariants onto a request, idempotently. A followed redirect could
-re-send a credential cross-host or steer an anonymous fetch past the host allowlist.
+re-send a credential cross-host or steer an anonymous fetch past the host allowlist. The one redirect Écluse
+acts on goes out as a new sealed request, in "Ecluse.Core.Registry.FileStore".
 -}
 sealRequest :: Request -> Request
 sealRequest request = identifyRequest request{redirectCount = 0}

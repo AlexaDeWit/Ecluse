@@ -19,6 +19,7 @@ module Ecluse.Core.Server.Context (
     pdPublicBase,
     pdMirror,
     pdTarballHostGate,
+    pdPrivateFileStore,
     tarballHostHonoured,
 
     -- * Publish-serve dependencies
@@ -61,7 +62,7 @@ import Ecluse.Core.Registry.Public (PublicControl)
 import Ecluse.Core.Registry.Request (BaseRequest, CredentialMapping, ServicePresentation)
 import Ecluse.Core.Rules (PreparedRule)
 import Ecluse.Core.Rules.Outage (AdmissionIdentity)
-import Ecluse.Core.Security (HostPort, Limits, Origin, TarballHostGate, tarballHostAllowed, thgAllowlist, thgEcosystemHosts)
+import Ecluse.Core.Security (AllowedHostPorts, HostPort, Limits, Origin, TarballHostGate, tarballHostAllowed, thgAllowlist, thgEcosystemHosts)
 import Ecluse.Core.Security.Egress (RegistryUrl)
 import Ecluse.Core.Server.Admission (ServeAdmission)
 import Ecluse.Core.Server.Admission.Bytes (ByteAdmission)
@@ -76,6 +77,7 @@ import Ecluse.Core.Server.Upstream (
     upstreamMirror,
     upstreamPrivateBase,
     upstreamPrivateBaseUrl,
+    upstreamPrivateFileStore,
     upstreamPublicBase,
     upstreamPublicBaseUrl,
     upstreamTarballHostGate,
@@ -166,6 +168,10 @@ pdMirror = upstreamMirror . pdUpstreams
 -- | The host gate derived from the mount's upstreams at boot.
 pdTarballHostGate :: PackumentDeps -> TarballHostGate
 pdTarballHostGate = upstreamTarballHostGate . pdUpstreams
+
+-- | The hosts the private registry keeps its files on, which a private file read may be redirected to once.
+pdPrivateFileStore :: PackumentDeps -> Maybe AllowedHostPorts
+pdPrivateFileStore = upstreamPrivateFileStore . pdUpstreams
 
 -- | 'tarballHostAllowed' over this mount's inputs. A missing authority refuses, and trusted origins skip only the internal-range block.
 tarballHostHonoured :: Origin -> PackumentDeps -> Maybe HostPort -> Maybe HostPort -> Bool

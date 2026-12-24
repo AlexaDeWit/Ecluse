@@ -34,7 +34,6 @@ import Ecluse.Core.Registry.Metadata (
 import Ecluse.Core.Registry.Request (BaseRequest)
 import Ecluse.Core.Security (
     HostPort,
-    Limits (progressFloor),
     Origin (TrustedOrigin),
     artifactAuthorityHonoured,
     hostPortAddress,
@@ -61,12 +60,8 @@ import Ecluse.Core.Server.Pipeline.Origin (
  )
 import Ecluse.Core.Server.Pipeline.Shared
 import Ecluse.Core.Server.Pipeline.Tarball.Relay (
-    acceptPrivateArtifact,
     privateArtifactResponder,
-    relayUnjudged,
-    relayUpstreamResult,
-    withMethod,
-    withValidators,
+    relayPrivateResult,
  )
 import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballReplies (..), relayResponder)
 import Ecluse.Core.Server.Response (mkRefusal)
@@ -99,18 +94,19 @@ streamPrivateArtifact ctx token = do
         PrivateRefused code -> PrivateAnswered Metric.Deny <$> liftIO (refuse code)
         PrivateMissing miss held -> pure (PrivateMissed miss held)
         PrivateRequest req listed ->
-            liftIO (relayUpstreamResult (arMode ctx) (srPrivateClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) (shaped req) acceptPrivateArtifact relayUnjudged privateResponder) >>= \case
+            relayPrivateResult (arDeps ctx) (arValidators ctx) (arMode ctx) (srPrivateClient (arRuntime ctx)) req privateResponder >>= \case
                 UpstreamRelayed (_, (decision, received)) -> pure (PrivateAnswered decision received)
                 UpstreamRejected status retry
                     | status == status404 -> pure (PrivateMissed MissAbsent listed)
                     | otherwise -> pure (failed (statusReadFailure (statusCode status) retry))
+                -- The registry holds a file it redirected for, so its store's 404 is a failed read and not a miss.
+                UpstreamStoreRejected status retry -> pure (failed (statusReadFailure (statusCode status) retry))
                 UpstreamTransportFailure -> pure (failed (ReadUnavailable Nothing))
                 UpstreamCooling retry -> pure (failed (ReadUnavailable (Just retry)))
     replies = arReplies ctx
     respond = arRespond ctx
 
     failed failure = PrivateMissed (MissUnresolved failure) Nothing
-    shaped request = withValidators (arValidators ctx) (withMethod (arMode ctx) request)
     refuse code = respond (tarballPrivateRefused replies code [] (privateAuthorisationRefusal (pdHelp (arDeps ctx))))
     privateResponder =
         privateArtifactResponder (\status -> (Metric.Deny,) <$> refuse (statusCode status)) (Metric.Admit,) $

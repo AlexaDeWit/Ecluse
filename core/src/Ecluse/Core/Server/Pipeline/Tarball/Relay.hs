@@ -14,7 +14,8 @@ module Ecluse.Core.Server.Pipeline.Tarball.Relay (
     withValidators,
 
     -- * Relaying the upstream response
-    relayUpstreamResult,
+    relayPrivateResult,
+    privateFileStore,
     relayPublicResult,
     acceptArtifact,
     acceptPrivateArtifact,
@@ -35,16 +36,19 @@ import Data.ByteString qualified as BS
 import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Registry (isAuthorisationFailure)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
+import Ecluse.Core.Registry.FileStore (FileStore, fileStore, noFileStore)
 import Ecluse.Core.Registry.Public (PublicControl, ReadControl (Controlled))
-import Ecluse.Core.Security (ProgressFloor)
+import Ecluse.Core.Security (HostPort (HostPort), Limits (progressFloor), ProgressFloor, thgPrivateHostPort)
 import Ecluse.Core.Server.Conditional (isNotModified)
+import Ecluse.Core.Server.Context (Handler, PackumentDeps (pdEgressUrl, pdLimits), pdPrivateFileStore, pdTarballHostGate)
 import Ecluse.Core.Server.Pipeline.Internal (pipelineModule)
-import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamBody (NoBody, StreamBody), UpstreamResult, withUpstreamResult, withUpstreamResultUsing)
+import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamBody (NoBody, StreamBody), UpstreamResult, withStoredResult, withUpstreamResultUsing)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpPublicRelayAnomaly))
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind)
 import Ecluse.Core.Version (Version, renderVersion)
 import Katip (KatipContext, Severity (WarningS), katipAddContext, logFM, ls, sl)
+import UnliftIO (withRunInIO)
 
 -- | The artifact method and whether a public admit enqueues a mirror job.
 data ArtifactServe
@@ -64,18 +68,32 @@ withValidators :: RequestHeaders -> HTTP.Request -> HTTP.Request
 withValidators validators req =
     req{HTTP.requestHeaders = validators <> HTTP.requestHeaders req}
 
--- | Relay in the serve mode, preserving an upstream rejection or transport failure.
-relayUpstreamResult ::
+{- | Relay a private file in the serve mode, following the registry's one redirect to its file store. A
+registry that declares a store is asked with @GET@ for a @HEAD@ too, since the address it answers with is
+signed for one method. The body is then left unread.
+-}
+relayPrivateResult ::
+    PackumentDeps ->
+    RequestHeaders ->
     ArtifactServe ->
     ExchangeClient ->
-    ProgressFloor ->
     HTTP.Request ->
-    (Status -> Bool) ->
-    (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) ->
     RelayResponder response ->
-    IO (UpstreamResult (verdict, response))
-relayUpstreamResult mode client progress request =
-    withUpstreamResult client progress request (upstreamBody mode)
+    Handler (UpstreamResult ((), response))
+relayPrivateResult deps validators mode client request responder = do
+    store <- if fromPrivate then privateFileStore deps validators else pure noFileStore
+    liftIO (withStoredResult store client (progressFloor (pdLimits deps)) shaped (upstreamBody mode) acceptPrivateArtifact relayUnjudged responder)
+  where
+    fromPrivate = Just (HostPort (decodeUtf8 (HTTP.host request)) (fromIntegral (HTTP.port request))) == thgPrivateHostPort (pdTarballHostGate deps)
+    shaped = withValidators validators (if fromPrivate && isJust (pdPrivateFileStore deps) then request else withMethod mode request)
+
+-- | The mount's private file store, warning of a redirect that leads anywhere else. Only that host is named.
+privateFileStore :: PackumentDeps -> RequestHeaders -> Handler FileStore
+privateFileStore deps validators = withRunInIO $ \run -> pure (fileStore (pdEgressUrl deps) (pdPrivateFileStore deps) (run . refused) validators)
+  where
+    refused host =
+        katipAddContext (sl "module" pipelineModule <> sl "host" host) $
+            logFM WarningS "the private registry redirected a file read to a host that is not its known file store, so the read failed"
 
 -- | Relay a public artifact or companion after shared authority admission.
 relayPublicResult :: PublicControl -> PublicReadKind -> ArtifactServe -> ExchangeClient -> ProgressFloor -> HTTP.Request -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (UpstreamResult (verdict, response))

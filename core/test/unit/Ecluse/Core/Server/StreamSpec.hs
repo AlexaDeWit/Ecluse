@@ -296,6 +296,7 @@ answerOutcome :: (Response -> IO ResponseReceived) -> UpstreamResult ((), Respon
 answerOutcome respond = \case
     UpstreamRelayed (_, received) -> pure received
     UpstreamRejected status _ -> respond (responseLBS status [] "REJECTED")
+    UpstreamStoreRejected status _ -> respond (responseLBS status [] "STORE-REJECTED")
     UpstreamTransportFailure -> respond (responseLBS status502 [] "TRANSPORT-FAILURE")
     UpstreamCooling (RetryAfter seconds) -> respond (responseLBS status503 [("Retry-After", show seconds)] "COOLDOWN")
 

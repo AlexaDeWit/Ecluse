@@ -17,6 +17,8 @@ module Ecluse.Core.Server.Upstream (
     -- * The upstream cluster
     MountUpstreams,
     mountUpstreams,
+    withPrivateFileStore,
+    upstreamPrivateFileStore,
     upstreamPrivateBaseUrl,
     upstreamPublicBaseUrl,
     upstreamPrivateBase,
@@ -26,7 +28,7 @@ module Ecluse.Core.Server.Upstream (
 ) where
 
 import Ecluse.Core.Registry.Request (BaseRequest, baseRequestUrl, mkBaseRequest)
-import Ecluse.Core.Security (TarballHostGate, tarballHostGate)
+import Ecluse.Core.Security (AllowedHostPorts, TarballHostGate, ecosystemArtifactAuthorities, tarballHostGate)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 
 {- | Whether an admitted public artifact is enqueued for the demand-driven mirror, and where that
@@ -49,6 +51,7 @@ data MountUpstreams = MountUpstreams
     , muPublicBase :: BaseRequest
     , muMirror :: MirrorServePlan
     , muTarballHostGate :: TarballHostGate
+    , muPrivateFileStore :: Maybe AllowedHostPorts
     }
     deriving stock (Eq, Show)
 
@@ -68,7 +71,18 @@ mountUpstreams ecosystemHostUrls privateBaseUrl publicBaseUrl mirror =
                 (registryUrlText <$> privateBaseUrl)
                 (registryUrlText publicBaseUrl)
                 (registryUrlText <$> mirrorTargetUrl mirror)
+        , muPrivateFileStore = Nothing
         }
+
+{- | Name the hosts the private upstream keeps its files on, as URLs or bare authorities. A file read it
+redirects there is followed once, with no credential. A mount names none unless its private store declares them.
+-}
+withPrivateFileStore :: [Text] -> MountUpstreams -> MountUpstreams
+withPrivateFileStore hosts upstreams = upstreams{muPrivateFileStore = ecosystemArtifactAuthorities hosts <$ guard (not (null hosts))}
+
+-- | The hosts a private file read may be redirected to, when the private store declares any.
+upstreamPrivateFileStore :: MountUpstreams -> Maybe AllowedHostPorts
+upstreamPrivateFileStore = muPrivateFileStore
 
 -- The mirror target's URL, or 'Nothing' for a serve-only mount. It is the third
 -- authority that feeds the gate's allowlist.

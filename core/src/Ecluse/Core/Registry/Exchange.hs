@@ -12,6 +12,7 @@ module Ecluse.Core.Registry.Exchange (
     newSingleAttemptManager,
     withSuccessBody,
     withSuccessBodyUsing,
+    withStoredBody,
     boundedRelay,
 
     -- * The serve-path cap
@@ -51,7 +52,7 @@ import Network.HTTP.Types.Status (statusCode)
 import UnliftIO (throwIO, try, tryAny)
 
 import Ecluse.Core.Deadline (Deadlines, timeout)
-import Ecluse.Core.Fault (TransportCause (TransportTimeout), transportFault)
+import Ecluse.Core.Fault (RetryAfter, TransportCause (TransportTimeout), transportFault)
 import Ecluse.Core.Fault.Http (classifyTransport, typedTlsManagerSettings)
 import Ecluse.Core.Fault.RetryAfter (responseRetryAfter)
 import Ecluse.Core.Registry (
@@ -62,6 +63,7 @@ import Ecluse.Core.Registry (
     isSuccessStatus,
  )
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
+import Ecluse.Core.Registry.FileStore (FileStore, storeClient, storeRead)
 import Ecluse.Core.Registry.Progress (isProgressFloorFailure, meteredReader, meteredUpload, watched)
 import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled), withReadControl)
 import Ecluse.Core.Registry.ResponseWait (withResponse)
@@ -183,11 +185,30 @@ withSuccessBody = withSuccessBodyUsing Uncontrolled
 
 -- | Apply public control only to the HTTP exchange that supplies this body.
 withSuccessBodyUsing :: ReadControl -> ExchangeClient -> ProgressFloor -> (IO ByteString -> IO (Either LimitError a)) -> Request -> IO (Either FetchFault (BodyOutcome a))
-withSuccessBodyUsing control client progress consume request = runExchangeUsing control client progress request $ \response -> do
+withSuccessBodyUsing control client progress consume request = runExchangeUsing control client progress request (readSuccessBody consume)
+
+readSuccessBody :: (IO ByteString -> IO (Either LimitError a)) -> Response BodyReader -> IO (Either LimitError (BodyOutcome a))
+readSuccessBody consume response = do
     let code = statusCode (responseStatus response)
     if isSuccessStatus code
         then fmap (SuccessBody code) <$> consume (brRead (responseBody response))
         else Right . UnreadStatus code <$> responseRetryAfter (responseHeaders response)
+
+{- | 'withSuccessBody', following one redirect to the registry's file store. 'Left' is a status the store itself
+answered, which settles neither access nor absence.
+-}
+withStoredBody :: FileStore -> ExchangeClient -> ProgressFloor -> (IO ByteString -> IO (Either LimitError a)) -> Request -> IO (Either FetchFault (Either (Int, Maybe RetryAfter) (BodyOutcome a)))
+withStoredBody store client progress consume request =
+    runExchange client progress request directOrStored >>= \case
+        Left fault -> pure (Left fault)
+        Right (Right outcome) -> pure (Right (Right outcome))
+        Right (Left stored) ->
+            withSuccessBody (storeClient client) progress consume stored <&> fmap (\case UnreadStatus code retry -> Left (code, retry); outcome -> Right outcome)
+  where
+    directOrStored response =
+        storeRead store (responseStatus response) (responseHeaders response) >>= \case
+            Just stored -> pure (Right (Left stored))
+            Nothing -> fmap Right <$> readSuccessBody consume response
 
 -- | Run a consumer over a source that hashes each chunk it passes on. A success carries the digest of every chunk read.
 digestingRead :: (IO ByteString -> IO (Either e a)) -> IO ByteString -> IO (Either e (a, ContentDigest))

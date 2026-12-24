@@ -52,6 +52,7 @@ import Ecluse.Config (
     MountConfig (..),
     MountIntegrity (..),
     MountRegistries (..),
+    PrivateEndpoint (preTarget),
     ServerSettings (..),
     StoreTag,
     Url,
@@ -60,7 +61,7 @@ import Ecluse.Config (
     sbTag,
     unUrl,
  )
-import Ecluse.Config.Target (storePresentation)
+import Ecluse.Config.Target (privateFileStoreHosts, storePresentation)
 import Ecluse.Core.Credential (CredentialProvider)
 import Ecluse.Core.Credential.Refresh (CredentialReporters)
 import Ecluse.Core.Ecosystem (Ecosystem, prefixFor)
@@ -81,7 +82,7 @@ import Ecluse.Core.Security.Egress (RegistryUrl, mkRegistryUrl)
 import Ecluse.Core.Server.Admission.Bytes (ByteAdmission)
 import Ecluse.Core.Server.Context (MountBinding, PackumentDeps (..), PublishDeps (..))
 import Ecluse.Core.Server.Response (HelpMessage, mkHelpMessage)
-import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit, NoMirrorWrite), mountUpstreams)
+import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit, NoMirrorWrite), mountUpstreams, withPrivateFileStore)
 import Ecluse.Core.Text (stripTrailingSlash)
 
 -- | Resolve an ecosystem's deps to its mount, 'Nothing' without an adapter. "Ecluse.Service" implements it.
@@ -203,11 +204,12 @@ packumentDepsFor ctx adapter mount mcfg = do
     pure
         PackumentDeps
             { pdUpstreams =
-                mountUpstreams
-                    (artifactHosts (adapterArtifact adapter))
-                    (regPrivateUpstream regs)
-                    (regPublicUpstream regs)
-                    (maybe NoMirrorWrite (MirrorOnAdmit . mtUrl) (regMirrorTarget regs))
+                withPrivateFileStore (maybe [] (privateFileStoreHosts . preTarget) (mntPrivateUpstream mcfg)) $
+                    mountUpstreams
+                        (artifactHosts (adapterArtifact adapter))
+                        (regPrivateUpstream regs)
+                        (regPublicUpstream regs)
+                        (maybe NoMirrorWrite (MirrorOnAdmit . mtUrl) (regMirrorTarget regs))
             , -- Deny by default: a mount that declares no namespaces owns no first-party name.
               pdFirstParty = maybe (const False) firstPartyName (mntFirstParty mcfg)
             , pdMountBaseUrl = mountBaseUrl (srvPublicUrl (cfgServer app)) (mountEcosystem mount)

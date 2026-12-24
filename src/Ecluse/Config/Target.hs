@@ -8,6 +8,7 @@ module Ecluse.Config.Target (
     resolveStoreBackend,
     resolveUploadBackend,
     resolvePrivateBackend,
+    privateFileStoreHosts,
     vetTargetTag,
     vetPrivateRepository,
     vetPublicationRepository,
@@ -36,6 +37,7 @@ import Ecluse.Core.Security (hostAddress)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Text (nonBlank, registryPath)
 import Ecluse.Runtime.Credential.CodeArtifact (CodeArtifactConfig (..))
+import Ecluse.Runtime.Credential.CodeArtifact.AssetBucket (assetBucketHosts)
 import Ecluse.Runtime.Credential.CodeArtifact.Presentation (codeArtifactAuthMechanism)
 import Ecluse.Runtime.Maintenance.CodeArtifact.Decide (
     CodeArtifactStore (..),
@@ -72,6 +74,15 @@ resolvePrivateBackend eco target = do
     (domain, owner, region) <- codeArtifactHost eco privateUpstreamKey (tgtUrl target)
     store <- codeArtifactStore RepositoryEndpoint eco privateUpstreamKey (registryUrlText (tgtUrl target)) domain owner region
     pure (BackendCodeArtifact (mintIdentity domain owner region Nothing) store, store)
+
+{- | The hosts a declared private store redirects a file read to: for CodeArtifact, the bucket AWS documents for
+the region. A region AWS has not documented a bucket for yields none, so its redirect stays refused.
+-}
+privateFileStoreHosts :: Target -> [Text]
+privateFileStoreHosts target = case tgtTag target of
+    TagCodeArtifact -> maybe [] (\(_, _, region) -> assetBucketHosts region) (parseCodeArtifactHost (hostAddress (registryUrlText (tgtUrl target))))
+    TagRegistry -> []
+    TagVerdaccio -> []
 
 -- | Check the host against its declared tag. Repository path checks belong to the endpoint role.
 vetTargetTag :: Ecosystem -> Text -> Target -> Either ConfigError ()

@@ -246,6 +246,7 @@ library ecluse-core
     Ecluse.Core.Registry.Exchange
     Ecluse.Core.Registry.Exchange.Observe
     Ecluse.Core.Registry.Exchange.Types
+    Ecluse.Core.Registry.FileStore
     Ecluse.Core.Registry.FirstParty
     Ecluse.Core.Registry.Json.Intern
     Ecluse.Core.Registry.Json.Packed
@@ -697,6 +698,7 @@ library ecluse-runtime
     Ecluse.Runtime.Aws.S3.Conditional
     Ecluse.Runtime.Credential.CodeArtifact
     Ecluse.Runtime.Credential.CodeArtifact.Internal
+    Ecluse.Runtime.Credential.CodeArtifact.AssetBucket
     Ecluse.Runtime.Credential.CodeArtifact.Presentation
     Ecluse.Runtime.Cve.Sync
     Ecluse.Runtime.Cve.Sync.Internal
@@ -1301,6 +1303,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.PyPI.PendingSidecarSpec
     Ecluse.Core.Registry.PyPI.ProjectSpec
     Ecluse.Core.Registry.Cargo.ProjectSpec
+    Ecluse.Core.Registry.FileStoreSpec
     Ecluse.Core.Registry.RubyGems.FirstPartySpec
     Ecluse.Core.Registry.RubyGems.ProjectSpec
     Ecluse.Core.Registry.RubyGems.CredentialSpec
@@ -1674,6 +1677,7 @@ test-suite ecluse-runtime-unit
     Ecluse.Runtime.Aws.S3.ConditionalSpec
     Ecluse.Runtime.Pilot.ExportSpec
     Ecluse.Runtime.Credential.CodeArtifactSpec
+    Ecluse.Runtime.Credential.CodeArtifact.AssetBucketSpec
     Ecluse.Runtime.Credential.CodeArtifact.PresentationSpec
     Ecluse.Runtime.Cve.SyncSpec
     Ecluse.Runtime.Cve.Sync.InternalSpec
