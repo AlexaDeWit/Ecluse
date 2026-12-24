@@ -204,6 +204,7 @@ A generic Cargo API yank is not physical deletion. Maintenance support depends o
 ## RubyGems and Bundler {#rubygems}
 
 The client baseline is Bundler 2.6.9 and 4.0.23 for registry-based `bundle lock`, `bundle install`, and `bundle update`.
+`gem install` reads the same endpoints and a compact specification, which Écluse serves. No test here runs that client itself.
 Historical full-index clients and `--full-index` are outside this contract.
 Git and local-path dependencies do not acquire registry admission guarantees.
 
@@ -286,6 +287,6 @@ Mirroring copies every supported platform artifact of an admitted raw version, a
 The worker verifies exact archives and native identities without executing Ruby, constructing YAML objects, or extracting files to disk.
 Target publication timestamps do not replace the original public age.
 The target's current inventory and verified digests prove completion. A duplicate upload response or version name does not.
-A mirrored gem's compact specification comes from the private registry, or from the public one for the same archive when the private one lacks it. When neither supplies it, Écluse builds it from the private gem's own metadata, after checking that gem against its listed SHA-256. So `gem install` works in an outage from a registry that serves no compact specification.
+A mirrored gem's compact specification comes from the private registry, or from the public one for the same archive when the private one lacks it. When neither supplies it, Écluse builds it from the private gem's own metadata, after checking that gem against its listed SHA-256. So `gem install` works in an outage from a registry that serves no compact specification. Each such request reads the whole gem from the private registry and keeps only its metadata in memory. One that Écluse cannot read within its limit for a metadata request answers `503`.
 Registry management is separate: CodeArtifact inventory and physical deletion use existing worker authority, consent, and deletion caps.
 A native yank is not physical deletion.

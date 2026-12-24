@@ -57,10 +57,12 @@ So the mount's availability follows the private registry's. A private outage sto
 AWS documents that CodeArtifact [redirects npm downloads to Amazon S3](https://docs.aws.amazon.com/codeartifact/latest/ug/npm-auth.html), and that every format but Python and Swift [needs the bucket](https://docs.aws.amazon.com/codeartifact/latest/ug/create-s3-gateway-endpoint.html). So on a `privateUpstream` under the `codeArtifact` tag, Écluse follows one redirect of a file download:
 
 - only to the asset bucket AWS lists for the endpoint's own region, over HTTPS on port 443
-- as a new request that carries no login, no cookie and nothing else of the caller's but the cache validators
+- as a new request that carries no login, no cookie and nothing else of the caller's but the two cache validators, `If-None-Match` and `If-Modified-Since`
 - never a second time, and never for a listing, the public registry, a publication or another store tag
 
-Any other redirect answers `502`, and the proxy logs a warning that names the host alone. A failure from the bucket, `404` included, is a failed private read, so the public registry never answers for it. The address CodeArtifact returns is signed and grants the read by itself, so Écluse never logs it, traces it or passes it to a client.
+Any other redirect of a file answers `502`. A failure from the bucket, `404` included, is a failed private read, so the public registry never answers for it. The proxy logs a warning for each, with the host and the cause. The address CodeArtifact returns is signed and grants the read by itself, so Écluse never logs it, traces it or passes it to a client.
+
+A `HEAD` for a file is sent to CodeArtifact as a `GET`, because the signed address works for one method, and Écluse leaves the body unread.
 
 There is nothing to configure and no permission to grant. The proxy needs network access to that bucket, by an S3 gateway endpoint or its egress rules.
 
