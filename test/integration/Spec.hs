@@ -6,6 +6,7 @@
 module Main (main) where
 
 import Ecluse.AwsEndToEndIntegrationSpec qualified as AwsComposition
+import Ecluse.CodeArtifactModelIntegrationSpec qualified as CodeArtifactModel
 import Ecluse.Core.Registry.Cargo.AdapterIntegrationSpec qualified as Cargo
 import Ecluse.Core.Registry.PyPI.AdapterIntegrationSpec qualified as PyPI
 import Ecluse.Core.Registry.RubyGems.AdapterIntegrationSpec qualified as RubyGems
@@ -42,6 +43,7 @@ main = withMinistackPool $ \pool -> do
             , discover Coverage.cargoHttp Cargo.spec
             , discover Coverage.rubyGemsHttp RubyGems.spec
             , discover Coverage.mirrorViewHttp MirrorView.spec
+            , discover Coverage.codeArtifactModelHttp CodeArtifactModel.spec
             , discover Coverage.egressHttp Egress.spec
             , discover Coverage.originHttp Origin.spec
             , discover Coverage.npmMetadataHttp NpmMetadata.spec

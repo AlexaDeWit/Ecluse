@@ -10,6 +10,7 @@ module Ecluse.Test.Contract.Integration.Catalogue (
     cargoHttp,
     rubyGemsHttp,
     mirrorViewHttp,
+    codeArtifactModelHttp,
     egressHttp,
     originHttp,
     npmMetadataHttp,
@@ -47,6 +48,7 @@ integrationCatalogue =
             , Profile "integration/cargo" ["cargo"] ["wai"] ["metadata-read", "artifact-read", "serving"]
             , Profile "integration/pypi" ["pypi"] ["wai"] ["metadata-read", "artifact-read", "serving"]
             , Profile "integration/mirror-view" ["pypi", "cargo", "rubygems"] ["wai"] ["metadata-read", "artifact-read", "serving"]
+            , Profile "integration/codeartifact-model" ["npm", "pypi", "cargo", "rubygems"] ["wai"] ["metadata-read", "artifact-read", "serving", "mirror-worker"]
             , Profile "integration/egress" [] ["wai"] ["egress"]
             , Profile "integration/origin" ["npm"] ["wai"] ["origin"]
             , Profile "integration/npm-metadata" ["npm"] ["wai"] ["metadata-read", "serving"]
@@ -70,6 +72,7 @@ integrationCatalogue =
             , rubyGemsHttp
             , pypiHttp
             , mirrorViewHttp
+            , codeArtifactModelHttp
             , egressHttp
             , originHttp
             , npmMetadataHttp
@@ -123,6 +126,16 @@ mirrorViewHttp =
         "integration/mirror-view"
         "mirror-view"
         ["metadata-read", "artifact-read", "serving"]
+        []
+        ["wai"]
+
+-- | Scheduling metadata for integration/codeartifact-model.
+codeArtifactModelHttp :: Group
+codeArtifactModelHttp =
+    expectedGroup
+        "integration/codeartifact-model"
+        "codeartifact-model"
+        ["metadata-read", "artifact-read", "serving", "mirror-worker"]
         []
         ["wai"]
 

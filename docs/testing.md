@@ -69,6 +69,26 @@ It retains one integration report, the other three suite reports, and the existi
 > asserts the token and expiry extracted from a stubbed response. Other unit tests cover refresh,
 > cache, and expiry with an injected clock and fake mint. No automatic test verifies a real AWS mint.
 
+### CodeArtifact, modelled from its documentation
+
+Nobody on the project runs a CodeArtifact, so `Ecluse.CodeArtifactModelIntegrationSpec` runs the real proxy and
+mirror worker against a model of one (`Ecluse.Test.CodeArtifact` in `test/support`). It holds a mirror repository,
+a read repository that has it as an upstream and keeps what it has served, and a separate S3 stand-in that signs
+its addresses and refuses a request carrying a login. It speaks npm, PyPI, Cargo and RubyGems.
+
+[`Behaviour`](../test/support/Ecluse/Test/CodeArtifact/Behaviour.hs) names what each modelled answer rests on:
+
+| Basis | Meaning |
+| --- | --- |
+| Documented | The AWS user guide says so |
+| Recorded | A check AWS publishes with its emulator, recorded on the service. These cover npm packages of up to a few kilobytes, one PyPI wheel of the same size, an empty RubyGems index, logins and version statuses. None covers a crate, a gem download, a gem's `/info` or a large file |
+| Reported | A public issue shows it |
+| Assumed | Nothing settles it, so the suite runs each plausible answer |
+
+A new assumption needs its alternative beside it in `openQuestions`. A pass says that Écluse behaves against the
+model. It is no evidence about the service, and [what operators are told](../web/content/docs/mirror-behaviour.md#codeartifact)
+lists what that leaves unproven.
+
 ## Residency gate: `ecluse-residency` (gating)
 
 The bounded-memory streaming gate streams a 1 MiB and a 100 MiB artifact through the tarball relay.

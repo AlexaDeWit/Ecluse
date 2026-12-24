@@ -591,6 +591,7 @@ wrapper was removed because it repeated examples without adding hooks or asserti
 | `integration/pypi` | `Ecluse.Core.Registry.PyPI.AdapterIntegrationSpec` |
 | `integration/rubygems` | `Ecluse.Core.Registry.RubyGems.AdapterIntegrationSpec` |
 | `integration/mirror-view` | `Ecluse.Core.Server.MirrorViewIntegrationSpec` |
+| `integration/codeartifact-model` | `Ecluse.CodeArtifactModelIntegrationSpec` |
 | `integration/egress` | `Ecluse.Core.Security.EgressIntegrationSpec` |
 | `integration/origin` | `Ecluse.Core.Server.Pipeline.OriginIntegrationSpec` |
 | `integration/npm-metadata` | `Ecluse.Core.Server.Pipeline.PackumentIntegrationSpec` |
