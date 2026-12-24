@@ -40,7 +40,7 @@ Completion compares the current target inventory and digests with retained evide
 
 After current private authorisation, Écluse lists and serves the files the mirror holds. Every file of a completed version keeps installing, with its metadata companions and RubyGems compact specifications.
 
-A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. A listing that omits a release because a rule could not decide it yet, for example before the first advisory download, carries it too. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
+A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. A listing carries it too when it omits a release that a rule refuses only until its advisory data arrives. A rule set to `onUnavailable: skip` has decided without that data, so its listing is an ordinary one. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
 
 A timeout, `5xx`, `429`, undecodable or empty answer, or index with no usable entry never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read, and so does a metadata companion the mirror retained and cannot return.
 

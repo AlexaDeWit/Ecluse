@@ -95,7 +95,7 @@ data AdmittedDocument = AdmittedDocument
     , adPublicFailure :: Maybe ReadFailure
     -- ^ Why the public origin was not read. The document then lists only what the private one holds.
     , adUnsettled :: Bool
-    -- ^ A retry could list more, so no cache may keep the document.
+    -- ^ A failed public read or a transiently undecidable version shortened it, so no cache may keep the document.
     }
 
 -- | Where one listed file can be read. A mirrored copy has both.
@@ -483,7 +483,7 @@ serveResolved serving sources plan = do
     when (isNothing (psvAbsent serving)) $ liftIO (mpServeDecision (servingMetrics serving) Metric.Admit)
     psvResolved serving serving sources plan
 
--- | Whether a retry could list more than this answer does.
+-- | Whether a failed public read or a transiently undecidable version shortened this answer.
 unsettled :: PackumentServing response -> Bool
 unsettled serving = isJust (psvPublicFailure serving) || psvUndecided serving
 

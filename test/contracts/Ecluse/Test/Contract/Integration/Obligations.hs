@@ -277,7 +277,8 @@ integrationObligations =
         , "integration/mirror-view/half-017/cargo/unusable-rows"
         , "integration/mirror-view/half-017/rubygems"
         , "integration/mirror-view/half-018/denied"
-        , "integration/mirror-view/half-018/undecided"
+        , "integration/mirror-view/half-018/undecided/pypi"
+        , "integration/mirror-view/half-018/undecided/rubygems"
         ]
     , required
         "integration/egress"

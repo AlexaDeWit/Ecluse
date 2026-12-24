@@ -486,7 +486,7 @@ halfCopies = describe "half copies and public outages" $ do
 
     for_
         [ ("denied", "keeps listing and serving the held file of a release policy now denies, and nothing else of it", [DenyByIdentity "demo"], status403, True)
-        , ("undecided", "keeps no cache on a listing that omits a release a rule could not decide yet", [DenyIfCve (DenyIfCveParams 8 FailDeny)], status503, False)
+        , ("undecided/pypi", "keeps no cache on a listing that omits a release a rule could not decide yet", [DenyIfCve (DenyIfCveParams 8 FailDeny)], status503, False)
         ]
         $ \(identifier, label, policy, missing, keepable) ->
             it (caseLabel ("integration/mirror-view/half-018/" <> identifier) label) $ do
@@ -497,6 +497,17 @@ halfCopies = describe "half copies and public outages" $ do
                     (answerFiles answer, answerKeepable answer) `shouldBe` ([mirrorFilename 1], keepable)
                     recordedPathAnswers status200 (filePath 1) app
                     recordedPathAnswers missing (filePath 2) app
+
+    it (caseLabel "integration/mirror-view/half-018/undecided/rubygems" "keeps no cache on a gem's versions while a rule could not decide the public ones yet") $ do
+        view <- viewAt rubyGemsStateFormat rubyGemsMirrorDocuments (stateTarget "https://private.test/rubygems") (pure (Right StateAbsent)) (\_ -> pure (Left StateMissingCompanion))
+        adapter <- requiredAdapter RubyGems
+        rules <- prepare inertRuleDeps [atDefaultPrecedence (DenyIfCve (DenyIfCveParams 8 FailDeny))]
+        releases <- filter ((== "ecluse-fixture-platform") . releaseName) <$> loadRubyReleasesFrom "test/fixtures/rubygems"
+        let infoOf shown = encodeUtf8 ("---\n" <> unlines (map releaseInfoRow shown))
+        withMountProxy RubyGems adapter (\deps -> deps{pdRules = rules}) view (gemInfo (infoOf (take 1 releases))) (gemInfo (infoOf releases)) $ \app -> do
+            response <- getPath "/rubygems/info/ecluse-fixture-platform" app
+            rows <- either (fail . toString) pure (referenceInfo (toStrict (simpleBody response)))
+            (length rows, lookup "Cache-Control" (simpleHeaders response)) `shouldBe` (1, Just "no-store")
 
     it (caseLabel "integration/mirror-view/half-003" "never validates an outage's shorter listing as the complete one, and restores the complete one after") $ do
         view <- unrecordedView
