@@ -607,6 +607,48 @@ halfCopies = describe "half copies and public outages" $ do
             withGems (withoutCompact (holding releases)) unavailable $ \app ->
                 for_ releases $ \release -> recordedPathAnswers status503 (compactPath release) app
 
+    it (caseLabel "integration/mirror-view/half-011/pypi" "never calls a companion absent when the mirror retained it and its store cannot return it") $ do
+        inventory <- mirrorSample [1] True "https://public.test/" "source"
+        initial <- expectRight (extendProjectRecord pypiStateFormat defaultLimits target inventory Nothing)
+        let expected :| _ = inventoryFiles inventory
+        verified <- expectRight (verifyCompanionBytes defaultLimits expected "retained metadata")
+        let VerifiedCompanionBytes _ reference _ = verified
+        record <- expectRight (retainCompanionReference mirrorVersion verified reference initial)
+        view <- testView (pure (Right (StateLoaded revision record)))
+        withManagedProxy view False (withoutFiles (nativeWith True "wheel" status200 [1])) (native status404 []) $
+            recordedPathAnswers status503 (artifactPath <> ".metadata")
+
+    it (caseLabel "integration/mirror-view/half-011/rubygems" "never calls a compact specification absent when the mirror retained it and its store cannot return it") $ do
+        view <- recordedGemView
+        original <- readFileBS "test/fixtures/rubygems/info/ecluse-fixture-platform"
+        adapter <- requiredAdapter RubyGems
+        withMountProxy RubyGems adapter id view (gemInfo original) (native status404 []) $
+            recordedPathAnswers status503 "/rubygems/quick/Marshal.4.8/ecluse-fixture-platform-1.0.0.gemspec.rz"
+
+    it (caseLabel "integration/mirror-view/half-012/cargo" "lists the held crate, and nothing of a public index cut part way through") $ do
+        adapter <- requiredAdapter Cargo
+        view <- viewAt cargoStateFormat cargoMirrorDocuments (stateTarget "https://private.test/cargo") (pure (Right StateAbsent)) (\_ -> pure (Left StateMissingCompanion))
+        let row = Cargo.cargoIndexRecord . Cargo.minimalCargoRelease "thing"
+            cut request respond = case rawPathInfo request of
+                "/th/in/thing" -> respond (truncatedResponse status200 (toStrict (encode (row "2.0.0") <> "\n")))
+                _ -> crateDiscovery request respond
+        withMountProxy Cargo adapter (\deps -> deps{pdEgressUrl = Right . loopbackRegistryUrl}) view (crateIndex [row "1.0.0"]) cut $ \app -> do
+            index <- getPath "/cargo/th/in/thing" app
+            rows <- traverse (expectRight . Reference.indexValue) (Reference.referenceIndex (toStrict (simpleBody index)))
+            (length rows, lookup "Cache-Control" (simpleHeaders index)) `shouldBe` (1, Just "no-store")
+
+    it (caseLabel "integration/mirror-view/half-012/rubygems" "lists the held gem, and nothing of a public index cut part way through") $ do
+        view <- viewAt rubyGemsStateFormat rubyGemsMirrorDocuments (stateTarget "https://private.test/rubygems") (pure (Right StateAbsent)) (\_ -> pure (Left StateMissingCompanion))
+        rules <- prepare inertRuleDeps [atDefaultPrecedence (AllowByIdentity "ecluse-fixture-platform")]
+        adapter <- requiredAdapter RubyGems
+        releases <- filter ((== "ecluse-fixture-platform") . releaseName) <$> loadRubyReleasesFrom "test/fixtures/rubygems"
+        let infoOf shown = encodeUtf8 ("---\n" <> unlines (map releaseInfoRow shown))
+            cut _ respond = respond (truncatedResponse status200 (infoOf (take 2 releases)))
+        withMountProxy RubyGems adapter (\deps -> deps{pdRules = rules}) view (gemInfo (infoOf (take 1 releases))) cut $ \app -> do
+            response <- getPath "/rubygems/info/ecluse-fixture-platform" app
+            rows <- either (fail . toString) pure (referenceInfo (toStrict (simpleBody response)))
+            (length rows, lookup "Cache-Control" (simpleHeaders response)) `shouldBe` (1, Just "no-store")
+
 respondWith :: Status -> Application
 respondWith status _ respond = respond (responseLBS status [] "unavailable")
 
@@ -772,12 +814,18 @@ rubyGemsReads = describe "managed RubyGems mirror reads" $ do
     laterOnlyInfo = "---\n2.0.0 |checksum:" <> encodeUtf8 (T.replicate 64 "a") <> "\n"
     allowing name = (\rules deps -> deps{pdRules = rules}) <$> prepare inertRuleDeps [atDefaultPrecedence (AllowByIdentity name)]
     fixtureRelease name version = loadRubyReleasesFrom "test/fixtures/rubygems" >>= \releases -> rubyRelease releases name version "ruby"
-    recordedGemView = recordedView =<< rubyStateProbeFixture
-    recordedView fixture = do
-        let gemTarget = rubyStateTarget fixture
-            name = rubyStatePackage fixture
-        record <- chargedDecodeProjectRecord rubyGemsStateFormat (const pass) defaultLimits gemTarget name (rubyStateEncodedRecord fixture) >>= expectRight
-        testViewAt rubyGemsStateFormat rubyGemsMirrorDocuments gemTarget (pure (Right (StateLoaded (StateRevision gemTarget name "complete") record)))
+    recordedView = recordedGems
+
+-- A view over a complete gem record whose store returns none of the specifications it retained.
+recordedGemView :: IO MirrorView
+recordedGemView = recordedGems =<< rubyStateProbeFixture
+
+recordedGems :: RubyStateProbeFixture -> IO MirrorView
+recordedGems fixture = do
+    let gemTarget = rubyStateTarget fixture
+        name = rubyStatePackage fixture
+    record <- chargedDecodeProjectRecord rubyGemsStateFormat (const pass) defaultLimits gemTarget name (rubyStateEncodedRecord fixture) >>= expectRight
+    testViewAt rubyGemsStateFormat rubyGemsMirrorDocuments gemTarget (pure (Right (StateLoaded (StateRevision gemTarget name "complete") record)))
 
 -- A recorded name's path answers GET and HEAD with this status.
 recordedPathAnswers :: Status -> ByteString -> Application -> Expectation

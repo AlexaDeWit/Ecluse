@@ -14,6 +14,7 @@ import Network.Wai (Request, ResponseReceived)
 import UnliftIO (try)
 
 import Ecluse.Core.Cve.Types (DbEtag)
+import Ecluse.Core.Mirror.State (MirrorStateFault)
 import Ecluse.Core.Package (Artifact (artFilename), PackageDetails (pkgArtifacts, pkgName, pkgVersion), PackageName)
 import Ecluse.Core.Registry (BodyOutcome (..), FetchFault (FetchUrlUnformable))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors))
@@ -233,23 +234,23 @@ fetchCompact ticket observe request (row, source) = do
             ReadUnavailable retry -> unavailableAfter retry
             ReadInvalid -> badGateway (pdHelp deps) "the private compact specification source returned an invalid or unusable reply"
         -- The private copy answers first, as for the archive. A specification it lacks is read where the listing took the row.
-        fromPrivate = case pdPrivateBaseUrl deps of
+        fromPrivate missing = case pdPrivateBaseUrl deps of
             Nothing -> pure (Left unavailable)
             Just base ->
                 readCompact Uncontrolled (srPrivateClient rt) token base >>= \case
                     Right (SuccessBody _ (_, body)) -> pure (Right body)
                     Right (UnreadStatus code _) | code == 401 || code == 403 -> pure (Left (privateRefused code))
                     Right (UnreadStatus 404 _)
-                        | rsPublic source -> fromPublic
+                        | rsPublic source -> fromPublic missing
                         | rsPublicUnread source -> pure (Left unavailable)
-                        | otherwise -> pure (Left absent)
+                        | otherwise -> pure (Left missing)
                     Right (UnreadStatus code retry) -> pure (Left (privateFailure (statusReadFailure code retry)))
                     Left (CompactBound fault) -> pure (Left (overBudget fault))
                     Left (CompactFetch fault) -> pure (Left (privateFailure (fetchReadFailure fault)))
-        fromPublic =
+        fromPublic missing =
             readCompact (Controlled (srPublicControl rt) Companion) (srPublicClient rt) Nothing (pdPublicBaseUrl deps) <&> \case
                 Right (SuccessBody _ (_, body)) -> Right body
-                Right (UnreadStatus 404 _) -> Left absent
+                Right (UnreadStatus 404 _) -> Left missing
                 Left (CompactBound fault) -> Left (overBudget fault)
                 _ -> Left unavailable
         overBudget fault = badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault)
@@ -265,11 +266,13 @@ fetchCompact ticket observe request (row, source) = do
                     Left (ObservedReadBoundExceeded fault) -> Left (CompactBound fault)
                     Right (Left fault) -> Left (CompactFetch fault)
                     Right (Right outcome) -> Right outcome
-    retained <- if rsPrivate source then retainedCompact ticket deps coordinate else pure Nothing
+    retained <- if rsPrivate source then retainedCompact ticket deps coordinate else pure (Right Nothing)
+    -- A specification the record holds and cannot return exists, so a miss elsewhere does not make it absent.
+    let missing = either (const unavailable) (const absent) retained
     bytes <- liftIO $ case retained of
-        Just body -> pure (Right body)
-        Nothing | rsPrivate source -> fromPrivate
-        Nothing -> fromPublic
+        Right (Just body) -> pure (Right body)
+        _ | rsPrivate source -> fromPrivate missing
+        _ -> fromPublic missing
     case bytes of
         Left refusal -> liftIO refusal
         Right body -> do
@@ -283,11 +286,12 @@ fetchCompact ticket observe request (row, source) = do
 
 data CompactFault = CompactBound LimitError | CompactFetch FetchFault
 
--- The specification a mirror record retains for a held archive, or 'Nothing' when no readable record has it.
-retainedCompact :: MemoryTicket -> PackumentDeps -> GemCoordinate -> Handler (Maybe ByteString)
+-- The specification a mirror record retains for a held archive, or 'Nothing' when none was retained.
+retainedCompact :: MemoryTicket -> PackumentDeps -> GemCoordinate -> Handler (Either MirrorStateFault (Maybe ByteString))
 retainedCompact ticket deps coordinate = case pdMirrorState deps of
-    Nothing -> pure Nothing
+    Nothing -> pure (Right Nothing)
     Just mirror ->
         liftIO (validateMirrorProject mirror ticket (coordinateName coordinate)) >>= \case
-            Right (Just (_, record)) -> rightToMaybe <$> liftIO (readMirrorCompanion mirror ticket record (coordinateVersion coordinate) (unFilename (coordinateFilename coordinate)))
-            _ -> pure Nothing
+            Left fault -> pure (Left fault)
+            Right Nothing -> pure (Right Nothing)
+            Right (Just (_, record)) -> sequenceA <$> liftIO (readMirrorCompanion mirror ticket record (coordinateVersion coordinate) (unFilename (coordinateFilename coordinate)))

@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Admitted native rows come only from their winning source and exact content digest.
+-- | Admitted native rows come only from the source that describes them and exact content digest.
 module Ecluse.Core.Registry.Cargo.ServingSpec (spec) where
 
 import Data.Aeson (Value (Object), encode)
@@ -25,16 +25,16 @@ import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
 spec = describe "native Cargo assembly" $ do
-    it "keeps winning source order rather than numeric or lexical version order" $ do
+    it "keeps each source's own order rather than numeric or lexical version order, with a copied release among the public rows" $ do
         trustedSource <- source ["2.0.0", "1.0.0"]
         gatedSource <- source ["3.0.0", "2.0.0"]
         plan <- expectRight (maybeToRight ("missing merge plan" :: Text) (mergePackuments [(TrustedSource, info trustedSource), (GatedSource, info gatedSource)]))
         let sources = Map.fromList [(0, raw trustedSource), (1, raw gatedSource)]
         bytes <- expectRight (serialiseCargoDocument (assembleCargoDocument "https://proxy.test/cargo" sources plan Nothing))
-        map (fmap Object . indexValue) (referenceIndex (toStrict bytes)) `shouldBe` map (Right . cargoTestRecord) ["2.0.0", "1.0.0", "3.0.0"]
+        map (fmap Object . indexValue) (referenceIndex (toStrict bytes)) `shouldBe` map (Right . cargoTestRecord) ["1.0.0", "3.0.0", "2.0.0"]
         let wrongSnapshot = Map.insert 0 (Snapshot (digestOf "different source") (manifestRaw trustedSource)) sources
         refused <- expectRight (serialiseCargoDocument (assembleCargoDocument "https://proxy.test/cargo" wrongSnapshot plan Nothing))
-        map (fmap Object . indexValue) (referenceIndex (toStrict refused)) `shouldBe` [Right (cargoTestRecord "3.0.0")]
+        map (fmap Object . indexValue) (referenceIndex (toStrict refused)) `shouldBe` map (Right . cargoTestRecord) ["3.0.0", "2.0.0"]
     it "refuses a foreign ecosystem document" $
         serialiseCargoDocument (fst npmCached (Object mempty)) `shouldBe` Left RenderRefused
   where

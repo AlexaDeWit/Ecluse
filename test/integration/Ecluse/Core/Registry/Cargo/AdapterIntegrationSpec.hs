@@ -289,14 +289,14 @@ isolationSpec = describe "native source isolation" $ do
             archive <- getPath archivePath app
             simpleStatus archive `shouldBe` status200
             toStrict (simpleBody archive) `shouldBe` archiveBytes
-    native "019" "refuses a recorded version when the target checksum does not prove completion" $
+    native "019" "leaves out a recorded version whose target checksum contradicts it" $
         withCargoProxy (indexReply (toStrict (encode (Object (KeyMap.insert "cksum" (String (hexSha256Of "wrong target")) (nativeRecord "1.2.3")))))) (const (status404, [], "")) $ \proxy -> do
             record <- nativeState (proxyTarget proxy) "1.2.3"
             view <- mirrorViewWith cargoStateFormat cargoMirrorDocuments (proxyTarget proxy) (\_ _ -> pure (Right (StateLoaded (StateRevision (proxyTarget proxy) packageName "incomplete") record)))
             let app = proxyWith proxy (\deps -> deps{pdMirrorState = Just view})
             for_ [indexPath, archivePath] $ \path -> do
                 response <- getPath path app
-                simpleStatus response `shouldBe` status503
+                simpleStatus response `shouldBe` status404
 
 data CargoProxy = CargoProxy
     { proxyApp :: Application

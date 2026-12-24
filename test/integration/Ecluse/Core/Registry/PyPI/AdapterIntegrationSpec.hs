@@ -10,6 +10,7 @@ module Ecluse.Core.Registry.PyPI.AdapterIntegrationSpec (spec) where
 import Data.Aeson (Value (Array, Bool, Null, Number, Object, String), encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (dropWhileEnd, lookup)
 import Data.Text qualified as T
@@ -343,20 +344,18 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                     isJust parent `shouldBe` retainsParent
                     length (servedFiles index) `shouldBe` if retainsParent then 2 else 1
                     when retainsParent $ (parent >>= fieldAt "core-metadata") `shouldBe` KeyMap.lookup "core-metadata" (change (KeyMap.singleton "core-metadata" (object ["sha256" .= privateMetadataDigest])))
-                    publicBefore <- privateHits proxy
                     response <- getPathWith [clientCredential] (sdistPath <> ".metadata") (proxyApp proxy)
                     statusOf response `shouldBe` 404
-                    privateHits proxy `shouldReturn` publicBefore
+                    noPublicCompanion proxy
 
     it (caseLabel "integration/pypi/native-039" "keeps a private version authoritative when it lacks the requested filename") $
         withCollision (privateCollisionIndex (filter ((/= Just "requests-2.34.2.tar.gz") . textAtPath ["filename"]))) id $ \proxy -> do
             index <- getIndex (proxyApp proxy)
             length (servedFiles index) `shouldBe` 1
             mapMaybe (fieldAt "size") (servedFiles index) `shouldBe` [Number 17]
-            publicBefore <- privateHits proxy
             response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
             statusOf response `shouldBe` 404
-            privateHits proxy `shouldReturn` publicBefore
+            noPublicCompanion proxy
 
     for_ [status404, status503] $ \privateStatus ->
         for_ [methodGet, methodHead] $ \method ->
@@ -364,10 +363,9 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                 withCollision (privateCollisionIndex id) (companionResponse privateStatus) $ \proxy -> do
                     index <- getIndex (proxyApp proxy)
                     mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldBe` [privateMetadataDigest, privateMetadataDigest]
-                    publicBefore <- privateHits proxy
                     response <- requestAt method (sdistPath <> ".metadata") Wai.defaultRequest (proxyApp proxy)
                     simpleStatus response `shouldBe` privateStatus
-                    privateHits proxy `shouldReturn` publicBefore
+                    noPublicCompanion proxy
 
     it (caseLabel "integration/pypi/native-041" "does not replace a private companion after a transport failure") $
         withCollision (privateCollisionIndex id) (onCompanion (\_ respond -> respond closedResponse)) $ \proxy -> do
@@ -377,6 +375,11 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
             response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
             statusOf response `shouldBe` 503
             privateHits proxy `shouldReturn` publicBefore
+
+    it (caseLabel "integration/pypi/native-046" "reads a companion the private registry lacks from the public release its files were copied from") $
+        withCollision publicIndex (companionResponse status404) $ \proxy -> do
+            response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
+            (statusOf response, simpleBody response) `shouldBe` (200, metadataBytes)
 
     for_
         [ ("weak", map (withKeys ["hashes" .= object ["md5" .= ("0123456789abcdef0123456789abcdef" :: Text)]]))
@@ -398,6 +401,10 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                     map fst newPublicReads `shouldContain` [sdistPath <> ".metadata"]
                     map snd newPublicReads `shouldSatisfy` all isNothing
 
+-- Écluse may read the public index to compare the two releases, and never the public companion of a namesake.
+noPublicCompanion :: PyPIProxy -> Expectation
+noPublicCompanion proxy = privateHits proxy >>= (`shouldSatisfy` not . any (BS.isSuffixOf ".metadata" . fst))
+
 -- A private origin that answers every request with one status, beside the public index.
 withPrivateStatus :: Status -> (PyPIProxy -> IO a) -> IO a
 withPrivateStatus privateStatus use =
@@ -411,11 +418,12 @@ withCollision privateIndex transform use =
   where
     privateApp = onCompanion (\_ respond -> respond (responseLBS status200 [] privateMetadataBytes)) (upstreamApp privateIndex (const pass))
 
+-- A private release that shares its filenames with the public one, and none of its bytes.
 privateCollisionIndex :: ([Value] -> [Value]) -> Text -> Value
 privateCollisionIndex change authority =
     withKeys ["files" .= change files] (publicIndex authority)
   where
-    files = map (withKeys ["size" .= (17 :: Int), "core-metadata" .= object ["sha256" .= privateMetadataDigest]] . fileOn authority) ["requests-2.34.2-py3-none-any.whl", "requests-2.34.2.tar.gz"]
+    files = map (withKeys ["size" .= (17 :: Int), "hashes" .= object ["sha256" .= privateMetadataDigest], "core-metadata" .= object ["sha256" .= privateMetadataDigest]] . fileOn authority) ["requests-2.34.2-py3-none-any.whl", "requests-2.34.2.tar.gz"]
 
 changeParent :: (KeyMap.KeyMap Value -> KeyMap.KeyMap Value) -> [Value] -> [Value]
 changeParent change = map $ \file ->

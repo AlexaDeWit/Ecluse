@@ -67,8 +67,14 @@ serveSidecar mode replies name version file request respond = do
         then admittedRead ctx (privateSelection ctx token) (servePrivate ctx)
         else liftIO (respond (tarballError replies status401 [] (mkRefusal Nothing unauthorisedMessage)))
 
--- The private registry can hold a file and not its companion, because a copy uploads the file alone.
-data Selection = Selected HTTP.Request | Retained ByteString | HeldAlone PackageDetails | Unavailable | Cooling RetryAfter | Refused | Missing OriginMiss | CompanionAbsent
+-- The private registry can hold a release and not a companion of it, because a copy uploads each file alone.
+data Selection = Selected HTTP.Request | Retained ByteString | Held HTTP.Request HeldCopy | HeldAlone HeldCopy | Unavailable | Cooling RetryAfter | Refused | Missing OriginMiss | CompanionAbsent
+
+-- A private release that lacks the companion, or may, and the answer when no registry has it.
+data HeldCopy = HeldCopy
+    { hcDetails :: PackageDetails
+    , hcAbsent :: ServeDecision
+    }
 
 admittedRead :: ArtifactRequest response -> (MemoryTicket -> Handler Selection) -> (Selection -> Handler ResponseReceived) -> Handler ResponseReceived
 admittedRead ctx readSelection answer =
@@ -97,19 +103,21 @@ privateSelection ctx token ticket = case pdPrivateBase deps of
                             Right (Just (_, record)) -> case mirrorVersionView (mirrorViewDocuments mirror) (arVersion ctx) record (either (const Nothing) (either (const Nothing) vrVersion) result) of
                                 Left _ -> pure Unavailable
                                 Right Nothing -> pure (Missing MissAbsent)
-                                Right (Just doc) -> retained mirror record (vdDetails doc) <&> fromMaybe (held doc result)
+                                Right (Just doc) -> retained mirror record (vdDetails doc) <&> either (held doc result) Retained
                 _ -> pure (ordinary result)
   where
     deps = arDeps ctx
     privateHost = thgPrivateHostPort (pdTarballHostGate deps)
 
-    -- A record holds only the companions its complete copy declared.
+    -- A record holds only the companions its complete copy declared. One it holds and cannot return is not absent.
     retained mirror record details = case selectSidecar (pdMinTrustedIntegrity deps) (tarballHostHonoured TrustedOrigin deps privateHost . hostPortAddress . artUrl) (unFilename (arFile ctx)) details of
-        Just _ | isJust (recordVersion (arVersion ctx) record) -> rightToMaybe . fmap Retained <$> liftIO (readMirrorCompanion mirror ticket record (arVersion ctx) (unFilename (arFile ctx)))
-        _ -> pure Nothing
+        Just _
+            | isJust (recordVersion (arVersion ctx) record) ->
+                maybe (Left versionAbsent) (first (const upstreamUnavailable)) <$> liftIO (readMirrorCompanion mirror ticket record (arVersion ctx) (unFilename (arFile ctx)))
+        _ -> pure (Left versionAbsent)
 
-    held doc = \case
-        Right (Right readVersion) -> selected (vdDetails doc) readVersion{vrVersion = Just doc}
+    held doc result absent = case result of
+        Right (Right readVersion) -> selected (HeldCopy (vdDetails doc) absent) readVersion{vrVersion = Just doc}
         _ -> Missing MissAbsent
 
     ordinary = \case
@@ -117,13 +125,14 @@ privateSelection ctx token ticket = case pdPrivateBase deps of
         Right (Left err) -> maybe Refused Missing (privateMetadataMiss err)
         Right (Right readVersion) -> case vrVersion readVersion of
             Nothing -> Missing MissAbsent
-            Just doc -> selected (vdDetails doc) readVersion
+            Just doc -> selected (HeldCopy (vdDetails doc) versionAbsent) readVersion
 
-    selected details readVersion
-        | all ((/= unFilename (arFile ctx)) . artFilename) (pkgArtifacts details) = Missing MissAbsent
+    -- A release with no file above the floor is not listed as private, so the public one answers for it.
+    selected copy readVersion
+        | isLeft (partitionByFloor (pdMinTrustedIntegrity deps) artHashes (pkgArtifacts (hcDetails copy))) = Missing MissAbsent
         | otherwise = case selectRequest ctx TrustedOrigin (pdMinTrustedIntegrity deps) privateHost token readVersion of
-            Missing _ -> HeldAlone details
-            request -> request
+            Selected request -> Held request copy
+            _ -> HeldAlone copy
 
 publicSelection :: ArtifactRequest response -> (PackageDetails -> Bool) -> MemoryTicket -> Handler Selection
 publicSelection ctx answersFor ticket = do
@@ -172,39 +181,41 @@ servePrivate ctx = \case
     Retained bytes -> serveRetained ctx bytes
     Unavailable -> answerError ctx upstreamUnavailable
     Cooling retry -> answerError ctx (upstreamCooling retry)
-    HeldAlone details -> fromCopiedRelease details
+    HeldAlone copy -> fromCopiedRelease copy
     CompanionAbsent -> answerError ctx versionAbsent
     Refused -> refusePrivate ctx
     Missing miss -> fallback ctx miss
-    Selected request -> do
+    Selected _ -> answerError ctx upstreamUnavailable
+    Held request copy -> do
         result <- relay ctx True (srPrivateClient (arRuntime ctx)) acceptPrivateArtifact request
         case result of
             UpstreamRelayed (_, answered) -> recordRelayed ctx answered
             UpstreamRejected status retry
-                | status == status404 -> fallback ctx MissAbsent
+                | status == status404 -> fromCopiedRelease copy
                 | otherwise -> readFailed (statusReadFailure (statusCode status) retry)
             UpstreamTransportFailure -> readFailed (ReadUnavailable Nothing)
             UpstreamCooling retry -> answerError ctx (upstreamCooling retry)
   where
-    -- Only the release these files were copied from may answer for a held file.
-    fromCopiedRelease details
-        | pdFirstParty (arDeps ctx) (arPackage ctx) = answerError ctx versionAbsent
-        | otherwise = admittedRead ctx (publicSelection ctx (`isOriginalOf` details)) (servePublic ctx)
+    -- Only the release these files were copied from may answer for a private one.
+    fromCopiedRelease copy
+        | pdFirstParty (arDeps ctx) (arPackage ctx) = answerError ctx (hcAbsent copy)
+        | otherwise = admittedRead ctx (publicSelection ctx (`isOriginalOf` hcDetails copy)) (servePublic ctx (hcAbsent copy))
     readFailed = answerError ctx . privateReadRefusal (arDeps ctx) (arPackage ctx)
 
 fallback :: ArtifactRequest response -> OriginMiss -> Handler ResponseReceived
 fallback ctx miss =
-    maybe (admittedRead ctx (publicSelection ctx (const True)) (servePublic ctx)) (answerError ctx) (privateMissRefusal (arDeps ctx) (arPackage ctx) miss)
+    maybe (admittedRead ctx (publicSelection ctx (const True)) (servePublic ctx versionAbsent)) (answerError ctx) (privateMissRefusal (arDeps ctx) (arPackage ctx) miss)
 
-servePublic :: ArtifactRequest response -> Selection -> Handler ResponseReceived
-servePublic ctx = \case
+servePublic :: ArtifactRequest response -> ServeDecision -> Selection -> Handler ResponseReceived
+servePublic ctx absent = \case
     Retained _ -> answerError ctx upstreamUnavailable
     Unavailable -> answerError ctx upstreamUnavailable
     Cooling retry -> answerError ctx (upstreamCooling retry)
-    HeldAlone _ -> answerError ctx versionAbsent
-    CompanionAbsent -> answerError ctx versionAbsent
+    Held _ _ -> answerError ctx upstreamUnavailable
+    HeldAlone _ -> answerError ctx upstreamUnavailable
+    CompanionAbsent -> answerError ctx absent
     Refused -> answerError ctx upstreamUnavailable
-    Missing MissAbsent -> answerError ctx versionAbsent
+    Missing MissAbsent -> answerError ctx absent
     Missing (MissUnresolved failure) -> answerError ctx (publicReadRefusal failure)
     Selected request ->
         relay ctx False (srPublicClient (arRuntime ctx)) (const True) request >>= \case

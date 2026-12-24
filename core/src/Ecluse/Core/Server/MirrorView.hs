@@ -159,12 +159,14 @@ mirrorVersionView documents version record current = case recordVersion version 
   where
     files = maybe [] (toList . pkgArtifacts . vdDetails) current
 
--- | Read a retained declared companion only after the parent version passed current private proof.
-readMirrorCompanion :: MirrorView -> MemoryTicket -> ProjectMirrorRecord -> Version -> Text -> IO (Either MirrorStateFault ByteString)
+{- | Read a retained declared companion only after the parent version passed current private proof. 'Nothing' is a
+companion the record never retained, and a fault is one it retained and the store did not return.
+-}
+readMirrorCompanion :: MirrorView -> MemoryTicket -> ProjectMirrorRecord -> Version -> Text -> IO (Maybe (Either MirrorStateFault ByteString))
 readMirrorCompanion (MirrorView _ _ store _ _ _) ticket record version filename =
     case recordVersion version record >>= Map.lookup filename . versionCompanions of
         Just (CompanionRetained reference) -> do
             stateCharge <- newChargeRegion (charge ticket)
             attempted <- tryAny (msReadCompanion store stateCharge reference)
-            pure (either (const (Left StateMissingCompanion)) (>>= verifyRetainedCompanion reference) attempted)
-        _ -> pure (Left StateMissingCompanion)
+            pure (Just (either (const (Left StateMissingCompanion)) (>>= verifyRetainedCompanion reference) attempted))
+        _ -> pure Nothing

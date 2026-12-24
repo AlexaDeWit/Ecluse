@@ -20,7 +20,7 @@ import Data.Aeson (object, (.=))
 import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Traversable (for)
-import Katip (Severity (DebugS, ErrorS, InfoS), SimpleLogPayload, katipAddContext, katipAddNamespace, logFM, ls, sl)
+import Katip (Severity (DebugS, ErrorS, InfoS, WarningS), SimpleLogPayload, katipAddContext, katipAddNamespace, logFM, ls, sl)
 import UnliftIO (withRunInIO)
 
 import Ecluse.Core.Ecosystem (ecosystemName)
@@ -182,6 +182,8 @@ mirrorUnlessPresent charge policy job = do
 completePass :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> Int -> PackageInfo -> Maybe ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ()
 completePass charge policy job attempts target previous = do
     admitted <- ExceptT (reevaluatePolicy charge policy job)
+    -- A target that contradicts the public release can be another project's, so no record may claim it.
+    for_ (raLocations admitted) (refuseConflict job target Nothing . fst)
     record <- stateAction (persistInventory charge (wpMirrorFormat policy) (wpArtifactLimits policy) (wpMirrorState policy) (pmvInventory (raPrepared admitted)) previous)
     copied <- copyRecorded charge policy job target admitted record
     finalTarget <- ExceptT (probeInventory charge policy job)
@@ -427,31 +429,36 @@ data CopyPass = CopyPass
 
 {- Each fragment requires current admission before the pass copies its admitted files. A file that cannot be
 fetched or published does not hold back the others, so one unmirrorable file cannot keep the rest of its
-version out. Bytes or a target that contradict the public release end the pass at once, because the target may
-hold another project's release. The files a client builds from go last, and only once every other file is held:
+version out. Failures in a row look like a registry outage, so the pass stops there. Bytes or a target that
+contradict the public release end the pass at once, because the target may hold another project's release. The files a client builds from go last, and only once every other file is held:
 offline, a client that finds no prebuilt file for its platform would otherwise build from source without a word.
 -}
 copyRecorded :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> PackageInfo -> Readmitted -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
 copyRecorded charge policy job target latest record = do
     version <- requiredVersion job record
     copies <- concat <$> traverse (fragmentCopies context version) (toList (versionFragments version))
-    for_ copies (refuseConflict version . fst . snd)
+    for_ copies $ \(_, (file, _)) -> refuseConflict job target (Map.lookup (fileName file) (versionVerifiedIdentities version)) file
     let (built, prebuilt) = partition (buildsFromSource . fst . snd) copies
     copyEach prebuilt record >>= copyEach built
   where
     copyEach copies current = do
-        (copied, failures) <- foldM attempt (current, []) copies
+        (_, copied, failures) <- foldM attempt (0, current, []) copies
         maybe (pure copied) (throwError . passOutcome) (nonEmpty (reverse failures))
-    attempt (current, failures) (admitted, source) = do
-        result <- lift (runExceptT (copyFile context admitted current source))
-        lift recordWorkerProgress
-        case result of
-            Right copied -> pure (copied, failures)
-            Left contradicted@(Dropped _) -> throwError contradicted
-            Left failure -> pure (current, failure : failures)
-    refuseConflict version file =
-        when (any (targetIdentityConflict file (Map.lookup (fileName file) (versionVerifiedIdentities version))) [held | held <- targetFiles job target, artFilename held == fileName file]) $
-            throwError (Dropped ("mirror target identity conflicts: " <> fileName file))
+    attempt (inARow, current, failures) (admitted, source)
+        | inARow >= failuresInARow = pure (inARow, current, failures)
+        | oversize (fst source) = (inARow,current,) . (: failures) <$> failed source (DeadLettered "its published size exceeds the mirror's artifact bound")
+        | otherwise = do
+            result <- lift (runExceptT (copyFile context admitted current source))
+            lift recordWorkerProgress
+            case result of
+                Right copied -> pure (0, copied, failures)
+                Left contradicted@(Dropped _) -> throwError contradicted
+                Left failure -> (inARow + 1,current,) . (: failures) <$> failed source failure
+    -- The pass reports one outcome, so each file's own cause is logged here.
+    failed (file, _) failure = do
+        lift (logFM WarningS (ls ("mirror file not copied: " <> renderJob job <> " " <> fileName file <> ": " <> outcomeReason failure)))
+        pure failure
+    oversize file = maybe False (> maxMirrorArtifactBytes (wpArtifactLimits policy)) (artSize (expectedArtifact file))
     buildsFromSource = mpBuildsFromSource (wpPublish policy) (jobPackage job) (jobVersion job) . fileName
     fileName = artFilename . expectedArtifact
     context =
@@ -463,6 +470,25 @@ copyRecorded charge policy job target latest record = do
             , cpTargetFiles = targetFiles job target
             , cpLatest = latest
             }
+
+-- Copies that fail one after another before a pass leaves the rest for a later delivery.
+failuresInARow :: Int
+failuresInARow = 3
+
+refuseConflict :: MirrorJob -> PackageInfo -> Maybe Hash -> ExpectedMirrorFile -> ExceptT JobOutcome WorkerM ()
+refuseConflict job target verified file =
+    when (any (targetIdentityConflict file verified) [held | held <- targetFiles job target, artFilename held == name]) $
+        throwError (Dropped ("mirror target identity conflicts: " <> name))
+  where
+    name = artFilename (expectedArtifact file)
+
+outcomeReason :: JobOutcome -> Text
+outcomeReason = \case
+    Succeeded -> "succeeded"
+    Dropped reason -> reason
+    SourceUnavailable reason -> reason
+    DeadLettered reason -> reason
+    Retried _ reason -> reason
 
 -- A failure that a later delivery can clear keeps the job, and one before publication keeps its lease.
 passOutcome :: NonEmpty JobOutcome -> JobOutcome

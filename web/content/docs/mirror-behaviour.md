@@ -18,7 +18,9 @@ An admitted public artifact GET can enqueue mirroring. The job identifies the ve
 For PyPI, the job covers every supported wheel and source distribution in the admitted version, plus declared metadata companions.
 For Cargo, it covers the version's `.crate` archive and its admitted index row. For RubyGems, it covers every supported platform archive of the admitted raw version, with its original compact specification.
 
-The worker copies past a file it cannot fetch or publish, and tries that file again on a later delivery. It copies the file a client would build from, a source distribution or a generic gem, last, and only once every other file is held.
+The worker copies past a file it cannot fetch or publish, logs why, and tries that file again on a later delivery. After three failures in a row it leaves the rest for that delivery, because the registry is then likely out. Bytes or a mirror copy that contradict the public digest end the job at once, and the next download of a missing file starts a new one.
+
+The file a client would build from, a source distribution or a generic gem, is copied last, and only once every other file is held. A release with a file that can never be mirrored, such as one above the size limit, so never gets its source build.
 
 Every upload needs bytes that match the digest the public registry published. During a public outage a job waits for redelivery instead of copying anything unverified.
 
@@ -38,7 +40,7 @@ After current private authorisation, Écluse lists and serves the files the mirr
 
 A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
 
-A timeout, `5xx`, `429` or undecodable answer never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read.
+A timeout, `5xx`, `429` or undecodable answer never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read, and so does a metadata companion the mirror retained and cannot return.
 
 A release copied in part lists only the held files during an outage. A file published after the copy finished, and never downloaded through Écluse, is missing in the same way. If that file is the wheel a client needs and the mirror holds the source distribution, the client can build from source.
 

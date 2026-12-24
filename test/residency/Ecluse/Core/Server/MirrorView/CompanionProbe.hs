@@ -181,7 +181,7 @@ performRead mode context
 {-# NOINLINE readAndHold #-}
 readAndHold :: Text -> Context -> MemoryTicket -> IO (Heap.HeapSample, Int, Maybe Int, Text)
 readAndHold mode context ticket = do
-    attempted <- readMirrorCompanion (ctxView context) ticket (ctxRecord context) (ctxVersion context) (ctxFilename context)
+    attempted <- fromMaybe (Left StateMissingCompanion) <$> readMirrorCompanion (ctxView context) ticket (ctxRecord context) (ctxVersion context) (ctxFilename context)
     checked <- case attempted of
         Left fault -> pure (Left (show fault))
         Right bytes | mode `elem` ["RubyCompanionValidate", "RubyCompanionCancelValidation"] -> do

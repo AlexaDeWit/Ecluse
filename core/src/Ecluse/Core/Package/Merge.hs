@@ -269,20 +269,22 @@ planFrom acc = do
     pure
         MergePlan
             { mpName = name
-            , mpSurvivors = Map.mapWithKey (\key -> candSourceId . describing key) versions
-            , mpArtifacts = Map.mapWithKey (\key -> admittedEntries . describing key) versions
+            , mpSurvivors = describedBy candSourceId
+            , mpArtifacts = describedBy admittedEntries
             , mpAdditions = Map.mapMaybe additions compared
             , mpDistTags = reconciledTags acc
-            , mpTime = Map.mapMaybeWithKey (\key -> pkgPublishedAt . candDetails . describing key) versions
+            , mpTime = if Map.null compared then Map.mapMaybe (published . winnerOf) versions else Map.mapMaybe published (describedBy id)
             , mpDivergences = divergencesOf compared
             }
   where
     versions = mergeVersions acc
     -- Only a release that several sources list enters this map, so a one-source merge builds none of it.
     compared = Map.mapMaybe compareCopies versions
-    describing key candidates
-        | Map.null compared = winnerOf candidates
-        | otherwise = fromMaybe (winnerOf candidates) (ccOriginal =<< Map.lookup key compared)
+    published = pkgPublishedAt . candDetails
+    describedBy :: (Candidate -> a) -> Map Text a
+    describedBy fact
+        | Map.null compared = Map.map (fact . winnerOf) versions
+        | otherwise = Map.mapWithKey (\key candidates -> fact (fromMaybe (winnerOf candidates) (ccOriginal =<< Map.lookup key compared))) versions
     additions copies = do
         original <- ccOriginal copies
         guard (not (digestsSpelledAlike (candDetails (ccWinner copies)) (candDetails original)))

@@ -56,14 +56,14 @@ import Ecluse.Core.Registry.PyPI.Mirror (pypiStateFormat)
 import Ecluse.Core.Registry.Request (nativePresentation)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Decision (Undecidable), DenyIfCveParams (DenyIfCveParams), FailureAlignment (FailDeny, FailNoDecision), Inability (NoDatabaseLoaded, RuleThrew), Reason (RuleUnable), Rule (AllowIfOlderThan, DenyIfCve, DenyIfDeprecated, DenyIfKnownMalicious, DenyIfYanked), Transience (WillResolve, WontResolve), ruleName)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit, MirrorArtifactBodyLimit), LimitError (BodyTooLarge), defaultLimits, hostPortAddress)
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit, MirrorArtifactBodyLimit), LimitError (BodyTooLarge), Limits (maxMirrorArtifactBytes), defaultLimits, hostPortAddress)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Version (Version, renderVersion)
 import Ecluse.Core.Worker (
     JobOutcome (DeadLettered, Dropped, Retried, Succeeded),
     RetryLeg (AfterPublish, BeforePublish),
     WorkerPolicies,
-    WorkerPolicy (wpArtifact, wpArtifactHostHonoured, wpFirstParty, wpMirrorState, wpNow, wpPublish, wpRules),
+    WorkerPolicy (wpArtifact, wpArtifactHostHonoured, wpArtifactLimits, wpFirstParty, wpMirrorState, wpNow, wpPublish, wpRules),
     processJob,
  )
 import Ecluse.Core.Worker.Job (mirrorLatest, outcomeOfAdmission, outcomeOfFetchFault)
@@ -157,6 +157,35 @@ spec = do
                 runManaged fixture `shouldReturn` Succeeded
                 readIORef (mfUploads fixture) `shouldReturn` map mirrorFilename [1, 2, 3, 2]
                 length <$> allCaptured upstream `shouldReturn` 4
+
+        it "leaves the rest of a version for a later delivery after three failures in a row" $
+            withStub status500 "unavailable" $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                inventory <- managedInventory (stubBaseUrl upstream) False [1 .. 8]
+                writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
+                (outcome, logs) <- captureJsonLogAt InfoS (\logEnv -> runManagedWithLog logEnv managedJob fixture)
+                outcome `shouldSatisfy` isRetried
+                map capPath <$> allCaptured upstream `shouldReturn` [encodeUtf8 ("/" <> mirrorFilename number) | number <- [1, 2, 3]]
+                for_ [1, 2, 3] $ \number -> logs `shouldSatisfy` T.isInfixOf ("mirror file not copied: demo@1 " <> mirrorFilename number)
+
+        it "refuses a file whose published size exceeds the bound without fetching it" $
+            withStub status200 (toLazy tarballBytes) $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                inventory <- mirrorSample [1, 2, 3, 4, 5] False (stubBaseUrl upstream <> "/") "source"
+                writeIORef (mfSource fixture) (VersionPresent (sourceDocument inventory) Nothing)
+                let policy = (mfPolicy fixture){wpArtifactLimits = defaultLimits{maxMirrorArtifactBytes = 4}}
+                runManaged fixture{mfPolicy = policy} >>= (`shouldSatisfy` isDeadLettered)
+                allCaptured upstream `shouldReturn` []
+
+        it "records nothing for a target release that contradicts the public one" $
+            withStub status200 (toLazy tarballBytes) $ \upstream -> do
+                fixture <- managedFixture (stubBaseUrl upstream) False
+                inventory <- managedInventory (stubBaseUrl upstream) False [1]
+                writeIORef (mfTarget fixture) [file{artHashes = [unsafeHash SHA256 someSha256]} | file <- toList (pkgArtifacts (inventoryDetails inventory))]
+                runManaged fixture `shouldReturn` Dropped ("mirror target identity conflicts: " <> mirrorFilename 1)
+                readIORef (mfRecord fixture) `shouldReturn` Nothing
+                readIORef (mfUploads fixture) `shouldReturn` []
+                allCaptured upstream `shouldReturn` []
 
         it "recovers a lost publish response through current target identity" $
             withUpstream $ \url -> do
