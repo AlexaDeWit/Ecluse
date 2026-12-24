@@ -78,10 +78,10 @@ Related threats: [worker authority](#threat-7), [worker SSRF](#threat-14), [misd
 
 ## PyPI inventory and companions
 
-Physical uploads become visible one file at a time. Écluse serves a managed version only when it can prove a complete view.
+Physical uploads become visible one file at a time. Écluse lists the public registry's files of a half-copied version beside the held ones, and only the held ones while that registry is out.
 The retained state also preserves declared metadata companions and admitted source fields.
 
-{{ diagram(name="pypi-inventory", alt="After caller-authorised private metadata, the proxy reads retained expected identities and companions. It serves a proven complete version, uses a validated full public alternative, or reports unavailability.") }}
+{{ diagram(name="pypi-inventory", alt="After caller-authorised private metadata, the proxy reads retained expected identities and companions. It lists the public release with the files the mirror holds, or the held files alone while the public registry is out.") }}
 
 Related threats: [worker and state authority](#threat-7) and [rejected artifact entries](#threat-116).
 [PyPI uploads and mirror state](@/docs/configuration.md#pypi-uploads-and-mirror-state) describes recovery from partial copies and the durability contract.

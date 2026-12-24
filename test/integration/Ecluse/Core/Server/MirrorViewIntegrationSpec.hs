@@ -484,6 +484,20 @@ halfCopies = describe "half copies and public outages" $ do
                             lookup "Cache-Control" (simpleHeaders unchanged) `shouldBe` Just "no-store"
                         readIORef queued `shouldReturn` []
 
+    for_
+        [ ("denied", "keeps listing and serving the held file of a release policy now denies, and nothing else of it", [DenyByIdentity "demo"], status403, True)
+        , ("undecided", "keeps no cache on a listing that omits a release a rule could not decide yet", [DenyIfCve (DenyIfCveParams 8 FailDeny)], status503, False)
+        ]
+        $ \(identifier, label, policy, missing, keepable) ->
+            it (caseLabel ("integration/mirror-view/half-018/" <> identifier) label) $ do
+                view <- recordedDemoView
+                withPolicyProxies policy view (native status200 [1]) (nativeWith False "public" status200 [1, 2, 3]) $ \newProxy -> do
+                    app <- newProxy
+                    answer <- listingAnswer app
+                    (answerFiles answer, answerKeepable answer) `shouldBe` ([mirrorFilename 1], keepable)
+                    recordedPathAnswers status200 (filePath 1) app
+                    recordedPathAnswers missing (filePath 2) app
+
     it (caseLabel "integration/mirror-view/half-003" "never validates an outage's shorter listing as the complete one, and restores the complete one after") $ do
         view <- unrecordedView
         up <- newIORef True
@@ -727,7 +741,7 @@ halfCopies = describe "half copies and public outages" $ do
             rows <- either (fail . toString) pure (referenceInfo (toStrict (simpleBody response)))
             (length rows, lookup "Cache-Control" (simpleHeaders response)) `shouldBe` (1, Just "no-store")
 
-    for_ [("html", "<html>\n<body>\ndown for maintenance\n</body>\n</html>\n"), ("unusable-rows", "{\"name\":\"thing\"}\n")] $ \(identifier, page) ->
+    for_ [("blank", ""), ("html", "<html>\n<body>\ndown for maintenance\n</body>\n</html>\n"), ("unusable-rows", "{\"name\":\"thing\"}\n")] $ \(identifier, page) ->
         it (caseLabel ("integration/mirror-view/half-017/cargo/" <> identifier) "reads an index of nothing usable as a failed answer, never as an empty crate") $ do
             adapter <- requiredAdapter Cargo
             view <- viewAt cargoStateFormat cargoMirrorDocuments (stateTarget "https://private.test/cargo") (pure (Right StateAbsent)) (\_ -> pure (Left StateMissingCompanion))
@@ -775,8 +789,16 @@ withMirroringProxies view private public action = do
     mirroringProxies queued view private public action
 
 mirroringProxies :: IORef [MirrorJob] -> MirrorView -> Application -> Application -> (IO Application -> IO a) -> IO a
-mirroringProxies queued view private public action = do
-    rules <- prepare inertRuleDeps [atDefaultPrecedence (AllowByIdentity "demo")]
+mirroringProxies = policyProxies [AllowByIdentity "demo"]
+
+withPolicyProxies :: [Rule] -> MirrorView -> Application -> Application -> (IO Application -> IO a) -> IO a
+withPolicyProxies policy view private public action = do
+    queued <- newIORef []
+    policyProxies policy queued view private public action
+
+policyProxies :: [Rule] -> IORef [MirrorJob] -> MirrorView -> Application -> Application -> (IO Application -> IO a) -> IO a
+policyProxies policy queued view private public action = do
+    rules <- prepare inertRuleDeps (map atDefaultPrecedence policy)
     queue <- newTestMemoryQueue
     let observing = queue{enqueue = \job -> modifyIORef' queued (<> [job]) $> Right ()}
         configure deps = (withMirrorPlan (MirrorOnAdmit (loopbackRegistryUrl "http://localhost:1")) deps){pdRules = rules}

@@ -51,8 +51,8 @@ streams to the client, and can enqueue background mirroring. The worker rechecks
 policy before copying.
 
 The next request is not guaranteed to find a completed mirror. PyPI copies can include multiple
-wheels, a source distribution, and metadata companions. Écluse requires a complete managed
-version or a validated public alternative before it serves that view.
+wheels, a source distribution, and metadata companions. Écluse lists the public registry's files
+beside the ones already copied, and lists only the copied ones while that registry is out.
 
 See the rendered [download](https://ecluse-proxy.com/docs/threat-model/#artifact-downloads)
 and [mirror completion](https://ecluse-proxy.com/docs/threat-model/#mirror-writes-and-completion)

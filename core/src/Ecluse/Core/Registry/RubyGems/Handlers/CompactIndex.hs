@@ -34,7 +34,7 @@ import Ecluse.Core.Server.Context
 import Ecluse.Core.Server.Metadata (metadataErrorCause, recordedFetchAs)
 import Ecluse.Core.Server.Pipeline.Diagnostics (logDirectoryFailure, logDirectoryInvalidEntries)
 import Ecluse.Core.Server.Pipeline.Origin (ReadFailure (ReadInvalid, ReadUnavailable), metadataReadFailure, publicSource)
-import Ecluse.Core.Server.Pipeline.Packument (AdmittedDocument (adDocument, adPublicFailure), PackumentReplies (..), answerDigestedMetadataBytes, mapPackumentReplies, withObservedAdmittedDocument)
+import Ecluse.Core.Server.Pipeline.Packument (AdmittedDocument (adDocument, adUnsettled), PackumentReplies (..), answerDigestedMetadataBytes, mapPackumentReplies, withObservedAdmittedDocument)
 import Ecluse.Core.Server.Pipeline.Packument.Replies (uncacheable)
 import Ecluse.Core.Server.Pipeline.Shared (flightOf, forwardedCredential, retryAfterHeaders, withListingAdmission)
 import Ecluse.Core.Server.Response (Refusal, mkRefusal)
@@ -160,7 +160,7 @@ serveInfo name request respond =
                     liftIO (charge ticket (2 * size + 4096))
                     case serialiseRubyGemsDocument (adDocument admitted) of
                         Left _ -> pure (directoryFailure MetadataUndecodable)
-                        Right encoded -> answerCompact (if isJust (adPublicFailure admitted) then uncacheable rubyReplies else rubyReplies) deps ticket request (LBS.toStrict encoded)
+                        Right encoded -> answerCompact (if adUnsettled admitted then uncacheable rubyReplies else rubyReplies) deps ticket request (LBS.toStrict encoded)
         )
         (liftIO . respond)
 

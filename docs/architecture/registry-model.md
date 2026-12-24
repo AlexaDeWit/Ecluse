@@ -279,7 +279,8 @@ track which input a survivor came from, so assembly can select its retained sour
   [lenient about public reachability](web-layer.md#meta-routes-ping-health-and-search)). That listing
   lacks what only the public upstream holds, so it answers with `Cache-Control: no-store`, on a `304`
   too, and a RubyGems coordinate it does not name answers the public cause instead of `404`. Its `ETag`
-  derives from the sources read, so it never validates the complete listing. Only when
+  derives from the sources read, so it never validates the complete listing. A listing that omits a public
+  version whose rule verdict a retry could change carries `no-store` for the same reason. Only when
   nothing survives does the request error. The public versions never reached the gate, so a failed
   public read then refuses the listing as a failed private read does: `503` when the public upstream
   is unavailable, and `502` when its reply is invalid or unusable. Écluse reads the public upstream

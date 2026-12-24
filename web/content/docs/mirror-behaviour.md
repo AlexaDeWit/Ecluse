@@ -30,6 +30,8 @@ The registry can expose physical uploads one file at a time. Through Écluse, a 
 
 When a file the mirror holds matches the public release by SHA-256 or stronger, and none contradicts it, the public registry's own rows describe that release: its yank marks, publication times and Python requirements. A file that only the private registry holds is added beside them. A private release that shares no file with its public namesake stays as the private registry lists it. Écluse serves none of the namesake's files or metadata for it, and mirrors none into it. The match needs one algorithm that both registries publish, so an index that offers only SHA-512 cannot match a registry that reports only SHA-256. npm keeps the mirrored document, which is the author's own.
 
+Policy decides what the public registry may add. When a rule denies a release after some of its files were copied, Écluse keeps listing and serving the held files, as it does for a complete copy, and refuses the rest. The [Dredger](@/docs/dredger.md) removes copies that a rule now denies.
+
 The durable state records expected identities and verified upload evidence. A duplicate-upload response alone does not prove completion.
 
 Completion compares the current target inventory and digests with retained evidence, and verifies retained companions. It does not download every target archive again.
@@ -38,9 +40,9 @@ Completion compares the current target inventory and digests with retained evide
 
 After current private authorisation, Écluse lists and serves the files the mirror holds. Every file of a completed version keeps installing, with its metadata companions and RubyGems compact specifications.
 
-A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
+A listing built while the public registry could not be read carries `Cache-Control: no-store`, and its `ETag` never matches the complete listing's. A listing that omits a release because a rule could not decide it yet, for example before the first advisory download, carries it too. No cache between Écluse and the client may keep it, and the complete listing returns with the first public read that succeeds. If the registry asked for a pause, that read waits it out, for [ten minutes at most](@/docs/upstream-behaviour.md).
 
-A timeout, `5xx`, `429`, undecodable answer, or index with no usable entry never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read, and so does a metadata companion the mirror retained and cannot return.
+A timeout, `5xx`, `429`, undecodable or empty answer, or index with no usable entry never counts as absence. A file the mirror lacks answers `503` or `502` until the public registry can be read, and so does a metadata companion the mirror retained and cannot return.
 
 A release copied in part lists only the held files during an outage. A file published after the copy finished, and never downloaded through Écluse, is missing in the same way. If that file is the wheel a client needs and the mirror holds the source distribution, the client can build from source.
 

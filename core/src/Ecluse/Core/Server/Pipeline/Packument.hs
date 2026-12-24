@@ -51,7 +51,7 @@ import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeF
 import Ecluse.Core.Registry.CachedDocument (CachedDoc)
 import Ecluse.Core.Registry.Metadata (Manifest (manifestBodyBytes, manifestDigest, manifestInfo, manifestRaw))
 import Ecluse.Core.Rules (newEvaluator)
-import Ecluse.Core.Rules.Types (Decision, EvalContext (ctxAdvisoryEtag), completeEvidence, mkEvalContext)
+import Ecluse.Core.Rules.Types (Decision (Undecidable), EvalContext (ctxAdvisoryEtag), Transience (WillResolve), completeEvidence, mkEvalContext)
 import Ecluse.Core.Security.Egress (registryUrlText)
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
 import Ecluse.Core.Server.Admission.Meter (ChargePart, MemoryTicket, awaitingFlight, charge, chargePart, newChargePart, servingFlight, stepDown)
@@ -94,6 +94,8 @@ data AdmittedDocument = AdmittedDocument
     , adPlan :: MergePlan
     , adPublicFailure :: Maybe ReadFailure
     -- ^ Why the public origin was not read. The document then lists only what the private one holds.
+    , adUnsettled :: Bool
+    -- ^ A retry could list more, so no cache may keep the document.
     }
 
 -- | Where one listed file can be read. A mirrored copy has both.
@@ -158,6 +160,8 @@ data PackumentServing response = PackumentServing
     , psvAbsent :: Maybe response
     , psvPublicFailure :: Maybe ReadFailure
     -- ^ Why the public read failed, once it has. The listing then lacks what only the public origin holds.
+    , psvUndecided :: Bool
+    -- ^ A rule could not yet decide a public release, so the listing omits one that a retry may admit.
     , psvResolved :: PackumentServing response -> [Contribution] -> MergePlan -> Handler response
     , psvPublicRead :: ChargePart
     -- ^ The same for the public read, which pays only when this request leads the shared fetch.
@@ -217,7 +221,7 @@ withObservedAdmittedDocument replies ticket observe checkDocument rejected name 
         output <- liftIO (newChargePart ticket)
         liftIO (chargePart output (scaleCharge factor basis))
         document <- evaluate (renderServedBody (psvDeps serving) sources plan)
-        result <- consume (AdmittedDocument document (sum (map srcBodyBytes sources)) sources plan (psvPublicFailure serving))
+        result <- consume (AdmittedDocument document (sum (map srcBodyBytes sources)) sources plan (psvPublicFailure serving) (unsettled serving))
         liftIO (releaseReads serving >> stepDown output 0)
         pure result
 
@@ -249,6 +253,7 @@ newServing mode replies name request ticket resolved = do
             , psvRejectionObserver = Nothing
             , psvAbsent = Nothing
             , psvPublicFailure = Nothing
+            , psvUndecided = False
             , psvResolved = resolved
             }
 
@@ -341,7 +346,7 @@ serveMergedPackument serving evalCtx record privResult pubResult
                             for_ (psvRejectionObserver serving) $ \observer ->
                                 for_ (catMaybes [unmanagedManifest, managedManifest]) $ \manifest ->
                                     reportIntegrityRejections (observeVersionRejection observer) evalCtx (pdMinTrustedIntegrity deps) trustedIntegrityBelowFloor trustedIntegrityMissing (manifestInfo manifest)
-                        serveResolved serving sources plan
+                        serveResolved serving{psvUndecided = paUndecided public} sources plan
                     Nothing
                         | Just observer <- psvRejectionObserver serving
                         , settledAbsence privResult
@@ -407,13 +412,15 @@ data PublicAdmission = PublicAdmission
       paVerdicts :: [VersionVerdict]
     , -- Integrity-admitted public details of trusted versions the gate denied, compared for divergence only.
       paDeniedEvidence :: Map Text PackageDetails
+    , -- A rule lacked what it needed for some version, and a retry could decide it.
+      paUndecided :: Bool
     , -- Integrity-admitted but rule-denied versions contribute alarms, never served entries.
       paReportRejections :: IO ()
     }
 
 gatePublic :: Maybe (EvalContext -> PackageDetails -> Rejection -> IO ()) -> TracingPort -> MetricsPort -> PackumentDeps -> PackageName -> EvalContext -> Map Text PackageDetails -> Maybe Manifest -> IO PublicAdmission
 gatePublic rejected tracing metrics deps name ctx trustedVersions = \case
-    Nothing -> pure (PublicAdmission Nothing [] Map.empty pass)
+    Nothing -> pure (PublicAdmission Nothing [] Map.empty False pass)
     Just manifest -> spanPackumentGate tracing name $ do
         let (admissible, integrityRefusals) = admitByIntegrity (pdMinIntegrity deps) integrityBelowFloor integrityMissing (manifestInfo manifest)
         (decisions, seconds) <- timedSeconds (decideVersions deps ctx admissible)
@@ -421,6 +428,7 @@ gatePublic rejected tracing metrics deps name ctx trustedVersions = \case
         recordEffectfulFailures metrics (Map.elems decisions)
         let plan = filterPlanFromDecisions decisions
             deniedEvidence = Map.withoutKeys (Map.intersection (infoVersions admissible) trustedVersions) (fpSurvivors plan)
+            undecided = or [True | Undecidable (WillResolve _) _ <- Map.elems decisions]
             reportRejections = for_ rejected $ \report -> do
                 reportIntegrityRejections report ctx (pdMinIntegrity deps) integrityBelowFloor integrityMissing (manifestInfo manifest)
                 for_ (Map.toList (infoVersions admissible)) $ \(version, details) ->
@@ -429,12 +437,13 @@ gatePublic rejected tracing metrics deps name ctx trustedVersions = \case
                         Reject rejection -> report ctx details rejection
         pure $
             if Set.null (fpSurvivors plan)
-                then PublicAdmission Nothing (projectDecisions admissible (fpDecisions plan) <> integrityRefusals) deniedEvidence reportRejections
+                then PublicAdmission Nothing (projectDecisions admissible (fpDecisions plan) <> integrityRefusals) deniedEvidence undecided reportRejections
                 else
                     PublicAdmission
                         (Just (Contribution GatedSource (restrictToSurvivors (fpSurvivors plan) admissible) (manifestRaw manifest) (manifestDigest manifest) (manifestBodyBytes manifest)))
                         integrityRefusals
                         deniedEvidence
+                        undecided
                         reportRejections
 
 reportIntegrityRejections :: (IntegrityFloor floor) => (EvalContext -> PackageDetails -> Rejection -> IO ()) -> EvalContext -> floor -> ServeDecision -> ServeDecision -> PackageInfo -> IO ()
@@ -474,9 +483,13 @@ serveResolved serving sources plan = do
     when (isNothing (psvAbsent serving)) $ liftIO (mpServeDecision (servingMetrics serving) Metric.Admit)
     psvResolved serving serving sources plan
 
+-- | Whether a retry could list more than this answer does.
+unsettled :: PackumentServing response -> Bool
+unsettled serving = isJust (psvPublicFailure serving) || psvUndecided serving
+
 answerPackumentConditional :: PackumentServing response -> [Contribution] -> MergePlan -> Handler response
 answerPackumentConditional serving sources plan =
-    answerMetadataConditional (maybe id (const uncacheable) (psvPublicFailure serving) (psvReplies serving)) deps (psvTicket serving) (psvRequest serving) (psvMode serving) identityTag $ do
+    answerMetadataConditional ((if unsettled serving then uncacheable else id) (psvReplies serving)) deps (psvTicket serving) (psvRequest serving) (psvMode serving) identityTag $ do
         bytes <- servedBytes serving sources plan identityTag
         releaseReads serving
         pure bytes
