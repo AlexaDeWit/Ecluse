@@ -110,20 +110,27 @@ readHash depth = do
     pure (MHash entries)
   where
     hashKey value = case stripInstanceVariables value of
-        MString bytes -> Right (False, bytes)
+        MString bytes | shortName bytes -> Right (False, bytes)
         MSymbol bytes -> Right (True, bytes)
         _ -> parseRefusal "unsupported Marshal hash key"
 
 tracked :: Decoder MarshalValue -> Decoder MarshalValue
 tracked parse = do
-    before <- gets nodes
+    before <- gets work
     table <- gets objects
     let index = nextIndex table
     modify' (\cursor -> cursor{objects = IntMap.insert index Nothing table})
     value <- parse
-    after <- gets nodes
+    after <- gets work
     modify' (\cursor -> cursor{objects = IntMap.insert index (Just (value, after - before + 1, valueDepth value)) (objects cursor)})
     pure value
+  where
+    -- A reference is a second copy to whatever reads the value, so its text counts beside its nodes.
+    work cursor = nodes cursor + stringBytes cursor `div` 8
+
+-- Names are compared with one another. Names that share a long prefix cost that whole prefix at each comparison.
+shortName :: ByteString -> Bool
+shortName bytes = BS.length bytes <= 1024
 
 -- The indices run from zero with no gap, and counting the entries would walk them all.
 nextIndex :: IntMap.IntMap a -> Int
@@ -157,6 +164,7 @@ symbol = do
 defineSymbol :: Decoder ByteString
 defineSymbol = do
     value <- string
+    unless (shortName value) (refuse "Marshal symbol exceeds its bound")
     table <- gets symbols
     modify' (\cursor -> cursor{symbols = IntMap.insert (nextIndex table) value table})
     pure value

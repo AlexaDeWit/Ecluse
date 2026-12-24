@@ -238,7 +238,7 @@ fetchCompact ticket observe request (row, source) = do
             ReadUnavailable retry -> unavailableAfter retry
             ReadInvalid -> badGateway (pdHelp deps) "the private compact specification source returned an invalid or unusable reply"
         overBudget fault = badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault)
-        unusableGem = badGateway (pdHelp deps) "the private gem disagrees with its listing or holds no readable specification"
+        unusableGem = badGateway (pdHelp deps) "the private gem disagrees with its listing, or holds no specification that can be read within its bounds"
         specificationBody pay = fmap (fmap snd) . boundedChargedRead pay (MetadataBodyLimit (maxMetadataBytes limits)) . chargedRead observe
         -- One read under its own memory region, with the cumulative metadata bound reported apart from a transport failure.
         reading exchange consume address = do

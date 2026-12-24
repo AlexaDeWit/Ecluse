@@ -52,6 +52,8 @@ spec = describe "a compact specification built from its gem" $ do
         derived (replacing "summary" "[&a x, *a]") >>= (`shouldSatisfy` isLeft)
         derived (replacing "description" ("[&a word" <> BS.concat (replicate 100 ", *a") <> "]")) >>= (`shouldSatisfy` isRight)
         derived (replacing "description" ("[&a " <> BS.replicate 1048576 97 <> BS.concat (replicate 20000 ", *a") <> "]")) >>= (`shouldSatisfy` isLeft)
+        -- More than one request may spend, though the worker reads it.
+        derived (replacing "description" (BS.intercalate " " (replicate 1200000 "a word"))) >>= (`shouldSatisfy` isLeft)
         derived (replacing "specification_version" (BS.replicate 3000000 57)) >>= (`shouldSatisfy` isLeft)
     it "splits a platform name as Gem::Platform does" $
         for_ rubyPlatforms $

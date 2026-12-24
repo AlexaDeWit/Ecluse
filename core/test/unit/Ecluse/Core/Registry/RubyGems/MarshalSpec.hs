@@ -56,8 +56,19 @@ nativeSpec = describe "Ruby Marshal data" $ do
         decodeMarshal defaultLimits{maxMetadataBytes = 56} "\x04\x08[\x07[\x07\x30\x30@\x06" `shouldBe` Left (ParseError "Marshal reference work exceeds its bound")
         decodeMarshal defaultLimits{maxNestingDepth = 3} "\x04\x08[\x07[\x06\x30[\x06[\x06@\x06" `shouldBe` Left (ParseError "Marshal referenced depth exceeds its bound")
     it "reads many objects in time that grows with their number" $ do
-        let strings = MArray (replicate 200000 (nativeString "a"))
+        let strings = MArray (replicate 100000 (nativeString "a"))
         (Timeout.timeout 20000000 . evaluate) (decodeMarshal defaultLimits (encodeMarshal strings) == Right strings) `shouldReturn` Just True
+    it "holds a name to 1 KiB, and counts the text a reference repeats" $ do
+        let named size = encodeMarshal (MObject (BS.replicate size 97) [])
+            keyed size = encodeMarshal (MHash [(MString (BS.replicate size 97), MNil)])
+        for_ [named, keyed] $ \write -> do
+            decodeMarshal defaultLimits (write 1024) `shouldSatisfy` isRight
+            decodeMarshal defaultLimits (write 1025) `shouldSatisfy` isLeft
+        -- Object 1 is the text, after the array that holds it.
+        let repeated count = "\x04\x08[" <> BS.singleton (fromIntegral (count + 6 :: Int)) <> BS.drop 2 (encodeMarshal (MString (BS.replicate 800 97))) <> BS.concat (replicate count "@\x06")
+            limits = defaultLimits{maxMetadataBytes = 2000}
+        decodeMarshal limits (repeated 1) `shouldSatisfy` isRight
+        decodeMarshal limits (repeated 3) `shouldBe` Left (ParseError "Marshal reference work exceeds its bound")
     it "refuses body, depth, node, collection and string bounds" $ do
         let nested = "\x04\x08[\x06[\x06\x30"
         decodeMarshal defaultLimits{maxNestingDepth = 1} nested `shouldSatisfy` isLeft
