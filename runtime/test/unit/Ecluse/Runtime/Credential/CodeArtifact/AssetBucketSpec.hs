@@ -23,4 +23,5 @@ spec = describe "assetBucketHosts" $ do
         for_ regions $ \region -> assetBucketHosts region `shouldSatisfy` all (("-" <> region <> ".s3.") `T.isInfixOf`)
 
     it "names none for a region it has no bucket for" $
-        for_ ["us-gov-west-1", "US-WEST-2", "", "us-west-2.evil.test"] $ \region -> assetBucketHosts region `shouldBe` []
+        for_ ["us-gov-west-1", "US-WEST-2", "", "us-west-2.evil.test"] $
+            \region -> assetBucketHosts region `shouldBe` []

@@ -33,12 +33,14 @@ import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (RequestHeaders, ResponseHeaders, Status, hContentType, methodHead, statusCode, statusIsSuccessful)
 
 import Data.ByteString qualified as BS
+import Data.Text qualified as T
+import Ecluse.Core.Fault (renderTransportFault)
 import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Registry (isAuthorisationFailure)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.FileStore (FileStore, fileStore, noFileStore)
+import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (..), fileStore)
 import Ecluse.Core.Registry.Public (PublicControl, ReadControl (Controlled))
-import Ecluse.Core.Security (HostPort (HostPort), Limits (progressFloor), ProgressFloor, thgPrivateHostPort)
+import Ecluse.Core.Security (AllowedHostPorts, HostPort (HostPort), Limits (progressFloor), ProgressFloor, thgPrivateHostPort)
 import Ecluse.Core.Server.Conditional (isNotModified)
 import Ecluse.Core.Server.Context (Handler, PackumentDeps (pdEgressUrl, pdLimits), pdPrivateFileStore, pdTarballHostGate)
 import Ecluse.Core.Server.Pipeline.Internal (pipelineModule)
@@ -81,19 +83,25 @@ relayPrivateResult ::
     RelayResponder response ->
     Handler (UpstreamResult ((), response))
 relayPrivateResult deps validators mode client request responder = do
-    store <- if fromPrivate then privateFileStore deps validators else pure noFileStore
+    store <- fileStoreAmong deps (if fromPrivate then pdPrivateFileStore deps else Nothing) validators
     liftIO (withStoredResult store client (progressFloor (pdLimits deps)) shaped (upstreamBody mode) acceptPrivateArtifact relayUnjudged responder)
   where
-    fromPrivate = Just (HostPort (decodeUtf8 (HTTP.host request)) (fromIntegral (HTTP.port request))) == thgPrivateHostPort (pdTarballHostGate deps)
+    fromPrivate = Just (HostPort (T.toLower (decodeUtf8 (HTTP.host request))) (fromIntegral (HTTP.port request))) == thgPrivateHostPort (pdTarballHostGate deps)
     shaped = withValidators validators (if fromPrivate && isJust (pdPrivateFileStore deps) then request else withMethod mode request)
 
--- | The mount's private file store, warning of a redirect that leads anywhere else. Only that host is named.
+-- | The mount's private file store, with a warning for each redirected read that fails.
 privateFileStore :: PackumentDeps -> RequestHeaders -> Handler FileStore
-privateFileStore deps validators = withRunInIO $ \run -> pure (fileStore (pdEgressUrl deps) (pdPrivateFileStore deps) (run . refused) validators)
+privateFileStore deps = fileStoreAmong deps (pdPrivateFileStore deps)
+
+fileStoreAmong :: PackumentDeps -> Maybe AllowedHostPorts -> RequestHeaders -> Handler FileStore
+fileStoreAmong deps hosts validators = withRunInIO $ \run -> pure (fileStore (pdEgressUrl deps) hosts (\host -> run . failed host) validators)
   where
-    refused host =
+    failed host failure =
         katipAddContext (sl "module" pipelineModule <> sl "host" host) $
-            logFM WarningS "the private registry redirected a file read to a host that is not its known file store, so the read failed"
+            logFM WarningS $ case failure of
+                StoreUnknown -> "the private registry redirected a file read to a host that is not its known file store, so the read failed"
+                StoreAnswered status -> ls ("the private registry's file store answered " <> show (statusCode status) <> ", so the read failed" :: Text)
+                StoreUnreachable fault -> ls ("the private registry's file store could not be reached, so the read failed: " <> renderTransportFault fault)
 
 -- | Relay a public artifact or companion after shared authority admission.
 relayPublicResult :: PublicControl -> PublicReadKind -> ArtifactServe -> ExchangeClient -> ProgressFloor -> HTTP.Request -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (UpstreamResult (verdict, response))

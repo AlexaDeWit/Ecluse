@@ -14,6 +14,7 @@ module Ecluse.Core.Registry.Exchange (
     withSuccessBodyUsing,
     withStoredBody,
     boundedRelay,
+    drainUnread,
 
     -- * The serve-path cap
     withinServeCap,
@@ -63,7 +64,7 @@ import Ecluse.Core.Registry (
     isSuccessStatus,
  )
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
-import Ecluse.Core.Registry.FileStore (FileStore, storeClient, storeRead)
+import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreUnreachable), storeClient, storeFailed, storeRead)
 import Ecluse.Core.Registry.Progress (isProgressFloorFailure, meteredReader, meteredUpload, watched)
 import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled), withReadControl)
 import Ecluse.Core.Registry.ResponseWait (withResponse)
@@ -202,8 +203,13 @@ withStoredBody store client progress consume request =
     runExchange client progress request directOrStored >>= \case
         Left fault -> pure (Left fault)
         Right (Right outcome) -> pure (Right (Right outcome))
-        Right (Left stored) ->
-            withSuccessBody (storeClient client) progress consume stored <&> fmap (\case UnreadStatus code retry -> Left (code, retry); outcome -> Right outcome)
+        Right (Left stored) -> do
+            answered <- withSuccessBody (storeClient client) progress consume stored
+            case answered of
+                Right (UnreadStatus code _) -> storeFailed store stored (StoreAnswered (toEnum code))
+                Left (FetchTransport fault) -> storeFailed store stored (StoreUnreachable fault)
+                _ -> pass
+            pure (answered <&> \case UnreadStatus code retry -> Left (code, retry); outcome -> Right outcome)
   where
     directOrStored response =
         storeRead store (responseStatus response) (responseHeaders response) >>= \case

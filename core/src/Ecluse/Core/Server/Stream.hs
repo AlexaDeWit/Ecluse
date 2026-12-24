@@ -13,7 +13,6 @@ module Ecluse.Core.Server.Stream (
     -- * Relaying an upstream response through
     UpstreamBody (..),
     UpstreamResult (..),
-    withUpstreamResult,
     withUpstreamResultUsing,
     withStoredResult,
     UpstreamBodyFailed (..),
@@ -24,7 +23,7 @@ module Ecluse.Core.Server.Stream (
 
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (Builder, byteString)
-import Network.HTTP.Client (BodyReader, Request, brRead, responseClose, responseHeaders, responseStatus)
+import Network.HTTP.Client (BodyReader, Request, brRead, responseBody, responseClose, responseHeaders, responseStatus)
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (ResponseHeaders, Status, statusIsSuccessful)
 import Network.Wai (StreamingBody)
@@ -34,8 +33,9 @@ import Ecluse.Core.Fault (RetryAfter, TransportFault, renderTransportFault)
 import Ecluse.Core.Fault.Http (classifyTransport)
 import Ecluse.Core.Fault.RetryAfter (responseRetryAfter)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
+import Ecluse.Core.Registry.Exchange (drainUnread)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
-import Ecluse.Core.Registry.FileStore (FileStore, storeClient, storeHeaders, storeRead)
+import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreUnreachable), storeClient, storeFailed, storeHeaders, storeRead)
 import Ecluse.Core.Registry.Progress (meteredReader, watchedRaising)
 import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled), withReadControl)
 import Ecluse.Core.Registry.ResponseWait (openResponse)
@@ -79,24 +79,12 @@ newtype UpstreamBodyFailed = UpstreamBodyFailed TransportFault
 instance Exception UpstreamBodyFailed where
     displayException (UpstreamBodyFailed fault) = toString ("the upstream body failed after the response was committed: " <> renderTransportFault fault)
 
--- | Relay accepted responses, preserving pre-commit misses and propagating failures after the commit.
-withUpstreamResult ::
-    ExchangeClient ->
-    ProgressFloor ->
-    Request ->
-    UpstreamBody ->
-    (Status -> Bool) ->
-    (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) ->
-    RelayResponder response ->
-    IO (UpstreamResult (verdict, response))
-withUpstreamResult = withUpstreamResultUsing Uncontrolled
-
--- | Apply public admission and observation while retaining response ownership through the responder.
+-- | Relay accepted responses under the read's public admission, preserving pre-commit misses and propagating failures after the commit.
 withUpstreamResultUsing :: ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (UpstreamResult (verdict, response))
 withUpstreamResultUsing control client progress request body accept relay respond =
-    either absurd id <$> exchange (\_ _ -> pure Nothing) control client progress request body accept relay respond
+    either absurd id <$> exchange (\_ _ -> pure Nothing) (const pass) control client progress request body accept relay respond
 
-{- | 'withUpstreamResult', following one redirect to the registry's file store. The first response is closed
+{- | 'withUpstreamResultUsing' for a private read, following one redirect to the registry's file store. The first response is closed
 before the store is asked, and the store's own redirect is a rejection.
 -}
 withStoredResult ::
@@ -110,18 +98,22 @@ withStoredResult ::
     RelayResponder response ->
     IO (UpstreamResult (verdict, response))
 withStoredResult store client progress request body accept relay respond =
-    exchange (storeRead store) Uncontrolled client progress request body accept relay respond >>= \case
+    exchange (storeRead store) (const pass) Uncontrolled client progress request body accept relay respond >>= \case
         Right result -> pure result
-        Left stored -> settled <$> withUpstreamResult (storeClient client) progress stored body served (\status -> relay status . storeHeaders) respond
+        Left stored -> do
+            let unreachable = storeFailed store stored . StoreUnreachable
+            answered <- exchange (\_ _ -> pure Nothing) unreachable Uncontrolled (storeClient client) progress stored body served (\status -> relay status . storeHeaders) respond
+            settled stored (either absurd id answered)
   where
     served status = statusIsSuccessful status || isNotModified status
-    settled = \case
-        UpstreamRejected status retry -> UpstreamStoreRejected status retry
-        result -> result
+    settled stored = \case
+        UpstreamRejected status retry -> UpstreamStoreRejected status retry <$ storeFailed store stored (StoreAnswered status)
+        result -> pure result
 
--- One exchange, or the diversion its status and headers ask for, decided before any response is committed.
-exchange :: (Status -> ResponseHeaders -> IO (Maybe diverted)) -> ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (Either diverted (UpstreamResult (verdict, response)))
-exchange divert control client progress request body accept relay respond = do
+-- One exchange, or the diversion its status and headers ask for, decided before any response is committed. The second
+-- callback hears why no response was opened. A diverted answer is drained, so its connection serves the next read.
+exchange :: (Status -> ResponseHeaders -> IO (Maybe diverted)) -> (TransportFault -> IO ()) -> ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (Either diverted (UpstreamResult (verdict, response)))
+exchange divert unopened control client progress request body accept relay respond = do
     opened <- newIORef False
     result <- tryAny $ withReadControl control request $ \observed recordHeaders ->
         mask $ \restore -> do
@@ -129,12 +121,15 @@ exchange divert control client progress request body accept relay respond = do
             writeIORef opened True
             restore (recordHeaders (responseStatus upstream) (responseHeaders upstream) >> answerOrDivert upstream) `finally` responseClose upstream
     case result of
-        Left fault -> readIORef opened >>= \hasResponse -> if hasResponse then throwIO fault else pure (Right UpstreamTransportFailure)
+        Left fault -> readIORef opened >>= \hasResponse -> if hasResponse then throwIO fault else Right UpstreamTransportFailure <$ traverse_ (unopened . classifyTransport) (fromException fault)
         Right (Left (FetchCooldown retry)) -> pure (Right (UpstreamCooling retry))
         Right (Left _) -> pure (Right UpstreamTransportFailure)
         Right (Right received) -> pure received
   where
-    answerOrDivert upstream = divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer upstream) (pure . Left)
+    answerOrDivert upstream =
+        divert (responseStatus upstream) (responseHeaders upstream) >>= \case
+            Nothing -> Right <$> answer upstream
+            Just elsewhere -> Left elsewhere <$ drainUnread (ecDeadlines client) (brRead (responseBody upstream))
     answer upstream
         | not (accept upstreamStatus) = UpstreamRejected upstreamStatus <$> responseRetryAfter (responseHeaders upstream)
         | otherwise = do
