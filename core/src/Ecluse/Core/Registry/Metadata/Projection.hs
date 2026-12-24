@@ -58,13 +58,14 @@ streamError limits err =
         else MetadataUndecodable
 
 {- | A selected walk's version: its typed details by raw version and the native document @select@
-keeps for it. No upstream latest tag is reported.
+keeps for it. @unusable@ tells whether the walk read entries and none stated a release. No upstream latest tag
+is reported.
 -}
-finishSelectedVersion :: (a -> PackageInfo) -> (Version -> a -> Maybe CachedDoc) -> Limits -> Version -> StreamResult a -> Either MetadataError VersionRead
-finishSelectedVersion info select limits version streamed = do
+finishSelectedVersion :: (a -> PackageInfo) -> (a -> Bool) -> (Version -> a -> Maybe CachedDoc) -> Limits -> Version -> StreamResult a -> Either MetadataError VersionRead
+finishSelectedVersion info unusable select limits version streamed = do
     result <- first (streamError limits) (streamValue streamed)
     let selected = do
             details <- Map.lookup (renderVersion version) (infoVersions (info result))
             raw <- select version result
             pure VersionDoc{vdDetails = details, vdRaw = Just raw}
-    pure VersionRead{vrVersion = selected, vrBodyBytes = streamBytes streamed, vrUpstreamLatest = Nothing}
+    pure VersionRead{vrVersion = selected, vrBodyBytes = streamBytes streamed, vrUpstreamLatest = Nothing, vrUnusable = unusable result}

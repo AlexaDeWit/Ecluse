@@ -201,9 +201,15 @@ assertSelectedPayloads :: [Int] -> ByteString -> IO ()
 assertSelectedPayloads positions body = do
     full <- readEvents FullRead [body]
     kept <- readEvents selected [body]
-    [position | FileField position _ <- kept] `shouldBe` [position | FileField position _ <- full]
+    mapMaybe filePosition kept `shouldBe` mapMaybe filePosition full
     [(position, value) | FileField position (Just value) <- kept]
         `shouldBe` [(position, value) | FileField position (Just value) <- full, position `elem` positions]
+
+filePosition :: PyPIField -> Maybe Int
+filePosition = \case
+    FileField position _ -> Just position
+    UnreadableFile position -> Just position
+    _ -> Nothing
 
 rawIndex :: [ByteString] -> ByteString
 rawIndex files = "{\"name\":\"requests\",\"files\":[" <> BS.intercalate "," files <> "]}"
@@ -216,7 +222,8 @@ positionSpec = describe "original file positions" $
     it "emits a count event for invalid, unselected and selected array items" $ do
         let body = encodeStrict (simpleIndex "requests" [Null, Number 7, object [], simpleFile "requests-2.0.tar.gz", simpleFile filename, simpleFile filename])
         events <- readEvents selected [body]
-        [position | FileField position _ <- events] `shouldBe` [0 .. 5]
+        mapMaybe filePosition events `shouldBe` [0 .. 5]
+        [position | UnreadableFile position <- events] `shouldBe` [0, 1, 2]
         [position | FileField position (Just _) <- events] `shouldBe` [4, 5]
         streamed <- expectRight (projectPyPIChunks defaultLimits requestsName selected [body])
         (_, document) <- expectRight (projectPyPIStream defaultLimits requestsName streamed)

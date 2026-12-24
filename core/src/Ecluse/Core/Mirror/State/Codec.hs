@@ -135,7 +135,7 @@ mirrorInventoryWeight :: MirrorInventory -> Int
 mirrorInventoryWeight inventory = fragmentWeight (inventoryDetails inventory) (inventoryReadData inventory)
 
 fragmentWeight :: PackageDetails -> MirrorReadData -> Int
-fragmentWeight details source = weighVersion (VersionRead (Just (VersionDoc details (Just (mirrorReadDocument source)))) 0 Nothing)
+fragmentWeight details source = weighVersion (VersionRead (Just (VersionDoc details (Just (mirrorReadDocument source)))) 0 Nothing False)
 
 -- | Materialise source fields and domain weights under the reservation. Callers keep it until they release the returned record.
 chargedDecodeProjectRecord :: MirrorStateFormat -> StateCharge -> Limits -> StateTarget -> PackageName -> ByteString -> IO (Either MirrorStateFault ProjectMirrorRecord)

@@ -10,6 +10,7 @@ module Ecluse.Core.Registry.PyPI.StreamingProjection (
     keepsFile,
     claimsEnvelope,
     retainedEntries,
+    statesNoRelease,
     finishProjection,
     packedFileStep,
     finishPackedProjection,
@@ -44,6 +45,8 @@ data PyPIProjection = PyPIProjection
     , projectedVersionDrops :: [InvalidEntry]
     , projectedReleases :: Int
     , projectedOthers :: Int
+    , projectedOtherRelease :: Bool
+    , projectedUnreadable :: Bool
     , projectedShape :: Bool
     , projectedFilesSeen :: Bool
     , projectedFilesActive :: Bool
@@ -55,7 +58,7 @@ data FilePayload = TreeFile Value | PackedFile Packed
 
 -- | Start one project's source without retaining any input chunks.
 emptyProjection :: PackageName -> PyPIProjection
-emptyProjection name = PyPIProjection mempty [] (filenameMemo name) [] [] 0 0 True False False False False
+emptyProjection name = PyPIProjection mempty [] (filenameMemo name) [] [] 0 0 False False True False False False False
 
 -- | Whether a file read now would be retained: files in the first files array.
 keepsFile :: PyPIProjection -> Bool
@@ -87,8 +90,19 @@ collectField acc = \case
             acc{projectedVersionDrops = mkInvalidEntry InvalidVersionListing (show position) value "expected a version string" : projectedVersionDrops acc, projectedOthers = projectedOthers acc + 1}
         | otherwise -> acc
     FileField position raw
-        | projectedFilesActive acc -> maybe acc (\value -> retainFile position value acc) raw
+        | projectedFilesActive acc -> maybe otherRelease (\value -> retainFile position value acc) raw
         | otherwise -> acc
+      where
+        otherRelease = if projectedOtherRelease acc then acc else acc{projectedOtherRelease = True}
+    UnreadableFile _
+        | projectedFilesActive acc, not (projectedUnreadable acc) -> acc{projectedUnreadable = True}
+        | otherwise -> acc
+
+{- | Whether a selected read found files and no release stated by any of their names. A selected read keeps no such
+file, so the projection alone cannot tell that index from one without the release.
+-}
+statesNoRelease :: PyPIProjection -> Bool
+statesNoRelease acc = projectedUnreadable acc && not (projectedOtherRelease acc) && null (projectedFiles acc) && null (projectedFileDrops acc)
 
 -- The served file, or its invalid-entry diagnostic, under its source position.
 retainFile :: Int -> Value -> PyPIProjection -> PyPIProjection

@@ -42,7 +42,7 @@ import Ecluse.Core.Registry.PyPI.FileWriter (FileWriter, fileWriter)
 import Ecluse.Core.Registry.PyPI.Reader (fileUniqueFields, pypiFullWalk, pypiWalk)
 import Ecluse.Core.Registry.PyPI.Request (pypiArtifactHosts, simpleIndexRequestUnder)
 import Ecluse.Core.Registry.PyPI.Streaming (PyPIField, PyPIRead (..))
-import Ecluse.Core.Registry.PyPI.StreamingProjection (PyPIProjection, claimsEnvelope, collectField, emptyProjection, finishPackedProjection, finishProjection, keepsFile, packedFileStep, retainedEntries)
+import Ecluse.Core.Registry.PyPI.StreamingProjection (PyPIProjection, claimsEnvelope, collectField, emptyProjection, finishPackedProjection, finishProjection, keepsFile, packedFileStep, retainedEntries, statesNoRelease)
 import Ecluse.Core.Security (AllowedHostPorts, LimitError, Limits, checkVersionCountOf, ecosystemArtifactAuthorities, maxNestingDepth)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (..))
 import Ecluse.Core.Version (Version, renderVersion)
@@ -133,6 +133,7 @@ finishPyPIVersion retain limits name base version streamed = do
                 pure VersionDoc{vdDetails = located, vdRaw = retain located document}
             , vrBodyBytes = streamBytes streamed
             , vrUpstreamLatest = Nothing
+            , vrUnusable = either (const False) statesNoRelease (streamValue streamed)
             }
 
 mirrorDocument :: PackageDetails -> SimpleDocument -> CachedDoc

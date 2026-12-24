@@ -68,6 +68,11 @@ spec = describe "RubyGems complete named reads" $ do
             gemRows (gemReadDocument selected) `shouldBe` []
             unrelated <- readResult (SelectedRead (mkVersion RubyGems "2.0")) bytes
             Map.keys (infoVersions (gemReadInfo unrelated)) `shouldBe` ["2.0"]
+    it "tells an index of no decodable row from one that lacks the selected version" $ do
+        let selecting bytes = gemReadUnusable <$> readResult (SelectedRead (mkVersion RubyGems "2.0")) bytes
+        selecting "---\n1.0 |checksum:invalid\n2.0 |checksum:invalid\n" `shouldReturn` True
+        selecting ("---\n1.0 |checksum:invalid\n" <> row "3.0" "2026-01-01T00:00:00Z" <> "\n") `shouldReturn` False
+        selecting "---\n" `shouldReturn` False
     it "counts trailing unselected artifacts and complete source bytes" $ do
         let bytes = "---\n" <> row "1.0" "2026-01-01T00:00:00Z" <> "\n" <> row "2.0" "2026-01-01T00:00:00Z"
             platforms = "---\n" <> row "1.0" "2026-01-01T00:00:00Z" <> "\n" <> row "1.0-java" "2026-01-01T00:00:00Z"

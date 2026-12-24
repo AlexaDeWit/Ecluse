@@ -16,7 +16,7 @@ import Data.JsonStream.Parser qualified as J
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.JsonStream (everyMember, retainedArrayWith, retainedObjectWith, retainedScalar, retainedValue)
 import Ecluse.Core.Registry.PyPI.Project (filenameMemo)
-import Ecluse.Core.Registry.PyPI.Streaming (PyPIField (..), PyPIRead (..), SelectedFile (..), SelectedFileEvent (..), collectSelected, fileScalars, finishSelected)
+import Ecluse.Core.Registry.PyPI.Streaming (PyPIField (..), PyPIRead (..), SelectedFile (..), SelectedFileEvent (..), collectSelected, fileScalars, selectedField)
 import Ecluse.Test.Registry.JsonStream (namedMembers, retainedObjectOr)
 
 -- | Read supported fields in any member order. Empty first containers still claim their keys.
@@ -43,13 +43,13 @@ pypiFields depth mode
         | budget <= 0 = retainedValue 0
         | otherwise = retainedArrayWith (scalar budget) (scalar (budget - 1))
     files =
-        J.arrayFound (FilesShape True) IgnoredField (uncurry FileField <$> J.indexedArrayOf file)
+        J.arrayFound (FilesShape True) IgnoredField ((\(position, field) -> field position) <$> J.indexedArrayOf file)
             <|> (FilesShape True <$ J.jNull)
             <|> pure (FilesShape False)
     file
-        | depth <= 2 = Nothing <$ retainedValue 0
+        | depth <= 2 = (`FileField` Nothing) <$ retainedValue 0
         | otherwise = case mode of
-            FullRead -> Just <$> retainedObjectOr Null fileFields
+            FullRead -> (\payload position -> FileField position (Just payload)) <$> retainedObjectOr Null fileFields
             SelectedRead name wanted -> selectedFile (depth - 3) name wanted
             MirrorRead name wanted -> selectedFile (depth - 3) name wanted
     versions =
@@ -71,8 +71,8 @@ scalar budget
 isFileScalar :: Text -> Bool
 isFileScalar key = key `elem` fileScalars
 
-selectedFile :: Int -> PackageName -> Text -> J.Parser (Maybe Value)
-selectedFile budget name wanted = finishSelected . fst <$> J.foldI collect initial (J.objectKeyValues field)
+selectedFile :: Int -> PackageName -> Text -> J.Parser (Int -> PyPIField)
+selectedFile budget name wanted = flip selectedField . fst <$> J.foldI collect initial (J.objectKeyValues field)
   where
     initial = (CandidateFile False [] Nothing False, filenameMemo name)
     collect (file, memo) = collectSelected wanted memo file

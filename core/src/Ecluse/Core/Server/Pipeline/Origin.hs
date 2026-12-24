@@ -333,7 +333,7 @@ servingVersion result = case vrVersion result of
     Just document ->
         let !details = vdDetails document
             !selected = VersionDoc details Nothing
-         in VersionRead (Just selected) (vrBodyBytes result) (vrUpstreamLatest result)
+         in result{vrVersion = Just selected}
 
 privateOrigin :: ServeRuntime -> PackumentDeps -> BaseRequest -> Maybe ClientCredential -> OriginFor Private
 privateOrigin rt deps = perCallerOrigin (pdLimits deps) (srPrivateClient rt)

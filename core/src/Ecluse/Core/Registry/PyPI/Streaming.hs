@@ -13,7 +13,7 @@ module Ecluse.Core.Registry.PyPI.Streaming (
     SelectedFileEvent (..),
     SelectedFile (..),
     collectSelected,
-    finishSelected,
+    selectedField,
 ) where
 
 import Data.Aeson (Value (Object, String))
@@ -36,6 +36,8 @@ data PyPIField
       EnvelopeItem Text
     | FilesShape Bool
     | FileField Int (Maybe Value)
+    | -- | A file of a selected read whose name states no release, so it proves nothing of the one asked for.
+      UnreadableFile Int
     | VersionsShape Bool
     | InvalidVersionField Int Value
     | IgnoredField
@@ -57,16 +59,18 @@ data SelectedFileEvent
     | HashField Key.Key Value
     | HashesValue Value
 
--- | A file under selection: rejected by its name, or a candidate with its fields so far.
+-- | A file under selection: rejected by its name, which states another release or none, or a candidate with its fields so far.
 data SelectedFile
-    = RejectedFile
+    = OtherRelease
+    | NoRelease
     | CandidateFile Bool [(Key.Key, Value)] (Maybe Value) Bool
 
 {- | Fold one member event into a file under selection, reading its name through the read's memo.
 The first of each field wins.
 -}
 collectSelected :: Text -> FilenameMemo -> SelectedFile -> SelectedFileEvent -> (SelectedFile, FilenameMemo)
-collectSelected _ memo RejectedFile _ = (RejectedFile, memo)
+collectSelected _ memo OtherRelease _ = (OtherRelease, memo)
+collectSelected _ memo NoRelease _ = (NoRelease, memo)
 collectSelected wanted memo current@(CandidateFile matched scalars hashes active) event = case event of
     FileScalar key value
         | any ((== key) . fst) scalars -> (current, memo)
@@ -75,8 +79,8 @@ collectSelected wanted memo current@(CandidateFile matched scalars hashes active
                 (coordinate, remembered)
                     | fmap fcVersionKey coordinate == Just wanted ->
                         (CandidateFile True ((key, value) : scalars) hashes active, remembered)
-                    | otherwise -> (RejectedFile, remembered)
-            _ -> (RejectedFile, memo)
+                    | otherwise -> (if isJust coordinate then OtherRelease else NoRelease, remembered)
+            _ -> (NoRelease, memo)
         | otherwise -> (CandidateFile matched ((key, value) : scalars) hashes active, memo)
     HashesStart ->
         (CandidateFile matched scalars (hashes <|> Just (Object mempty)) (isNothing hashes), memo)
@@ -89,8 +93,10 @@ collectSelected wanted memo current@(CandidateFile matched scalars hashes active
             (CandidateFile matched scalars (Just (Object (KeyMap.insert key value fields))) active, memo)
         | otherwise -> (current, memo)
 
--- | The retained object of a file the requested release names.
-finishSelected :: SelectedFile -> Maybe Value
-finishSelected (CandidateFile True fields hashes _) =
-    Just (Object (KeyMap.fromList (maybeToList ((,) "hashes" <$> hashes) <> fields)))
-finishSelected _ = Nothing
+-- | What a file under selection yields at its position: the retained object when the requested release names it.
+selectedField :: Int -> SelectedFile -> PyPIField
+selectedField position = \case
+    CandidateFile True fields hashes _ -> FileField position (Just (Object (KeyMap.fromList (maybeToList ((,) "hashes" <$> hashes) <> fields))))
+    CandidateFile False _ _ _ -> UnreadableFile position
+    OtherRelease -> FileField position Nothing
+    NoRelease -> UnreadableFile position

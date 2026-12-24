@@ -36,7 +36,7 @@ import Ecluse.Core.Registry.Metadata (
     MetadataClient (fetchFullManifest, fetchVersionMetadata),
     MetadataError (MetadataAbsent, MetadataAuthorisationFailure, MetadataFetch, MetadataHttpFailure, MetadataUndecodable),
     VersionDoc (VersionDoc, vdDetails, vdRaw),
-    VersionRead (VersionRead, vrBodyBytes, vrUpstreamLatest, vrVersion),
+    VersionRead (VersionRead, vrBodyBytes, vrUnusable, vrUpstreamLatest, vrVersion),
  )
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (..))
@@ -235,7 +235,7 @@ spec = do
             fullReads <- newIORef (0 :: Int)
             versionReads <- newIORef (0 :: Int)
             originReads <- newIORef (0 :: Int)
-            let selected = VersionRead{vrVersion = Just (VersionDoc (details name "1.0.0") (Just (markedObject "selected-provider"))), vrBodyBytes = 31, vrUpstreamLatest = Just (npmVersion "1.0.0")}
+            let selected = VersionRead{vrVersion = Just (VersionDoc (details name "1.0.0") (Just (markedObject "selected-provider"))), vrBodyBytes = 31, vrUpstreamLatest = Just (npmVersion "1.0.0"), vrUnusable = False}
                 full = externalOperations (\_ _ -> modifyIORef' fullReads (+ 1) $> Nothing) (\_ _ -> pass)
                 version = externalOperations (\_ _ -> modifyIORef' versionReads (+ 1) $> Just selected) (\_ _ -> pass)
             cache <- newMetadataCacheWithProvider (cacheProvider (ExternalStorage 100000) Nothing (Just full) (Just version) Nothing)
@@ -547,6 +547,7 @@ countingVersion calls info _name version = do
             { vrVersion = (\selected -> VersionDoc{vdDetails = selected, vdRaw = Just (markedObject "cold")}) <$> selectVersion version info
             , vrBodyBytes = 17
             , vrUpstreamLatest = Map.lookup "latest" (infoDistTags info)
+            , vrUnusable = False
             }
 
 unreachableFull :: IORef Int -> PackageName -> IO (Either MetadataError Manifest)

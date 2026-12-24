@@ -20,7 +20,7 @@ import Crypto.Hash (hashInit, hashUpdate)
 import Data.Aeson (Value, encode)
 
 import Ecluse.Core.Package (PackageDetails)
-import Ecluse.Core.Registry.Metadata (VersionDoc (VersionDoc, vdDetails, vdRaw), VersionRead (VersionRead, vrBodyBytes, vrUpstreamLatest, vrVersion))
+import Ecluse.Core.Registry.Metadata (VersionDoc (VersionDoc, vdDetails, vdRaw), VersionRead (VersionRead, vrBodyBytes, vrUnusable, vrUpstreamLatest, vrVersion))
 import Ecluse.Core.Snapshot (ContentDigest, Snapshot (..), digestFromContext)
 import Ecluse.Core.Version (Version)
 import Ecluse.Test.Support (expectRight)
@@ -49,7 +49,7 @@ versionDocOf details = VersionDoc{vdDetails = details, vdRaw = Nothing}
 
 -- | A version read carrying the given release and the document's own latest.
 versionReadOf :: Maybe PackageDetails -> Maybe Version -> VersionRead
-versionReadOf details upstreamLatest = VersionRead{vrVersion = versionDocOf <$> details, vrBodyBytes = 0, vrUpstreamLatest = upstreamLatest}
+versionReadOf details upstreamLatest = VersionRead{vrVersion = versionDocOf <$> details, vrBodyBytes = 0, vrUpstreamLatest = upstreamLatest, vrUnusable = False}
 
 -- | A version read with no upstream latest, for a case that decides nothing from the tag.
 untaggedRead :: Maybe PackageDetails -> VersionRead

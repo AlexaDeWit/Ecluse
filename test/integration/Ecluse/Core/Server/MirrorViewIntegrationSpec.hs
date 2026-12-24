@@ -465,6 +465,7 @@ halfCopies = describe "half copies and public outages" $ do
             , ("not-json", \_ respond -> respond (responseLBS status200 [("Content-Type", simpleJson)] "<html>"))
             , ("cut-body", cutBody)
             , ("no-usable-file", \_ respond -> respond (responseLBS status200 [("Content-Type", simpleJson)] "{\"meta\":{\"api-version\":\"1.0\"},\"name\":\"demo\",\"files\":[{\"filename\":\"demo-1.0-1-py3-none-any.whl\"}]}"))
+            , ("unreadable-names", \_ respond -> respond (responseLBS status200 [("Content-Type", simpleJson)] "{\"meta\":{\"api-version\":\"1.0\"},\"name\":\"demo\",\"files\":[{\"filename\":\"unavailable\",\"url\":\"https://public.test/unavailable\",\"hashes\":{}},{\"url\":\"https://public.test/nameless\",\"hashes\":{}}]}"))
             ]
             $ \(cut, failing) ->
                 it (caseLabel ("integration/mirror-view/half-002/" <> identifier <> "/" <> cut) "lists only the held files while the public registry fails, as an answer no cache may keep") $ do

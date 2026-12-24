@@ -45,7 +45,7 @@ gemReadWith fullPay selectedPay sourceBase =
             , erFinishFull = finishGemFull
             , erRetainedEntries = const noRetainedEntries
             , erWalkSelected = \limits name version -> readGemInfoCharged selectedPay limits name sourceBase (SelectedRead version)
-            , erFinishSelected = \limits _ _ -> finishSelectedVersion gemReadInfo (\version result -> fst rubyGemsCached <$> selectGemVersion version (gemReadDocument result)) limits
+            , erFinishSelected = \limits _ _ -> finishSelectedVersion gemReadInfo gemReadUnusable (\version result -> fst rubyGemsCached <$> selectGemVersion version (gemReadDocument result)) limits
             }
 
 -- | Retain policy facts and native rows from one fully consumed named response.

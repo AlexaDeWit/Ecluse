@@ -22,7 +22,7 @@ import Ecluse.Core.Registry (FetchFault (FetchUrlUnformable))
 import Ecluse.Core.Registry.Exchange (accumulatingCharge, chargedRead, chargedReadWith, digestingRead, formThen, withSuccessBodyUsing)
 import Ecluse.Core.Registry.Json.Intern (newInternTable, newTableKey)
 import Ecluse.Core.Registry.JsonStream (StreamResult (streamBytes, streamValue))
-import Ecluse.Core.Registry.Metadata (Manifest (..), MetadataError (MetadataUndecodable), VersionRead, metadataResponse)
+import Ecluse.Core.Registry.Metadata (Manifest (..), MetadataError (MetadataUndecodable), VersionRead (vrUnusable), metadataResponse)
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (Body (Body), DocumentWalk, EcosystemRead (..), ManifestFetch, ReadTerms (..))
 import Ecluse.Core.Registry.Origin (OriginClient (ocBaseRequest, ocChargeFullRead, ocClient, ocLimits, ocPublicControl, ocToken), originBaseUrl, originReadControl)
@@ -53,7 +53,12 @@ fetchManifest eco tracing origin name = refusingBlank origin (readManifest eco t
 
 -- | Fetch a package's whole document from an origin and finish only the version asked for.
 fetchVersion :: EcosystemRead -> TracingPort -> OriginClient -> PackageName -> Version -> IO (Either MetadataError VersionRead)
-fetchVersion eco tracing origin name version = refusingBlank origin (readVersion eco tracing (originTerms origin) name version) (originBody SelectedRead eco origin name)
+fetchVersion eco tracing origin name version = (usable =<<) <$> refusingBlank origin (readVersion eco tracing (originTerms origin) name version) (originBody SelectedRead eco origin name)
+  where
+    -- The listing calls such a public index a failed read, so a file of it is not absent either.
+    usable result
+        | vrUnusable result && isJust (ocPublicControl origin) = Left MetadataUndecodable
+        | otherwise = Right result
 
 -- A public registry answers 404 for a name it lacks, so its successful reply without a byte is a broken one.
 refusingBlank :: OriginClient -> (Body -> IO (Either MetadataError a)) -> Body -> IO (Either MetadataError a)
