@@ -216,7 +216,7 @@ assumptions:
       - df1fed56-04ce-499e-8815-1edb2ec9e196
     appliesToModel: false
   - id: as-build-platform-trusted
-    prose: "Écluse trusts the platforms that build and distribute it. GitHub runs the jobs on clean machines, issues honest OIDC tokens, enforces the repository's rules and serves the image from its registry. Sigstore issues certificates only against those tokens and logs them. nixpkgs reviews what it packages, and only its own signing key signs `cache.nixos.org`. The repository administrator's account is not compromised. Nothing in this pipeline would detect a failure of one of these."
+    prose: "Écluse trusts the platforms that build and distribute it. GitHub runs the jobs on clean machines, issues honest OIDC tokens, enforces the repository's rules and serves the image from its registry. Sigstore issues certificates only against those tokens and logs them. nixpkgs reviews what it packages, and only its own signing key signs `cache.nixos.org`. Determinate Systems and Codecov ship honest installers and tools. The repository administrator's account is not compromised. Nothing in this pipeline would detect a failure of one of these."
     status: unconfirmed
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
@@ -1928,7 +1928,7 @@ elements:
     name: |-
       Pinned build inputs
       (nixpkgs, Hackage, Actions)
-    description: "The third-party code that the pipeline runs or links. The lock file and the generated freeze name every version, and each GitHub Action is a full commit SHA."
+    description: "The third-party code that the pipeline runs or links. The lock file and the generated freeze name every package version, and each GitHub Action is a full commit SHA. Two actions download a tool of their own: the Nix installer, which the release jobs pin by digest and other jobs do not, and the Codecov CLI, which is unpinned."
     outOfScope: false
     reasonOutOfScope: ""
     providesAuthentication: false
@@ -1945,7 +1945,7 @@ elements:
     name: |-
       Actions cache
       (unsigned)
-    description: "The Nix store, the Cabal store and build products, saved by runs on `main` and restored by later runs. GitHub keeps no signature over an entry."
+    description: "The Nix store, the Cabal store and build products, saved by runs on `main` and restored by later runs, and the Nix installer binary, which the installer action saves and restores in any run. GitHub keeps no signature over an entry."
     outOfScope: false
     reasonOutOfScope: ""
     isALog: false
@@ -1957,13 +1957,13 @@ elements:
     name: |-
       Release image
       builds
-    description: "`release-build.yml`, once per architecture. Each job builds one image archive and its SBOM from the tagged commit, holds a read-only token and restores no cache."
+    description: "`release-build.yml`, once per architecture. Each job builds one image archive and its SBOM from the tagged commit, holds a read-only token and restores nothing from the cache."
     outOfScope: false
     reasonOutOfScope: ""
   - kind: process
     id: build-publish
     name: Publish job
-    description: "The one job of `release.yml` that can sign and publish. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
+    description: "The one job of `release.yml` that can sign and publish. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
     outOfScope: false
     reasonOutOfScope: ""
   - kind: store
@@ -2050,7 +2050,7 @@ elements:
     name: |-
       Restore, and save
       on main
-    description: "Every CI job restores entries. Only runs on `main` save them."
+    description: "The jobs that build or check code restore entries. Only runs on `main` save the stores and build products."
     outOfScope: false
     reasonOutOfScope: ""
     protocol: HTTPS
@@ -2646,7 +2646,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-release-signer-identity
     title: Verification names the release workflow and the tag
-    prose: "Every published verification command passes `--cert-identity` with `release.yml` at the version's tag, and `task verify-release` requires it. An attestation from another workflow, branch or tag of this repository fails. GitHub writes that identity into the token, so a job cannot choose it. The control works only for an operator who runs the command."
+    prose: "The README, the runbook and the notes that the release workflow writes pass `--cert-identity` with `release.yml` at the version's tag, and `task verify-release` requires it. The Release pages up to v0.4.0 were written before this and still show the command without it. An attestation from another workflow, branch or tag of this repository fails. GitHub writes that identity into the token, so a job cannot choose it. The control works only for an operator who runs the command."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
@@ -2658,7 +2658,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-cold-release-builds
     title: Release jobs restore no cache
-    prose: "No job of the release workflow restores the Actions cache. Each installs Nix cold and takes its inputs from the tagged source and from substituters whose signatures Nix checks. Only runs on `main` save cache entries, and GitHub keeps an entry that a pull request saved out of reach of `main` and tags."
+    prose: "No job of the release workflow restores anything from the Actions cache. Each checks the Nix installer against a digest in the repository, installs Nix cold, and takes its inputs from the tagged source and from substituters whose signatures Nix checks."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012b
@@ -2669,14 +2669,14 @@ mitigations:
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012b
   - id: mit-pinned-build-inputs
-    title: Build inputs are pinned, delayed and scanned
+    title: Package inputs are pinned, and most are delayed and scanned
     prose: "`flake.lock` pins every Nix input by hash, `cabal.project.freeze` mirrors the package set, and each GitHub Action is a full commit SHA. Renovate proposes a versioned update only after seven days. The weekly lock refresh follows a nixpkgs branch and has no such delay. Repository npm runs execute no lifecycle scripts. osv-scanner checks the Haskell pins daily and grype checks each architecture's C closure nightly. Both report to code scanning, and no release step reads them. The registry supplies most of the gating Semgrep rules unpinned ([#1998](https://github.com/AlexaDeWit/Ecluse/issues/1998))."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012c
   - id: mit-job-permissions
     title: Each job holds only the permissions it uses
-    prose: "Every workflow starts from a read-only token. A job that can mint an OIDC token compiles no project code: the publish job, the Codecov upload, the Pages deployment and Scorecard. A checkout leaves no credential on disk. zizmor and actionlint gate every workflow change. The repository stores no registry password."
+    prose: "Every workflow starts from a read-only token. Four jobs can mint an OIDC token, and none of them compiles the project or restores its caches: the publish job, the Codecov upload, the Pages deployment and Scorecard. The publish job does run the repository's release scripts. The static checks run pull-request code while they hold the right to write code-scanning results, so that code could hide or invent an alert. A checkout leaves no credential on disk. zizmor and actionlint gate every workflow change. The repository stores no registry password."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012d
@@ -3282,7 +3282,7 @@ threats:
       category: spoofing
     severity: high
     status: open
-    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions, and publish an image with a valid attestation from this repository. An operator who checks only the repository accepts it. A pushed `v*` tag on a commit with an edited `release.yml` goes further, because its attestation also names the release workflow and the tag. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
+    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions, and publish an image with a valid attestation from this repository. An operator who checks only the repository accepts it. A pushed `v*` tag on a commit with an edited `release.yml` goes further, because its attestation also names the release workflow and the tag. The same access can edit the text of a published Release, where operators read the digest to pin. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
     elements:
       - build-publish
       - build-image-registry
@@ -3294,7 +3294,7 @@ threats:
       category: tampering
     severity: high
     status: mitigated
-    description: "The Actions cache is unsigned, and a Nix store restored from it skips the check on substituted paths. A compromised job on `main` could save a poisoned entry that a later release build restores, and the image would ship under honest provenance. The registry is a second way in: a publish job that signs whatever digest the registry reports would sign another image if that answer were wrong."
+    description: "The Actions cache is unsigned. A Nix store restored from it skips the check on substituted paths, and an installer restored from it runs as root. A compromised job on `main` could save a poisoned entry that a later release job restores, and the image would ship under honest provenance. The registry is a second way in: a publish job that signs whatever digest the registry reports would sign another image if that answer were wrong."
     elements:
       - build-actions-cache
       - build-release-images
