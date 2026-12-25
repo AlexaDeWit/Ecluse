@@ -25,6 +25,7 @@ Edge access control and storage-layer scanning remain operator responsibilities.
 | Build advisory evidence | [Advisory ingestion and publication](#advisory-ingestion-and-publication) |
 | Load advisory evidence into each role | [Advisory distribution](#advisory-distribution) |
 | Remove denied copies from trusted stores | [Revocation and cleanup](#revocation-and-cleanup) |
+| Trust the image you deploy | [Building and releasing Écluse](#building-and-releasing-ecluse) |
 
 <a id="data-flow-diagram"></a>
 
@@ -114,6 +115,17 @@ A mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation also has 
 
 Related threats: [mass deletion](#threat-21), [Dredger authority](#threat-26), [private cleanup scope](#threat-107), [partial cleanup](#threat-108), [policy rollout disagreement](#threat-109), and [deletion on a public withdrawal](#threat-124).
 [The Dredger guide](@/docs/dredger.md) describes permissions, preview, and deletion controls.
+
+## Building and releasing Écluse
+
+Every package decision depends on the image that makes it, so check that image before you run it.
+Verify its digest against the release workflow's identity at your version's tag. An attestation from
+this repository alone does not show that a release produced it.
+
+{{ diagram(name="build-and-release", alt="The maintainer, agents and apps push commits to CI and version tags to the release builds. CI shares an unsigned cache that the release builds never read. The builds take inputs pinned by hash and hand image archives to the publish job, which signs and pushes them. The operator checks the digest and the signer identity.") }}
+
+Related threats: [publication with push access](#threat-125), [a signature over the wrong image](#threat-126), [malicious build inputs](#threat-127), and [misused job permissions](#threat-128).
+[Verifying the image](https://github.com/AlexaDeWit/Ecluse/blob/main/README.md#verifying-the-image) has the commands.
 
 ## Threat register
 
