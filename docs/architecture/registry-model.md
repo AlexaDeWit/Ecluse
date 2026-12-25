@@ -145,8 +145,9 @@ The **private leg is a conventional stable read**. It fetches the tarball at
 `{private-base}/{pkg}/-/{file}` by the client's requested filename, the URL an `npm ci` issues,
 and never fetches the private packument first. A lockfile fan-out then pays one artifact
 round-trip instead of a per-tarball packument fetch it would discard. The proxy forwards the
-client's credential and disables redirect-following, so the leg never follows a `3xx`
-([Security posture](security.md#trust-assumptions--credential-posture)).
+client's credential and disables redirect-following
+([Security posture](security.md#trust-assumptions--credential-posture)), with
+[one exception](#the-one-redirect-écluse-follows).
 A `2xx` streams and a conditional `304` passes through. An explicit private `401` or `403`
 refuses the read, because public bytes can differ from a private patch under the same identity.
 A private `404` is a private miss. Any other failure refuses the read for every name, with the
@@ -157,7 +158,28 @@ refuse-weak-integrity stance, not tamper-evidence. The packument route's listing
 floor ([Integrity floors](security.md#integrity-floors)) stays in force. A private upstream that serves
 tarballs off-convention (a separate files host, or a presigned CDN URL the `/-/` path cannot
 rebuild) is a private miss only when its `/-/` path answers `404`. A redirect from that path to
-such a host refuses the read, as above.
+any host but the declared store's own refuses the read.
+
+#### The one redirect Écluse follows
+
+CodeArtifact is documented to answer a file download with a redirect to Amazon S3 for every format
+but Python and Swift, and small files have been recorded coming from the endpoint itself. Both are
+ordinary answers. The maintainer ruled on 24 December 2026 that Écluse follows that one redirect,
+only to CodeArtifact's own S3 bucket and without the login. Nothing wider was approved.
+
+`Ecluse.Core.Registry.FileStore` holds the rule. The backend tag supplies the hosts, from the
+bucket AWS documents for the endpoint's region
+([`AssetBucket`](../../runtime/src/Ecluse/Runtime/Credential/CodeArtifact/AssetBucket.hs)), so no
+setting names them and a region without a documented bucket follows nothing. The second request is
+built from the address and the client's two cache validators, and sealed like any other, so it
+carries no credential and follows no further redirect. The address is signed, so no log line, span
+or response holds it. That read opens no span, so a warning records each one that fails before the client
+is answered.
+
+It covers private file reads on the serve path: artifacts, metadata companions, and a gem's compact
+specification. The mirror worker proves a copy from the target's listing and downloads nothing from
+it, so it needs no such rule. A failure from the bucket is a failed private read and never absence,
+because the registry has just said that it holds the file.
 
 The **public leg** honours the `dist.tarball` the gated version declares and fetches exactly that
 URL, not a reconstructed `/-/` path. The proxy can then front a registry that serves bytes from a
@@ -210,8 +232,16 @@ track which input a survivor came from, so assembly can select its retained sour
 - **Trust split by provenance.** Private versions enter unfiltered. The rules engine gates public
   versions first (see [Applying verdicts](rules-engine.md#applying-verdicts-to-a-packument)). The
   result is `trusted(private) ∪ filtered(public)`.
-- **Collision: private wins, divergence is a signal.** On a shared version key the private copy
-  wins. Where versions that differ only in build metadata name one release (Cargo), the merged index
+- <a id="copied-releases"></a>**A copied release: public rows describe it, file by file.** Outside
+  npm, a private release holds copies of the public one when at least one shared file carries the same
+  SHA-256 or stronger digest and no shared file contradicts. The public rows then describe the release,
+  because a store writes its own row for a copy, without the yank mark and with the copy's date. The
+  merge adds each file that only the private release lists. A half copy so lists every public file, and
+  downloading one that the private origin lacks queues it. A private release that shares no file, or
+  whose files give no digest to compare, proves nothing: it takes no public file, so an internal package
+  gains none from a public namesake.
+- **Any other collision: private wins, divergence is a signal.** On a shared version key the private
+  copy wins. Where versions that differ only in build metadata name one release (Cargo), the merged index
   first drops a public version that a private version claims under another spelling, so the private
   row wins that release too. The public copy may contradict it on a shared artifact's shared integrity algorithm: same
   file, same algorithm, disagreeing digests. The merge logs a WARNING with both digests
@@ -260,22 +290,19 @@ track which input a survivor came from, so assembly can select its retained sour
     private registry answered, so retrying the same request is unlikely to help.
 - **Settled absence.** When the private and the public upstream both answer `404`, no upstream
   holds the name, and every ecosystem answers `404` for its metadata and artifacts. A mount with no
-  private upstream settles the name on the public `404` alone. A name the mirror state records
-  answers `404` on its listing too once no recorded version survives in the mirror, for example
-  after a takedown and a Dredger deletion of the stored copies. Its artifacts answer `404` once the
-  private upstream answers `404` for the name or for the stored artifact and the public upstream
-  lacks the version, `503` while the public upstream is unavailable, and `502` while its reply is
-  invalid or unusable, such as an index for another project. Beside a private `404`,
-  its listing drops a recorded version the public document lacks and serves the versions the
-  public upstream still holds, or answers `404` when none remains. The managed path serves
-  public bytes only for a version the mirror coverage check allows. A failed public read beside a private `404` leaves the question open, so the public
+  private upstream settles the name on the public `404` alone. The same holds
+  after a takedown and a Dredger deletion of the stored copies. A failed public read beside a private `404` leaves the question open, so the public
   cause answers: `503` with the public `Retry-After` when the public upstream is unavailable, and
   `502` when its reply is invalid or unusable. A private `404` beside a public document whose every version the gate refuses is
   settled as well: the listing answers `404` with the refusals
   ([Error model](web-layer.md#error-model)).
 - **Public availability.** If the public upstream fails while the private one succeeds, the merge
   serves the private-only union with a degraded signal (readiness stays
-  [lenient about public reachability](web-layer.md#meta-routes-ping-health-and-search)). Only when
+  [lenient about public reachability](web-layer.md#meta-routes-ping-health-and-search)). That listing
+  lacks what only the public upstream holds, so it answers with `Cache-Control: no-store`, on a `304`
+  too, and a RubyGems coordinate it does not name answers the public cause instead of `404`. Its `ETag`
+  derives from the sources read, so it never validates the complete listing. A listing that omits a public
+  version whose verdict is `Undecidable` for a transient cause carries `no-store` for the same reason. Only when
   nothing survives does the request error. The public versions never reached the gate, so a failed
   public read then refuses the listing as a failed private read does: `503` when the public upstream
   is unavailable, and `502` when its reply is invalid or unusable. Écluse reads the public upstream
@@ -461,13 +488,12 @@ The client-facing `config.json` is local: it names Écluse's archive route and p
 
 Discovery describes download and optional API locations. It grants neither network nor credential authority.
 A checked coordinate binds published name, raw version, logical archive filename, and SHA-256 to an approved download template.
-Current source authorisation and discovery choose the address, including after durable-state restoration.
-Retained source rows cannot authorise a new host or restore an old credential destination.
+Current source authorisation and discovery choose the address on every read.
 The publication path separately checks the exact configured API authority and base path.
 Read and upload coordinates participate in the existing endpoint checks.
 Those checks preserve accepted own-store collapse and the Dredger's role-specific refusals.
 
-### Native identity and retained records
+### Native identity and source records
 
 Published spelling identifies archive coordinates and native row claims.
 ASCII lowercase supplies index lookup identity. A separate key folds hyphen and underscore for ownership collisions.
@@ -478,24 +504,21 @@ The index merge applies the same uniqueness across sources: rows that differ onl
 
 The bounded reader frames one native row at a time and keeps its physical `RecordEntry` coordinate.
 Full and selected reads scan through EOF, so later duplicate identities can quarantine earlier records.
-Assembly emits each admitted winning-source record once, in source order, with a final LF.
+Assembly emits each admitted record of the source that describes its version once, in source order, with a final LF.
 It preserves additive fields and absence versus null instead of rebuilding a reduced install document.
 Public mirror relocation translates source-local dependency references to the canonical crates.io source identity.
 The archive bytes stay unchanged.
 
-### Why Cargo requires durable mirror state
+### What a mirrored crate's row can lose
 
 Cargo publication can reset the original time or yank and omit additive index fields.
-One checksum-verified archive proves physical presence but cannot prove faithful original-source metadata.
-`DurableVersionState`, `CargoMirrorRead`, and `pcNativeComplete=False` therefore bind target proof to retained source facts.
-The worker records the admitted original row, source identity, and expected archive before upload.
-Completion retains the existing conditional-write, retry, lost-response, and restart rules.
+One checksum-verified archive proves that the target holds the crate's bytes, not that the target's row repeats the public one.
+While the public index can be read, its row therefore describes every mirrored version whose checksum matches.
+During an outage the target's own row does.
 
-A target row that reaches `/cargo/` through `privateUpstream` without a durable record is trusted private content, as on PyPI and RubyGems.
-Without new state, Écluse cannot tell such a row from a first-party crate.
-Missing, corrupt, or unrecorded history cannot become an original-source managed read during outage.
+A target row that reaches `/cargo/` through `privateUpstream` is trusted private content, as on PyPI and RubyGems.
 An available admitted public source can still supply a version.
-Retained facts reflect first admission. There is no continuous yank synchronisation or target-yank mutation. A mount that opts `DenyIfYanked` into revocation has the Dredger read the public index's current rows instead, and delete a stored version the index now marks yanked.
+There is no continuous yank synchronisation or target-yank mutation. A mount that opts `DenyIfYanked` into revocation has the Dredger read the public index's current rows instead, and delete a stored version the index now marks yanked.
 
 ### Bounded archive inspection and publication
 
@@ -532,8 +555,7 @@ PyPI, Cargo, and RubyGems ship read and native publication capabilities in this 
 are CodeArtifact, any host that speaks the protocol, and Verdaccio for development.
 
 Shared code reads what it needs from an adapter's declarations instead of branching on its
-ecosystem. Durable mirror state stores, weighs and rechecks a mount's retained read data through the
-state format its adapter declares, so a new ecosystem extends no switch in mirror state. The
+ecosystem. The
 adapter's first-party declaration reads a mount's `firstParty` entries and decides which names they
 own, so the configuration format stays the same while the parser names no ecosystem.
 
@@ -597,7 +619,7 @@ RubyGems merges caller-authorised private gems with admitted public gems. It dis
 The public directory shares bounded retention. Caller-authorised private discovery remains fresh and separate from public retention.
 Discovery bounds gem names with a fixed ceiling rather than the per-package version count, so lowering that limit cannot break RubyGems discovery.
 The public directory follows public availability, except that a bound breach refuses the request as an exceeded input bound does.
-Per-gem `/info/<gem>` rows follow the shared merge, admission and mirror restoration paths.
+Per-gem `/info/<gem>` rows follow the shared merge, admission and mirroring paths.
 Unknown transformed info-file MD5 values use explicit blank hints in the supported clients.
 This keeps detailed metadata acquisition on demand without publishing a false checksum.
 Selected compact specifications and archives use exact native coordinates.
@@ -617,7 +639,7 @@ The adapter blocks `DenyIfDeprecated`, `AllowScope`, `DenyInstallTimeExecution`,
 No policy-only archive fetch or execution-evidence cache follows from unknown installation metadata.
 Bounded archive interpretation remains necessary for publication and mirroring.
 
-A mirror binds all supported platform archives to their original rows, checksums, publication times, and compact specifications in durable state.
-A target's regenerated metadata or publication time cannot replace those source facts.
-Current target membership and verified bytes must prove the complete inventory before managed reads use retained source data.
+A mirror holds all supported platform archives of a version, and the target builds the compact specifications it serves.
+Current target membership and matching checksums prove the complete inventory.
+The public rows describe a mirrored gem while they can be read, and the target's own rows describe it during an outage.
 Native raw `.gem` publication validates archive identity and relays the original bytes under separate publication authority.

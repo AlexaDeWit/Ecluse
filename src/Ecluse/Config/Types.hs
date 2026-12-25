@@ -303,8 +303,6 @@ data AppConfig = AppConfig
     , cfgIntegrity :: IntegritySettings
     , cfgEgress :: EgressSettings
     , cfgAdvisories :: AdvisoriesSettings
-    , cfgMirrorState :: Maybe AdvisoryStoreUrl
-    -- ^ Independent object-store location for expected files and retained source data.
     , cfgRuntime :: RuntimeSettings
     , cfgObservability :: ObservabilitySettings
     , cfgDredger :: DredgerSettings

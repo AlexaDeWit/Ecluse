@@ -287,7 +287,7 @@ retainedConsumerSpec = describe "successful selected consumers" $ do
         let name = cargoTestName
             version = cargoTestVersion "1.0.0"
             replacement = cargoTestVersion "2.0.0"
-            absent = VersionRead Nothing 0 Nothing
+            absent = VersionRead Nothing 0 Nothing False
             config = defaultCacheConfig{cacheMaxEntries = 1}
         cache <- newMetadataCache config
         resident <- newIORef (0 :: Int)
@@ -330,7 +330,7 @@ retainedConsumerSpec = describe "successful selected consumers" $ do
         (_, roots) <- seedRetainedCargo noopMetricsPort cache source
         completed <- withMemoryEntry noopMetricsPort (srMemoryMeter runtime) $ \ticket ->
             runCargoRead runtime deps ticket $ \readSelected -> do
-                let replacement = VersionRead Nothing 0 Nothing
+                let replacement = VersionRead Nothing 0 Nothing False
                 resolveVersion noopMetricsPort cache source cargoTestName (cargoTestVersion "2.0.0") (pure (Right replacement)) `shouldReturn` Right replacement
                 assertCargoReleased roots
                 readSelected `shouldReturn` Left MetadataAbsent

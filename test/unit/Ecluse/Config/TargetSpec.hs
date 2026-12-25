@@ -39,12 +39,13 @@ import Ecluse.Config (
     sbMint,
     sbTag,
  )
-import Ecluse.Config.Target (parseCodeArtifactHost, resolvePrivateBackend, storePresentation)
+import Ecluse.Config.Target (parseCodeArtifactHost, privateFileStoreHosts, resolvePrivateBackend, storePresentation)
 import Ecluse.Core.Credential (ClientCredential (ClientCredential), mkSecret)
 import Ecluse.Core.Ecosystem (Ecosystem (Npm, RubyGems))
 import Ecluse.Core.Registry.Request (StoreOperation (StoreRead, StoreWrite), attachCredential, nativePresentation, presentedMapping)
 import Ecluse.Core.Registry.RubyGems.Credential (rubyPublishCredential, rubyReadCredential)
 import Ecluse.Runtime.Credential.CodeArtifact (CodeArtifactConfig (..))
+import Ecluse.Runtime.Credential.CodeArtifact.AssetBucket (assetBucketHosts)
 import Ecluse.Runtime.Maintenance.CodeArtifact.Decide (CodeArtifactStore (..), formatToken)
 import Ecluse.Test.Support (parseRequestOrFail)
 
@@ -55,6 +56,7 @@ spec = do
     hostValidationSpec
     backendSpec
     privateBackendSpec
+    privateFileStoreHostsSpec
     tagCollisionSpec
     parseCodeArtifactHostSpec
     storePresentationSpec
@@ -321,6 +323,18 @@ privateBackendSpec = describe "the store backend a private cache resolves to" $
                 formatToken (casFormat store) `shouldBe` "npm"
                 sbControl backend `shouldBe` ControlCodeArtifact store
             Left err -> expectationFailure ("expected the private backend to resolve, got: " <> show (renderConfigError err))
+
+privateFileStoreHostsSpec :: Spec
+privateFileStoreHostsSpec = describe "the hosts a private store may redirect a file read to" $ do
+    it "are the region's own asset bucket for CodeArtifact" $ do
+        target <- privateTargetFor [decl "privateUpstream" "codeArtifact" [url codeArtifactInternal]]
+        fmap (\(_, _, region) -> assetBucketHosts region) (parseCodeArtifactHost (T.drop 8 codeArtifactDomain)) `shouldBe` Just (privateFileStoreHosts target)
+        privateFileStoreHosts target `shouldNotBe` []
+
+    it "are none for every other store, so its redirects stay refused" $
+        for_ ["registry", "verdaccio"] $ \tag -> do
+            target <- privateTargetFor [decl "privateUpstream" tag [url privateUrl]]
+            privateFileStoreHosts target `shouldBe` []
 
 -- The npm mount's resolved private-upstream target, failing the test on a mount without one.
 privateTargetFor :: [Text] -> IO Target

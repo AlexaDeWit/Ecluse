@@ -62,6 +62,12 @@ spec = describe "readCargoIndex" $ do
         parsed <- readResult FullRead body
         Map.keys (infoVersions (cargoIndexInfo parsed)) `shouldBe` ["1.0.0"]
         length (infoInvalidEntries (cargoIndexInfo parsed)) `shouldBe` 3
+    it "fails a reply whose every line is unreadable, and reads an empty one as an empty index" $ do
+        for_ [FullRead, SelectedRead (cargoTestVersion "1.0.0")] $ \mode -> do
+            page <- expectRight =<< readCargoChunks defaultLimits mode ["<html>\n<body>down</body>\n</html>"]
+            streamValue page `shouldSatisfy` isLeft
+            blank <- expectRight =<< readCargoChunks defaultLimits mode ["\n"]
+            streamValue blank `shouldSatisfy` isRight
     it "quarantines every duplicate build-metadata identity after scanning the full source" $ do
         let body = row "1.0.0+first" <> "\n" <> row "2.0.0" <> "\n" <> row "1.0.0+second"
         full <- readResult FullRead body

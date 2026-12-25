@@ -24,17 +24,15 @@ import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (bracket_, throwIO, tryAny)
 
 import Ecluse.Core.Deadline (newDeadlines, sweepTick)
-import Ecluse.Core.Mirror.State (stateTarget)
 import Ecluse.Core.Registry.Npm.Credential (npmCredential)
 import Ecluse.Core.Registry.Npm.Route (npmRouter)
 import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
 import Ecluse.Core.Registry.PyPI.Route (pypiRouter)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Admission (newServeAdmissionTuned, withOverflow, withServeAdmission)
 import Ecluse.Core.Server.Admission.Overflow (Attempt (..), Overflow, Waited (..), awaitPlace, newLine, newOverflow, newOverflowTuned, overflowWaiting, signalLine)
-import Ecluse.Core.Server.Context (MountBinding (bindingRouter), PackumentDeps (pdMirrorState), RequestCtx (RequestCtx), ResponseAction (RunPipeline), RouteAction (RouteAction), runHandler)
+import Ecluse.Core.Server.Context (MountBinding (bindingRouter), RequestCtx (RequestCtx), ResponseAction (RunPipeline), RouteAction (RouteAction), runHandler)
 import Ecluse.Core.Server.Contract (responseToWai)
 import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
 import Ecluse.Core.Server.Pipeline.Support
@@ -43,7 +41,6 @@ import Ecluse.Core.Telemetry.Metrics (Decision (Unavailable))
 import Ecluse.Core.Telemetry.Record (MetricsPort (..))
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Log (newTestLogEnv)
-import Ecluse.Test.Mirror.State (mirrorViewWith)
 import Ecluse.Test.Poll (awaitUntil)
 import Ecluse.Test.Port (noopMetricsPort, recordingMetricsPort)
 import Ecluse.Test.Rules (inertRuleDeps)
@@ -309,10 +306,9 @@ overflowRouteSpec :: Spec
 overflowRouteSpec = describe "overflow refusal through ecosystem routes" $
     for_ [("after queue expiry", 1), ("past the queue cap", 0)] $ \(ending, cap) ->
         for_ [("npm", npmRouter, npmCredential, ["leftpad"], ["leftpad", "-", "leftpad-1.0.0.tgz"]), ("PyPI", pypiRouter, pypiCredential, ["simple", "requests"], ["simple", "requests", "requests-1.0.0.tar.gz"])] $ \(ecosystem, router, credential, listingPath, artifactPath) ->
-            for_ [("listing", listingPath, False), ("public artifact", artifactPath, False), ("managed private artifact", artifactPath, True)] $ \(route, path, managed) ->
+            for_ [("listing", listingPath), ("public artifact", artifactPath)] $ \(route, path) ->
                 it (ecosystem <> " " <> route <> " keeps its refusal " <> ending) $ do
                     lookups <- newIORef (0 :: Int)
-                    stateReads <- newIORef (0 :: Int)
                     testWithApplication (pure (countingUpstream lookups upstreamApp)) $ \port -> withSweeper $ \deadlines -> do
                         (metrics, decisions) <- recordingMetricsPort
                         gate <- newServeAdmissionTuned deadlines 1 0 0
@@ -321,16 +317,13 @@ overflowRouteSpec = describe "overflow refusal through ecosystem routes" $
                             origin = loopbackRegistryUrl ("http://localhost:" <> show port)
                         rt <- testServeRuntimeWith deadlines admission metrics
                         prepared <- prepare inertRuleDeps allowPolicy
-                        view <- mirrorViewWith pypiStateFormat pypiMirrorDocuments (stateTarget "http://private.test/") (\_ _ -> modifyIORef' stateReads (+ 1) >> throwIO MissingFixtureResponse)
                         let unexpected = throwIO MissingFixtureResponse
                             base =
                                 if ecosystem == "npm"
                                     then npmServeDeps Nothing origin NoMirrorWrite prepared (pure fixedNow)
                                     else pypiServeDeps Nothing origin NoMirrorWrite prepared (pure fixedNow)
                             deps =
-                                (withPrivateBaseUrl (if managed then Just origin else Nothing) base)
-                                    { pdMirrorState = if managed then Just view else Nothing
-                                    }
+                                withPrivateBaseUrl Nothing base
                             binding = (mountUnder credential deps){bindingRouter = router}
                         case router methodGet [] path of
                             RouteAction contract (RunPipeline _ action) -> do
@@ -350,4 +343,3 @@ overflowRouteSpec = describe "overflow refusal through ecosystem routes" $
                             _ -> expectationFailure "fixture did not select a pipeline route"
                         decisions `shouldReturn` [Unavailable]
                         readIORef lookups `shouldReturn` 0
-                        readIORef stateReads `shouldReturn` 0

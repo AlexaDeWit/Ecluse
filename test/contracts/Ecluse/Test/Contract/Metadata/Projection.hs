@@ -25,7 +25,7 @@ import Ecluse.Test.Support (expectRight)
 data MetadataFraming
     = -- | A document owns one envelope and one reported identity.
       SingleDocument
-    | -- | Every record owns its identity. Invalid records must leave explicit evidence.
+    | -- | Every record owns its identity. Invalid records must leave explicit evidence, and a body with no readable one fails.
       RecordStream
     | -- | The request binds identity. A header frames records that carry no package name.
       CallerBoundRecords
@@ -80,7 +80,7 @@ callerBoundProjectionContract provider bound = describe "caller-bound metadata p
 metadataProjectionContract :: Text -> ProjectionDriver -> Spec
 metadataProjectionContract provider driver = describe "shared metadata projection" $ do
     contractExample "malformed" "rejects malformed input on full and selected reads" $
-        projectionFailureLaw driver MetadataUndecodable "{not json"
+        projectionRefusalLaw driver MetadataUndecodable "{not json"
     contractExample "missing-name" "rejects a missing identity on full and selected reads" $
         projectionFailureLaw driver MetadataUndecodable (projectionMissingName driver)
     contractExample "name-mismatch" "rejects another package's identity on full and selected reads" $
@@ -131,6 +131,13 @@ projectionCountAndSelectionContract provider driver = do
     selected = projectSelected driver
     versions = projectionVersions driver
     document = projectionDocument driver (projectionPackageName driver) versions
+
+-- | A body no framing can read is a failed read on every leg, never a document without versions.
+projectionRefusalLaw :: ProjectionDriver -> MetadataError -> ByteString -> Expectation
+projectionRefusalLaw driver failure bytes = do
+    void <$> projectFull driver defaultLimits bytes `shouldReturn` Left failure
+    for_ (projectionVersions driver) $ \version ->
+        void <$> projectSelected driver defaultLimits version bytes `shouldReturn` Left failure
 
 -- | Invalid native records admit nothing and leave evidence. Single documents retain their exact failure.
 projectionFailureLaw :: ProjectionDriver -> MetadataError -> ByteString -> Expectation

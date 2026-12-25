@@ -162,6 +162,7 @@ publicOutcome originStatus = withSweeper $ \deadlines -> do
                         , arFile = unsafeFilename "ecluse-fixture-root-1.0.0.gem"
                         , arRespond = respond . responseToWai contract
                         }
+                    Nothing
                 )
         requestCount <- readIORef requests
         (response,,,,archive,requestCount) <$> readIORef observations <*> pure (mapMaybe lineMessage (T.lines logged)) <*> readIORef attempts

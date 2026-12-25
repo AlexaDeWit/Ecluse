@@ -1,7 +1,6 @@
 -- SPDX-FileCopyrightText: 2026 Alexandra de Wit
 --
 -- SPDX-License-Identifier: MIT
-{-# LANGUAGE PatternSynonyms #-}
 
 -- | Native documents and independent response readers for the shared serving laws.
 module Ecluse.Server.Pipeline.ServingDriver (
@@ -15,7 +14,6 @@ module Ecluse.Server.Pipeline.ServingDriver (
 ) where
 
 import Codec.Compression.GZip qualified as GZip
-import Control.Monad (foldM)
 import Data.Aeson (Value (Array, Object, String), encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -33,42 +31,25 @@ import Network.Wai.Test (SResponse (..))
 
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI))
-import Ecluse.Core.Mirror.State (StateRead (..), extendProjectRecord, stateTarget)
-import Ecluse.Core.Mirror.State.Internal (StateRevision (..), retainVerifiedIdentity)
-import Ecluse.Core.Package (mkPackageName)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataRead))
-import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterMetadata))
-import Ecluse.Core.Registry.CachedDocument (cargoCached)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoMirrorDocuments, cargoStateFormat, pattern CargoMirrorRead)
-import Ecluse.Core.Registry.Metadata (VersionDoc (..), VersionRead (..))
-import Ecluse.Core.Registry.Metadata.Fetch.Preparation (prepareVersion)
-import Ecluse.Core.Registry.MirrorUpload (checkedMirrorInventory, inventoryFiles, verifyMirrorBytes)
+import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter)
 import Ecluse.Core.Registry.Npm.Adapter (npmAdapter)
-import Ecluse.Core.Registry.Origin (OriginClient, originClient)
 import Ecluse.Core.Registry.PyPI.Adapter (pypiAdapter)
 import Ecluse.Core.Rules (PreparedRule, prepare)
-import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Security.Egress (RegistryUrl)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Context (PackumentDeps (..))
 import Ecluse.Core.Server.Encoding (CodingChoice (ServeCoding), ContentCoding (GzipCoding), MetadataCompression (GzipWhenAccepted), chooseCoding, gzipEncodingHeader)
-import Ecluse.Core.Server.MirrorView (MirrorView)
 import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
-import Ecluse.Core.Version (mkVersion)
 import Ecluse.Server.Pipeline.TestSupport (Upstream (upApp), newTestEnvWithQueue, packument, proxyApplication, publishedDaysAgo, recordingApplication, requestAt, seenArtifactMethods, withUpstreams)
 import Ecluse.Test.Contract.Serving (OriginFault (..), ServingDriver (..), ServingFaults (..), ServingRelease (..), ServingResponse (..), ServingSession (..), ServingSetup (..))
-import Ecluse.Test.Deadline (untracedClient)
 import Ecluse.Test.Json (fieldAt, textAtPath)
-import Ecluse.Test.Mirror.State (mirrorViewWith)
 import Ecluse.Test.Package (hexSha256Of, sriSha256Of)
-import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Registry.Cargo.Fixtures qualified as Cargo
 import Ecluse.Test.Registry.Cargo.Reference qualified as Reference
 import Ecluse.Test.Registry.Npm (VersionSpec (..), versionSpec, versionValue)
 import Ecluse.Test.Rules (atDefaultPrecedence, inertRuleDeps)
 import Ecluse.Test.Server.Mount (requiredAdapter, serveDepsFor)
-import Ecluse.Test.Support (expectRight)
 import Ecluse.Test.Wai (closedResponse, decodedBody, localhost, selfBaseUrl)
 
 -- | npm's native JSON and tarball paths.
@@ -287,12 +268,10 @@ cargoDriver =
         withRecordedOrigins (cargoArtifact . releaseVersion) (privateReleases <> publicReleases) (faulted (privateFault faults) (cargoUpstream privateReleases)) (faulted (publicFault faults) (cargoUpstream publicReleases)) $ \artifactMethods privatePort publicPort deadlines manager -> do
             adapter <- requiredAdapter Cargo
             let publicUrl = loopbackRegistryUrl (localhost publicPort)
-                origin = originClient defaultLimits (untracedClient manager deadlines) publicUrl Nothing
-            view <- cargoManagedView adapter origin (localhost privatePort) privateReleases publicReleases
             use $ \setup -> do
                 env <- newTestMemoryQueue >>= \queue -> newTestEnvWithQueue deadlines queue manager
                 deps <- setupDeps setup (serveDepsFor adapter (configuredPrivate faults privatePort) publicUrl NoMirrorWrite)
-                let app = proxyApplication Cargo env deps{pdMountBaseUrl = "http://ecluse.test/cargo", pdMirrorState = Just view}
+                let app = proxyApplication Cargo env deps{pdMountBaseUrl = "http://ecluse.test/cargo"}
                     request method path headers = cargoObservation method <$> requestAt method ("/cargo" <> path) Wai.defaultRequest{Wai.requestHeaders = headers} app
                 pure
                     ServingSession
@@ -310,23 +289,3 @@ cargoUpstream releases request respond
     | Just release <- find ((== rawPathInfo request) . cargoArtifact . releaseVersion) releases =
         respond (artifactResponse (Wai.requestHeaders request) (releaseBytes release))
     | otherwise = respond (responseLBS status404 [] "")
-
-cargoManagedView :: RegistryAdapter -> OriginClient -> Text -> [ServingRelease] -> [ServingRelease] -> IO MirrorView
-cargoManagedView adapter origin targetUrl private public = do
-    record <- foldM copy Nothing copies
-    mirrorViewWith cargoStateFormat cargoMirrorDocuments target (\_ _ -> pure (Right (maybe StateAbsent (StateLoaded (StateRevision target name "complete")) record)))
-  where
-    target = stateTarget targetUrl
-    name = mkPackageName Cargo Nothing "thing"
-    copies = [release | release <- public, releaseHasIntegrity release, any (sameIdentity release) private]
-    sameIdentity publicRelease privateRelease = releaseVersion publicRelease == releaseVersion privateRelease && releaseBytes publicRelease == releaseBytes privateRelease && releaseHasIntegrity privateRelease
-    copy previous release = do
-        let version = mkVersion Cargo (releaseVersion release)
-        result <- expectRight =<< prepareVersion (metadataRead (adapterMetadata adapter)) passthroughTracingPort origin name version
-        doc <- maybe (fail "completed fixture has no admitted source version") pure (vrVersion result)
-        source <- maybe (fail "completed fixture has no native source records") pure (vdRaw doc >>= snd cargoCached)
-        inventory <- expectRight (checkedMirrorInventory name version doc (CargoMirrorRead source))
-        expected <- expectRight (extendProjectRecord cargoStateFormat defaultLimits target inventory previous)
-        let file :| _ = inventoryFiles inventory
-        verified <- expectRight (verifyMirrorBytes file (releaseBytes release))
-        Just <$> expectRight (retainVerifiedIdentity version verified expected)

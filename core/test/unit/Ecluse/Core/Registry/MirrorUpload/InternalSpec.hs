@@ -18,7 +18,7 @@ import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Package (Artifact (..), CoreMetadata (MetadataAvailable), Hash, HashAlg (SHA1, SHA256, SHA512, SRI), PackageDetails (..), hashAlg, hashValue, mkPackageName, renderHashAlg)
 import Ecluse.Core.Package.Entry (EntryKey (ArrayEntry, RecordEntry))
 import Ecluse.Core.Registry (PublishFault (PublishSourceUnavailable))
-import Ecluse.Core.Registry.CachedDocument (cargoCached, pypiSimpleCached)
+import Ecluse.Core.Registry.CachedDocument (pypiSimpleCached)
 import Ecluse.Core.Registry.Cargo.Document (cargoDocument, cargoRecords)
 import Ecluse.Core.Registry.Cargo.Mirror (cargoReadFormat, pattern CargoMirrorRead)
 import Ecluse.Core.Registry.Metadata (VersionDoc (..))
@@ -27,7 +27,7 @@ import Ecluse.Core.Registry.Npm.Mirror (npmReadFormat, pattern NpmMirrorRead)
 import Ecluse.Core.Registry.PyPI.Document (simpleDocument, simpleEnvelope, simpleFiles)
 import Ecluse.Core.Registry.PyPI.Mirror (pypiReadFormat, pattern PyPIMirrorRead)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (GemDocument))
-import Ecluse.Core.Registry.RubyGems.Mirror (rubyGemsReadFormat, pattern RubyGemsMirrorRead)
+import Ecluse.Core.Registry.RubyGems.Mirror (pattern RubyGemsMirrorRead)
 import Ecluse.Test.Package (hexSha256Of, hexSha512Of, npmVersion, pypiVersion, sampleArtifact, sampleDetails, sriSha256Of, unsafeHash, unscopedNpm, unscopedPyPI, validSha1)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestRecord)
 import Ecluse.Test.Registry.Cargo.Publish (cargoSourceVersion)
@@ -36,11 +36,6 @@ import Ecluse.Test.Support (expectRight)
 spec :: Spec
 spec = do
     describe "adapter-declared read formats" $ do
-        it "pairs each format's restored document with the same fields" $ do
-            pairedAgain npmReadFormat npmFields
-            pairedAgain pypiReadFormat (simpleDocument mempty [(ArrayEntry 0, object ["filename" .= wheelName])])
-            pairedAgain cargoReadFormat (cargoDocument [(RecordEntry 7, cargoTestRecord "1.0.0")])
-            pairedAgain rubyGemsReadFormat gemFields
         it "matches each format's fields only through its own pattern" $
             for_ (zip [0 :: Int ..] readSamples) $ \(index, readData) ->
                 [match readData | match <- readMatchers] `shouldBe` [position == index | position <- [0 .. length readMatchers - 1]]
@@ -56,9 +51,9 @@ spec = do
             let npmDetails = sampleDetails (unscopedNpm "demo") (npmVersion "1.0.0")
                 pypiDetails = sampleDetails (unscopedPyPI "demo") (pypiVersion "1")
             for_ [(pypiDetails, NpmMirrorRead npmFields), (npmDetails, PyPIMirrorRead (simpleDocument mempty [])), (npmDetails, CargoMirrorRead (cargoDocument [])), (npmDetails, RubyGemsMirrorRead gemFields)] $ \(details, readData) ->
-                restoreMirrorFragment details readData `shouldBe` Left (PublishSourceUnavailable "the source fields belong to another ecosystem")
-    describe "Cargo durable source facts" $ do
-        it "preserves the exact row, coordinate, filename and checksum in a selected fragment" $ do
+                validatedMirrorFiles details readData `shouldBe` Left (PublishSourceUnavailable "the source fields belong to another ecosystem")
+    describe "Cargo paired source facts" $ do
+        it "preserves the exact row, coordinate, filename and checksum in a paired inventory" $ do
             let row = cargoTestRecord "1.0.0"
                 document = cargoDocument [(RecordEntry 7, row)]
             doc <- cargoSourceVersion row
@@ -75,23 +70,21 @@ spec = do
             case inventoryReadData inventory of
                 CargoMirrorRead kept -> cargoRecords kept `shouldBe` [(RecordEntry 7, row)]
                 _ -> expectationFailure "expected Cargo source fields"
-            fragment <- maybe (fail "missing Cargo fragment") pure (splitMirrorInventory (Set.singleton "fixture-1.0.0.crate") inventory)
-            uncurry restoreMirrorFragment fragment `shouldBe` Right (inventoryFiles inventory)
-            snd cargoCached (mirrorReadDocument (snd fragment)) `shouldBe` Just document
+            validatedMirrorFiles admitted (inventoryReadData inventory) `shouldBe` Right (inventoryFiles inventory)
         it "refuses foreign ecosystems, mismatched coordinates and multiple source claims" $ do
             let row = cargoTestRecord "1.0.0"
                 pairedSource = CargoMirrorRead (cargoDocument [(RecordEntry 7, row)])
             doc <- cargoSourceVersion row
             let admitted = vdDetails doc
                 artifact :| _ = pkgArtifacts admitted
-            restoreMirrorFragment admitted{pkgName = unscopedPyPI "fixture"} pairedSource
+            validatedMirrorFiles admitted{pkgName = unscopedPyPI "fixture"} pairedSource
                 `shouldBe` Left (PublishSourceUnavailable "the source fields belong to another ecosystem")
             for_ [RecordEntry (-1), RecordEntry 8, ArrayEntry 7] $ \key ->
-                restoreMirrorFragment admitted (CargoMirrorRead (cargoDocument [(key, row)]))
+                validatedMirrorFiles admitted (CargoMirrorRead (cargoDocument [(key, row)]))
                     `shouldBe` Left (PublishSourceUnavailable "Cargo source coordinate disagrees with its artifact")
             for_ [CargoMirrorRead (cargoDocument []), CargoMirrorRead (cargoDocument [(RecordEntry 7, row), (RecordEntry 8, row)]), CargoMirrorRead (cargoDocument [(RecordEntry 7, Null)])] $ \source ->
-                restoreMirrorFragment admitted source `shouldBe` Left (PublishSourceUnavailable "Cargo requires exactly one paired source row and archive")
-            restoreMirrorFragment admitted{pkgArtifacts = artifact :| [artifact]} pairedSource
+                validatedMirrorFiles admitted source `shouldBe` Left (PublishSourceUnavailable "Cargo requires exactly one paired source row and archive")
+            validatedMirrorFiles admitted{pkgArtifacts = artifact :| [artifact]} pairedSource
                 `shouldBe` Left (PublishSourceUnavailable "Cargo requires exactly one paired source row and archive")
         it "refuses changed native identity, digest and policy facts against the original admission" $ do
             let row = cargoTestRecord "1.0.0"
@@ -102,16 +95,16 @@ spec = do
             case row of
                 Object fields -> do
                     for_ [("name", String "another", "Cargo source identity disagrees with the admitted version"), ("vers", String "1.0.1", "Cargo source identity disagrees with the admitted version"), ("cksum", String (hexSha256Of "different"), "Cargo source archive identity disagrees with its artifact"), ("pubtime", String "2026-01-01T00:00:00Z", "Cargo source policy facts disagree with the admitted version"), ("yanked", Bool True, "Cargo source policy facts disagree with the admitted version")] $ \(key, value, reason) ->
-                        restoreMirrorFragment admitted (CargoMirrorRead (cargoDocument [(RecordEntry 7, Object (KeyMap.insert key value fields))]))
+                        validatedMirrorFiles admitted (CargoMirrorRead (cargoDocument [(RecordEntry 7, Object (KeyMap.insert key value fields))]))
                             `shouldBe` Left (PublishSourceUnavailable reason)
                     for_ ["name", "vers", "cksum"] $ \key ->
-                        restoreMirrorFragment admitted (CargoMirrorRead (cargoDocument [(RecordEntry 7, Object (KeyMap.delete key fields))]))
+                        validatedMirrorFiles admitted (CargoMirrorRead (cargoDocument [(RecordEntry 7, Object (KeyMap.delete key fields))]))
                             `shouldBe` Left (PublishSourceUnavailable ("invalid Cargo field: " <> Key.toText key))
                 _ -> expectationFailure "expected a Cargo row object"
-            restoreMirrorFragment admitted{pkgArtifacts = artifact{artFilename = "another-1.0.0.crate"} :| []} source
+            validatedMirrorFiles admitted{pkgArtifacts = artifact{artFilename = "another-1.0.0.crate"} :| []} source
                 `shouldBe` Left (PublishSourceUnavailable "Cargo source archive identity disagrees with its artifact")
             for_ [artifact{artCoreMetadata = Just (MetadataAvailable True)}, artifact{artSize = Just 1}] $ \changed ->
-                restoreMirrorFragment admitted{pkgArtifacts = changed :| []} source
+                validatedMirrorFiles admitted{pkgArtifacts = changed :| []} source
                     `shouldBe` Left (PublishSourceUnavailable "Cargo source policy facts disagree with the admitted version")
 
     it "retains every wheel and sdist in the paired version" $ do
@@ -131,20 +124,6 @@ spec = do
 
     it "refuses duplicate filenames that assert different bytes" $
         sourceInventory (wheel :| [(ArrayEntry 2, wheelName, "https://files.example/other", "different")]) `shouldSatisfy` isLeft
-
-    it "keeps original source coordinates when selecting a newly owned fragment" $ do
-        inventory <- expectRight (sourceInventory (wheel :| [sdist]))
-        (details, raw) <- maybe (fail "missing fragment") pure (splitMirrorInventory (Set.singleton sdistName) inventory)
-        map artFilename (toList (pkgArtifacts details)) `shouldBe` [sdistName]
-        case raw of
-            PyPIMirrorRead document -> map fst (simpleFiles document) `shouldBe` [ArrayEntry 7]
-            _ -> expectationFailure "expected PyPI source fields"
-        restored <- expectRight (restoreMirrorFragment details raw)
-        map (artFilename . expectedArtifact) (toList restored) `shouldBe` [sdistName]
-
-    it "does not create an empty fragment" $ do
-        inventory <- expectRight (sourceInventory (wheel :| []))
-        splitMirrorInventory Set.empty inventory `shouldBe` Nothing
 
     it "selects the exact supported entries when the raw source also contains excluded files" $ do
         inventory <- expectRight (sourceInventory (wheel :| [sdist]))
@@ -174,7 +153,7 @@ spec = do
                 map fst (simpleFiles document) `shouldBe` [ArrayEntry 0]
                 let doc = VersionDoc admitted (Just (fst pypiSimpleCached document))
                 checkedMirrorInventory (pkgName admitted) (pkgVersion admitted) doc readData `shouldBe` Left refusal
-                restoreMirrorFragment admitted readData `shouldBe` Left refusal
+                validatedMirrorFiles admitted readData `shouldBe` Left refusal
             _ -> expectationFailure "expected PyPI source fields"
 
     it "refuses a changed companion declaration with the admitted digest and coordinate" $ do
@@ -190,14 +169,14 @@ spec = do
                         readData = PyPIMirrorRead changed
                         doc = VersionDoc admitted (Just (fst pypiSimpleCached changed))
                     checkedMirrorInventory (pkgName admitted) (pkgVersion admitted) doc readData `shouldBe` Left refusal
-                    restoreMirrorFragment admitted readData `shouldBe` Left refusal
+                    validatedMirrorFiles admitted readData `shouldBe` Left refusal
             _ -> expectationFailure "expected one PyPI source file object"
 
-    it "rejects a fragment carrying an undeclared source entry" $ do
+    it "rejects source fields carrying an undeclared entry" $ do
         inventory <- expectRight (sourceInventory (wheel :| [sdist]))
         let firstArtifact :| _ = pkgArtifacts (inventoryDetails inventory)
             reduced = (inventoryDetails inventory){pkgArtifacts = firstArtifact :| []}
-        restoreMirrorFragment reduced (inventoryReadData inventory) `shouldSatisfy` isLeft
+        validatedMirrorFiles reduced (inventoryReadData inventory) `shouldSatisfy` isLeft
 
     it "refuses altered bytes before a writer value exists" $ do
         inventory <- expectRight (sourceInventory (wheel :| []))
@@ -224,24 +203,33 @@ spec = do
         inventory <- expectRight (sourceInventory (wheel :| []))
         let file :| _ = inventoryFiles inventory
             target = (expectedArtifact file){artUrl = "https://private.example/wheel"}
-        expectedTargetMatchesWith file Nothing target `shouldBe` True
-        expectedTargetMatchesWith file Nothing target{artHashes = []} `shouldBe` False
-        expectedTargetMatchesWith file Nothing target{artHashes = [unsafeHash SHA1 validSha1]} `shouldBe` False
-        expectedTargetMatchesWith file Nothing target{artHashes = [unsafeHash SHA256 (hexSha256Of "other")]} `shouldBe` False
+        expectedTargetMatchesWith file [] target `shouldBe` True
+        expectedTargetMatchesWith file [] target{artHashes = []} `shouldBe` False
+        expectedTargetMatchesWith file [] target{artHashes = [unsafeHash SHA1 validSha1]} `shouldBe` False
+        expectedTargetMatchesWith file [] target{artHashes = [unsafeHash SHA256 (hexSha256Of "other")]} `shouldBe` False
 
     it "proves a SHA-512 source against a SHA-256 target using only the digest computed from verified bytes" $ do
         inventory <- expectRight (sourceInventoryWith (\bytes -> [unsafeHash SHA512 (hexSha512Of bytes), unsafeHash SHA256 (hexSha256Of "unverified weaker claim")]) (wheel :| []))
         let file :| _ = inventoryFiles inventory
             target = (expectedArtifact file){artHashes = [unsafeHash SHA256 (hexSha256Of "wheel")]}
         verified <- expectRight (verifyMirrorBytes file "wheel")
-        expectedTargetMatchesWith file Nothing target `shouldBe` False
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target `shouldBe` True
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel")]} `shouldBe` True
-        targetIdentityConflict file (Just (verifiedTargetHash verified)) target{artHashes = []} `shouldBe` False
-        targetIdentityConflict file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` True
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel"), unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SRI (sriSha256Of "wheel")]} `shouldBe` True
-        expectedTargetMatchesWith file (Just (verifiedTargetHash verified)) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+        expectedTargetMatchesWith file [] target `shouldBe` False
+        expectedTargetMatchesWith file (verifiedDigests verified) target `shouldBe` True
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel")]} `shouldBe` True
+        targetIdentityConflict file (verifiedDigests verified) target{artHashes = []} `shouldBe` False
+        targetIdentityConflict file (verifiedDigests verified) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` True
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SHA512 (hexSha512Of "wheel"), unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SRI (sriSha256Of "wheel")]} `shouldBe` True
+        expectedTargetMatchesWith file (verifiedDigests verified) target{artHashes = [unsafeHash SHA256 (hexSha256Of "changed bytes")]} `shouldBe` False
+
+    it "proves a SHA-256 source against a SHA-512 target using only the digest computed from verified bytes" $ do
+        inventory <- expectRight (sourceInventory (wheel :| []))
+        let file :| _ = inventoryFiles inventory
+            target = (expectedArtifact file){artHashes = [unsafeHash SHA512 (hexSha512Of "wheel")]}
+        verified <- expectRight (verifyMirrorBytes file "wheel")
+        expectedTargetMatchesWith file [] target `shouldBe` False
+        expectedTargetMatchesWith file (verifiedDigests verified) target `shouldBe` True
+        targetIdentityConflict file (verifiedDigests verified) target{artHashes = [unsafeHash SHA512 (hexSha512Of "changed bytes")]} `shouldBe` True
 
 npmFields :: Object
 npmFields = KeyMap.fromList [("name", String "demo"), ("version", String "1.0.0")]
@@ -260,10 +248,6 @@ readMatchers =
     , \case CargoMirrorRead _ -> True; _ -> False
     , \case RubyGemsMirrorRead _ -> True; _ -> False
     ]
-
--- | The document a format restores reads back as the same fields, so a pairing check accepts it.
-pairedAgain :: (Eq a, Show a) => MirrorReadFormat a -> a -> Expectation
-pairedAgain format fields = mrfPaired format (mrfDocument format fields) `shouldBe` Just fields
 
 wheelName, sdistName :: Text
 wheelName = "demo-1.0-py3-none-any.whl"

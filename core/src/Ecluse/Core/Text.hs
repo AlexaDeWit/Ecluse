@@ -10,6 +10,7 @@ module Ecluse.Core.Text (
     nonBlank,
     stripTrailingSlash,
     joinUrlPath,
+    resolveReference,
     urlFilename,
     urlFilenameComponent,
     isSafeComponent,
@@ -54,6 +55,31 @@ stripTrailingSlash = T.dropWhileEnd (== '/')
 -- | Join a URL base and an already-encoded path with exactly one slash, whatever trailing slashes the base writes. It appends the path verbatim, and neither encodes nor validates it.
 joinUrlPath :: Text -> Text -> Text
 joinUrlPath b path = stripTrailingSlash b <> "/" <> path
+
+{- | Resolve a relative reference against the URL of the document that wrote it, as RFC 3986 section 5 does for a path.
+An absolute URL, a scheme-relative one and a bare query or fragment come back as written, for the caller to judge.
+-}
+resolveReference :: Text -> Text -> Text
+resolveReference document reference
+    | hasScheme || "//" `T.isPrefixOf` reference || T.null path = reference
+    | "/" `T.isPrefixOf` path = root <> withoutDots path <> suffix
+    | otherwise = root <> withoutDots (directory <> path) <> suffix
+  where
+    -- Read first and alone, since nearly every index writes absolute URLs.
+    hasScheme = T.any (== ':') (T.takeWhile (\ch -> ch /= '/' && not (endsPath ch)) reference)
+    (path, suffix) = T.break endsPath reference
+    (scheme, afterScheme) = T.breakOnEnd "://" (T.takeWhile (not . endsPath) document)
+    (authority, documentPath) = T.break (== '/') afterScheme
+    root = scheme <> authority
+    directory = if T.null documentPath then "/" else T.dropWhileEnd (/= '/') documentPath
+    endsPath ch = ch == '?' || ch == '#'
+
+    -- A segment that climbs past the root stays there.
+    withoutDots = T.intercalate "/" . ("" :) . reverse . foldl' climb [] . drop 1 . T.splitOn "/"
+    climb kept = \case
+        "." -> kept
+        ".." -> drop 1 kept
+        segment -> segment : kept
 
 -- | The final URL path component, preserving its encoded spelling without query or fragment. Both the raw and once-decoded component must pass 'isSafeComponent', with valid decoded UTF-8.
 urlFilename :: Text -> Maybe Text

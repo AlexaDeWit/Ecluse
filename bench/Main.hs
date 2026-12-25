@@ -16,7 +16,6 @@ import Ecluse.Core.DigestBench qualified as DigestBench
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems), ecosystemName)
 import Ecluse.Core.MergeBench qualified as MergeBench
 import Ecluse.Core.MetadataGzipBench qualified as MetadataGzipBench
-import Ecluse.Core.MirrorReadBench qualified as MirrorReadBench
 import Ecluse.Core.Package (infoVersions)
 import Ecluse.Core.PackedBench qualified as PackedBench
 import Ecluse.Core.Registry.SweepBench qualified as SweepBench
@@ -41,7 +40,6 @@ import Test.Tasty.HUnit (testCase, (@?=))
 main :: IO ()
 main = do
     ecosystems <- ecosystemBenches
-    mirrorReads <- MirrorReadBench.benchmarks
     cacheBenchmarks <- CacheBench.benchmarks
     packed <- traverse PackedBench.benchmarks ecosystems
     digests <- DigestBench.benchmarks ecosystems
@@ -52,7 +50,7 @@ main = do
                 defaultMain
                     [ bgroup
                         (toString tierName)
-                        (map fullBenchmarkContract ecosystems <> coldReads <> digests <> gzipped <> packed <> advisoryRules <> [StreamBench.benchmarks, cacheBenchmarks, mirrorReads])
+                        (map fullBenchmarkContract ecosystems <> coldReads <> digests <> gzipped <> packed <> advisoryRules <> [StreamBench.benchmarks, cacheBenchmarks])
                     , testGroup "synthetic generators" (map generatorTests ecosystems)
                     , dredgerScale
                     ]

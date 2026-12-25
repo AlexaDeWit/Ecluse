@@ -6,6 +6,7 @@
 module Ecluse.Core.Registry.RubyGems.Archive.YamlSpec (spec) where
 
 import Data.Aeson (Value (String), eitherDecodeStrict', toJSON)
+import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Test.Hspec
 
@@ -28,9 +29,11 @@ spec = describe "inert bounded gem YAML" $ do
         decoded <- readFileBS "test/fixtures/rubygems/aliases.json" >>= expectRight . eitherDecodeStrict'
         plainValue value `shouldBe` decoded
     it "refuses cycles, forward aliases, duplicate keys, merge keys and unknown tags" $
-        for_ ["--- &a [*a]", "--- [*missing]", "--- {name: one, name: two}", "--- {a: &a {}, b: {<<: *a}}", "--- !ruby/object:Kernel {}", "--- one\n--- two", "--- [unterminated"] $ \bytes -> do
+        for_ ["--- &a [*a]", "--- [*missing]", "--- {name: one, name: two}", "--- {a: &a {}, b: {<<: *a}}", "--- !ruby/object:Kernel {}", "--- one\n--- two", "--- [unterminated", "--- {? " <> BS.replicate 1025 97 <> " : b}"] $ \bytes -> do
             result <- decode defaultLimits bytes
             result `shouldSatisfy` isLeft
+    it "accepts a key of 1 KiB" $
+        decode defaultLimits ("--- {? " <> BS.replicate 1024 97 <> " : b}") >>= (`shouldSatisfy` isRight)
     it "refuses the reached depth, node, byte and alias-work bounds" $ do
         decode defaultLimits{maxNestingDepth = 1} "--- [[[one]]]" >>= (`shouldSatisfy` isLeft)
         decode defaultLimits{maxMetadataBytes = 32} "--- [one, two, three, four]" >>= (`shouldSatisfy` isLeft)

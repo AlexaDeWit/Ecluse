@@ -11,7 +11,7 @@ import Hedgehog.Range qualified as Range
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog)
 
-import Ecluse.Core.Server.MemoryModel (chargeForResident, expandWireBytes, expandWireBytesInteger, saturatingCharge)
+import Ecluse.Core.Server.MemoryModel (chargeForResident, expandWireBytes, saturatingCharge)
 
 spec :: Spec
 spec = do
@@ -20,10 +20,8 @@ spec = do
 
 residentSpec :: Spec
 residentSpec = describe "chargeForResident" $ do
-    it "preserves ordinary expansion while retaining overflow-sized state terms" $ do
+    it "expands compact bytes by the resident ratio" $
         expandWireBytes 331 `shouldBe` 2482
-        expandWireBytesInteger 331 `shouldBe` 2482
-        expandWireBytesInteger (toInteger (maxBound :: Int)) `shouldSatisfy` (> toInteger (maxBound :: Int))
 
     it "charges the fewest compact bytes whose expansion covers the heap bytes" $
         hedgehog $ do

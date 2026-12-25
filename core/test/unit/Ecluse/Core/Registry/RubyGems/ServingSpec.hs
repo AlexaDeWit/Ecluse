@@ -27,8 +27,8 @@ import Ecluse.Test.Snapshot (digestOf)
 import Ecluse.Test.Support (expectRight)
 
 spec :: Spec
-spec = describe "Ruby native winning-source assembly" $ do
-    it "retains physical order and platform rows from the winning source only" $ do
+spec = describe "Ruby native assembly" $ do
+    it "retains physical order and platform rows from the describing source only" $ do
         name <- expectRight (projectName "ecluse-fixture-platform")
         bytes <- BS.readFile "test/fixtures/rubygems/info/ecluse-fixture-platform"
         trusted <- expectRight =<< heldManifest (gemReadWith (const pass) (const pass) "https://private.test") defaultLimits "https://private.test" name [bytes]
@@ -39,7 +39,7 @@ spec = describe "Ruby native winning-source assembly" $ do
         document <- expectRight (maybeToRight ("missing Ruby document" :: Text) (snd rubyGemsCached served))
         map (unGemPlatform . coordinatePlatform . grCoordinate) (gemRows document) `shouldBe` ["ruby", "java", "x86_64-linux-musl", "arm64-darwin"]
         map (renderVersion . coordinateVersion . grCoordinate) (gemRows document) `shouldBe` replicate 4 "1.0.0"
-        let mismatched = Map.insert 0 (Snapshot (digestOf "different snapshot") (manifestRaw trusted)) sources
+        let mismatched = Map.insert 1 (Snapshot (digestOf "different snapshot") (manifestRaw public)) sources
         emptyDocument <- expectRight (maybeToRight ("missing Ruby document" :: Text) (snd rubyGemsCached (assembleRubyGemsDocument "https://proxy.test" mismatched plan Nothing)))
         gemRows emptyDocument `shouldBe` []
     it "serialises the exact admitted native Compact Index rows" $ do

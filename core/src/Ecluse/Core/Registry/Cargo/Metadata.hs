@@ -63,7 +63,7 @@ cargoReadWith fullPay selectedPay discovery =
             , erFinishFull = \limits _ _ -> finishCargoFull limits
             , erRetainedEntries = const noRetainedEntries
             , erWalkSelected = \limits name version -> readCargoIndexCharged selectedPay discovery limits name (SelectedRead version)
-            , erFinishSelected = \limits _ _ -> finishSelectedVersion cargoIndexInfo (\version result -> selectCargoVersionDoc version (cargoIndexDocument result)) limits
+            , erFinishSelected = \limits _ _ -> finishSelectedVersion cargoIndexInfo (const False) (\version result -> selectCargoVersionDoc version (cargoIndexDocument result)) limits
             }
 
 -- | Finish a complete native index walk.

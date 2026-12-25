@@ -10,6 +10,7 @@ module Ecluse.Test.Contract.Integration.Catalogue (
     cargoHttp,
     rubyGemsHttp,
     mirrorViewHttp,
+    codeArtifactModelHttp,
     egressHttp,
     originHttp,
     npmMetadataHttp,
@@ -19,8 +20,6 @@ module Ecluse.Test.Contract.Integration.Catalogue (
     workerSqs,
     pilotS3,
     advisorySyncS3,
-    mirrorStateS3Internal,
-    mirrorStateS3,
     advisoryExportS3,
     queueSqs,
     serverShutdownHttp,
@@ -49,6 +48,7 @@ integrationCatalogue =
             , Profile "integration/cargo" ["cargo"] ["wai"] ["metadata-read", "artifact-read", "serving"]
             , Profile "integration/pypi" ["pypi"] ["wai"] ["metadata-read", "artifact-read", "serving"]
             , Profile "integration/mirror-view" ["pypi", "cargo", "rubygems"] ["wai"] ["metadata-read", "artifact-read", "serving"]
+            , Profile "integration/codeartifact-model" ["npm", "pypi", "cargo", "rubygems"] ["wai"] ["metadata-read", "artifact-read", "serving", "mirror-worker"]
             , Profile "integration/egress" [] ["wai"] ["egress"]
             , Profile "integration/origin" ["npm"] ["wai"] ["origin"]
             , Profile "integration/npm-metadata" ["npm"] ["wai"] ["metadata-read", "serving"]
@@ -58,8 +58,6 @@ integrationCatalogue =
             , Profile "integration/worker" ["npm"] ["ministack"] ["queue-lease", "mirror-worker"]
             , Profile "integration/pilot" ["npm", "pypi"] ["ministack"] ["advisory-compilation", "advisory-publication"]
             , Profile "integration/advisory-sync" [] ["ministack"] ["advisory-sync"]
-            , Profile "integration/mirror-state-s3-internal" ["pypi"] ["ministack"] ["mirror-state"]
-            , Profile "integration/mirror-state-s3" ["pypi"] ["ministack"] ["mirror-state"]
             , Profile "integration/advisory-export" ["npm", "pypi"] ["ministack"] ["advisory-publication", "advisory-last-good"]
             , Profile "integration/queue-sqs" ["npm"] ["ministack"] ["queue-payload", "queue-lease", "queue-redelivery"]
             , Profile "integration/server-shutdown" [] ["wai"] ["server-shutdown"]
@@ -74,6 +72,7 @@ integrationCatalogue =
             , rubyGemsHttp
             , pypiHttp
             , mirrorViewHttp
+            , codeArtifactModelHttp
             , egressHttp
             , originHttp
             , npmMetadataHttp
@@ -83,8 +82,6 @@ integrationCatalogue =
             , workerSqs
             , pilotS3
             , advisorySyncS3
-            , mirrorStateS3Internal
-            , mirrorStateS3
             , advisoryExportS3
             , queueSqs
             , serverShutdownHttp
@@ -129,6 +126,16 @@ mirrorViewHttp =
         "integration/mirror-view"
         "mirror-view"
         ["metadata-read", "artifact-read", "serving"]
+        []
+        ["wai"]
+
+-- | Scheduling metadata for integration/codeartifact-model.
+codeArtifactModelHttp :: Group
+codeArtifactModelHttp =
+    expectedGroup
+        "integration/codeartifact-model"
+        "codeartifact-model"
+        ["metadata-read", "artifact-read", "serving", "mirror-worker"]
         []
         ["wai"]
 
@@ -219,26 +226,6 @@ advisorySyncS3 =
         "integration/advisory-sync"
         "advisory-sync"
         ["advisory-sync"]
-        ["docker"]
-        ["ministack"]
-
--- | Scheduling metadata for integration/mirror-state-s3-internal.
-mirrorStateS3Internal :: Group
-mirrorStateS3Internal =
-    expectedGroup
-        "integration/mirror-state-s3-internal"
-        "mirror-state-s3-internal"
-        ["mirror-state"]
-        ["docker"]
-        ["ministack"]
-
--- | Scheduling metadata for integration/mirror-state-s3.
-mirrorStateS3 :: Group
-mirrorStateS3 =
-    expectedGroup
-        "integration/mirror-state-s3"
-        "mirror-state-s3"
-        ["mirror-state"]
         ["docker"]
         ["ministack"]
 

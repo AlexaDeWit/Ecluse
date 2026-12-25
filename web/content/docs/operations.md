@@ -302,8 +302,7 @@ the life of the outage, cleared when the source recovers, so a mount with no mir
 same version on every public serve logs it once per outage. The record behind that bound holds
 4096 identities per ecosystem and forgets the oldest past that. A trusted read never logs it.
 The mirror worker records each skipped check once per successful re-admission.
-A job attempt can re-admit more than once as its expected inventory expands.
-Retries can also repeat this evidence, independently of the public gate's outage bound.
+Retries can repeat this evidence, independently of the public gate's outage bound.
 The evidence lives in that decision and in the log only, never in registry metadata, so its retention is the log's.
 
 A one-shot `ecluse pilot compile` using the same Prometheus port as a live Pilot can log a bind
@@ -658,12 +657,12 @@ The controls serve different purposes:
 | Cache budget | How much eligible metadata the selected provider retains locally |
 | Runtime heap ceiling | The heap limit applied to the process |
 
-The structural limit keys are `limits.maxVersionCount` and `limits.maxNestingDepth`. Multipart and
-mirror-state decoders use fixed internal ceilings, which no key sets. Archive and compression
+The structural limit keys are `limits.maxVersionCount` and `limits.maxNestingDepth`. The multipart
+decoder uses a fixed internal ceiling, which no key sets. Archive and compression
 decoders have no count, because their bytes and charges bound them, and a Marshal or YAML decode may
 do node work up to an eighth of `limits.maxMetadataBytes`. Served npm and PyPI listings have no
 count either: their bytes and per-entry memory floor bound them. The Dredger's store reads and a mirror
-worker's target probe without managed mirror state, which no memory floor charges, still count
+worker's npm target probe, which no memory floor charges, still count
 versions and files, and a PyPI artifact request's version read counts the files it keeps.
 
 A larger count bound lets more requests share public reads and wait for upstreams.
@@ -850,8 +849,8 @@ the document, so removing a document pin alone does not restore the automatic va
 |---|---|---|
 | `limits.maxResponseBytes: 12582912` | The old 12 MiB pin still refuses larger metadata after the upgrade | Remove the pin to adopt the shipped ingest ceiling, or retain it as an intentional policy |
 | A larger response pin used as a workaround | The declared ceiling still wins, including above the shipped default | Compare the effective ceiling and warning with your source sizes and process headroom |
-| An explicit `limits.maxVersionCount` pin | The pinned count still applies to Cargo and RubyGems listings, Dredger reads, unmanaged mirror target probes, PyPI version reads and mirror state, but no longer to served npm and PyPI listings | Remove an old pin to adopt the larger default, or keep the intended restriction |
-| An explicit `limits.maxArtifactCount` pin | The key is removed, and a config that sets it refuses at load. Multipart and mirror-state decoders use fixed internal ceilings, and archive, compression, Marshal and YAML decoders are bounded by their bytes and charges | Remove it from the document and the environment. No key replaces it |
+| An explicit `limits.maxVersionCount` pin | The pinned count still applies to Cargo and RubyGems listings, Dredger reads, npm mirror target probes and PyPI version reads, but no longer to served npm and PyPI listings | Remove an old pin to adopt the larger default, or keep the intended restriction |
+| An explicit `limits.maxArtifactCount` pin | The key is removed, and a config that sets it refuses at load. The multipart decoder uses a fixed internal ceiling, and archive, compression, Marshal and YAML decoders are bounded by their bytes and charges | Remove it from the document and the environment. No key replaces it |
 | An explicit `runtime.serveMaxInFlight` pin | The declared positive concurrency still wins, and it also sizes the memory gate's waiting room | Review it against the pod's cores and concurrent workload |
 | No explicit response or CPU pin | The new automatic controls apply | Compare boot output with `check-config` under the deployment's actual resources |
 
@@ -997,9 +996,9 @@ These counts reflect shipped request paths checked on 2026-10-18, and the Cargo 
 | Artifact or declared PyPI companion download | 1 public document unless the selected-version cache hits, plus 1 artifact or companion request | 0 public requests |
 | RubyGems gem download | 1 public document for each gem name the file name can parse as, usually one, plus 1 public document unless the selected-version cache hits, plus 1 gem request | 1 public document for each gem name the file name can parse as, and no public gem request |
 | RubyGems compact specification download | 1 public document for each gem name the file name can parse as, usually one, plus 1 specification request | The same public documents, and no public specification request |
-| Mirror copy pass | 1 public document unless npm finds a selected-version cache hit, plus files that need copying or verification and missing companions | No public read when the job confirms completion |
+| Mirror copy pass | 1 public document unless npm finds a selected-version cache hit, plus files that need copying or verification | None for npm, whose copy proves itself. 1 public document for the others |
 
-A successful admitted artifact GET can enqueue a separate mirror job. A companion request does not enqueue one. PyPI, Cargo, and RubyGems workers always read their own public document, because they need publication and source fields. PyPI workers copy the whole supported version, including its wheels, source distributions, and declared companions. RubyGems workers copy every platform gem of the version, each with its original compact specification. Completion passes and queue retries add requests.
+A successful admitted artifact GET can enqueue a separate mirror job. A companion request does not enqueue one. PyPI, Cargo, and RubyGems workers always read their own public document, because they need publication and source fields. PyPI workers copy the whole supported version, including its wheels and source distributions. RubyGems workers copy every platform gem of the version. Completion passes and queue retries add requests.
 
 First-party names never fall back to public registries. A private authorisation refusal or a failed private read also stops public fallback.
 

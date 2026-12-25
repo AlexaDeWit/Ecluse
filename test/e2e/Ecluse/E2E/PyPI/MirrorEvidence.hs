@@ -15,6 +15,9 @@ module Ecluse.E2E.PyPI.MirrorEvidence (
     canonicalVersion,
     mirrorCompleted,
     verifyDistribution,
+    verifyCompanion,
+    listedDigests,
+    viewDigests,
     publicProjectDiscovery,
     verifyPlatformInstallation,
     requestedDistribution,
@@ -69,6 +72,17 @@ listedYanks proxy project = do
         Bool False -> Nothing
         value -> Just value
 
+-- | Each listed file of the mirrored graph with its advertised digests, by filename.
+listedDigests :: E2E -> IO [(Text, [(Text, Maybe Value)])]
+listedDigests proxy = forM [mirrorRoot, mirrorDependency] $ \project -> (project,) . digests <$> servedListing proxy project
+
+-- | The same files and digests, out of a captured source view.
+viewDigests :: [(Text, Value, companions)] -> [(Text, [(Text, Maybe Value)])]
+viewDigests view = [(project, digests document) | (project, document, _) <- view]
+
+digests :: Value -> [(Text, Maybe Value)]
+digests document = sortOn fst [(filename, KeyMap.lookup "hashes" entry) | entry <- fileEntries document, Just (String filename) <- [KeyMap.lookup "filename" entry]]
+
 servedListing :: E2E -> Text -> IO Value
 servedListing proxy project = do
     (status, bytes) <- proxyGet proxy ("/pypi/simple/" <> project)
@@ -104,7 +118,7 @@ getUrl proxy url = case T.stripPrefix (e2eBaseUrl proxy) url of
     Nothing | "/" `T.isPrefixOf` url -> proxyGet proxy url
     Nothing -> fail ("proxy returned a foreign artifact URL: " <> toString url)
 
--- | Wait for physical completeness and the final durable worker proof.
+-- | Wait for physical completeness and the final worker proof.
 awaitWholeMirror :: E2E -> NativeTarget -> [Distribution] -> IO ()
 awaitWholeMirror proxy target distributions = do
     awaitTargetFiles target distributions `shouldReturn` True
@@ -131,7 +145,13 @@ verifyDistribution proxy entries distribution = do
     headResponse <- proxyHead proxy path
     Serving.artifactHeadCase headResponse
     lookup "Content-Length" (Serving.responseHeaders headResponse) `shouldBe` Just (encodeUtf8 (show (LBS.length bytes) :: Text))
+
+-- | Require the exact metadata companion of a listed wheel. A source archive has none.
+verifyCompanion :: E2E -> [(Text, Text)] -> Distribution -> IO ()
+verifyCompanion proxy entries distribution =
     when (".whl" `T.isSuffixOf` distributionFilename distribution) $ do
+        url <- requireFileUrl (distributionFilename distribution) entries
+        path <- maybe (fail "artifact URL lacks the proxy origin") pure (T.stripPrefix (e2eBaseUrl proxy) url)
         (companionStatus, companion) <- getUrl proxy (url <> ".metadata")
         companionStatus `shouldBe` 200
         LBS.toStrict companion `shouldBe` distributionMetadata distribution

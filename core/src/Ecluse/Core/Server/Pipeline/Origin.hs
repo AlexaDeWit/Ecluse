@@ -14,6 +14,7 @@ module Ecluse.Core.Server.Pipeline.Origin (
     ObservedReadBoundExceeded (..),
     originManifest,
     originMiss,
+    publicFailure,
 
     -- * Why a read failed
     statusReadFailure,
@@ -39,12 +40,12 @@ import UnliftIO.Exception (tryAny)
 
 import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Fault (RetryAfter)
-import Ecluse.Core.Package (PackageName, renderPackageName)
+import Ecluse.Core.Package (PackageName, droppedEveryEntry, renderPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors, metadataRead))
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.Metadata (
-    Manifest (manifestBodyBytes, manifestRetainedEntries),
+    Manifest (manifestBodyBytes, manifestInfo, manifestRetainedEntries),
     MetadataClient (fetchFullManifest),
     MetadataError (
         MetadataAbsent,
@@ -204,6 +205,17 @@ originMiss = \case
     OriginCooling retry -> Just (MissUnresolved (ReadUnavailable (Just retry)))
     OriginAbsent -> Just MissAbsent
 
+{- | Why the public origin supplied neither a document nor a settled absence. Its anonymous read makes a
+@401@ or @403@ an unusable reply, and so is a document whose every version entry is malformed.
+-}
+publicFailure :: OriginResult -> Maybe ReadFailure
+publicFailure = \case
+    OriginAuthorisationFailure _ -> Just ReadInvalid
+    OriginResolved manifest | droppedEveryEntry (manifestInfo manifest) -> Just ReadInvalid
+    result -> case originMiss result of
+        Just (MissUnresolved failure) -> Just failure
+        _ -> Nothing
+
 originResultOf :: Either SomeException (Either MetadataError Manifest) -> OriginResult
 originResultOf = \case
     Left fault | Just (ObservedReadBoundExceeded bound) <- fromException fault -> OriginBudgetExceeded bound
@@ -321,7 +333,7 @@ servingVersion result = case vrVersion result of
     Just document ->
         let !details = vdDetails document
             !selected = VersionDoc details Nothing
-         in VersionRead (Just selected) (vrBodyBytes result) (vrUpstreamLatest result)
+         in result{vrVersion = Just selected}
 
 privateOrigin :: ServeRuntime -> PackumentDeps -> BaseRequest -> Maybe ClientCredential -> OriginFor Private
 privateOrigin rt deps = perCallerOrigin (pdLimits deps) (srPrivateClient rt)

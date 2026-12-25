@@ -8,45 +8,48 @@ module Ecluse.Core.Registry.RubyGems.Handlers.Coordinate (
     serveCompactSpec,
 ) where
 
-import Data.Map.Strict qualified as Map
+import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.Set qualified as Set
+import Data.Text qualified as T
 import Network.HTTP.Types (Method)
 import Network.Wai (Request, ResponseReceived)
 import UnliftIO (try)
 
 import Ecluse.Core.Cve.Types (DbEtag)
-import Ecluse.Core.Mirror.State (recordVersion, versionFiles)
 import Ecluse.Core.Package (Artifact (artFilename), PackageDetails (pkgArtifacts, pkgName, pkgVersion), PackageName)
-import Ecluse.Core.Package.Merge (Provenance (..))
+import Ecluse.Core.Package.Hash (hashValue)
 import Ecluse.Core.Registry (BodyOutcome (..), FetchFault (FetchUrlUnformable))
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataChargeFactors))
 import Ecluse.Core.Registry.CachedDocument (rubyGemsCached)
-import Ecluse.Core.Registry.Exchange (boundedChargedRead, chargedRead, formThen, withSuccessBodyUsing)
-import Ecluse.Core.Registry.Public (ReadControl (..))
+import Ecluse.Core.Registry.Exchange (boundedChargedRead, chargedRead, digestingRead, formThen, withStoredBody, withSuccessBodyUsing)
+import Ecluse.Core.Registry.Public (ReadControl (Controlled))
 import Ecluse.Core.Registry.Request (artifactRequestByUrl)
+import Ecluse.Core.Registry.RubyGems.Archive (derivedCompactSpec, gemMetadataMember)
 import Ecluse.Core.Registry.RubyGems.CompactSpec (compactSpecBytes, validateCompactSpec)
 import Ecluse.Core.Registry.RubyGems.Credential (rubyReadCredential)
 import Ecluse.Core.Registry.RubyGems.Document (GemDocument (..), GemRow (..))
 import Ecluse.Core.Registry.RubyGems.Handlers.Budget (newNativeDocumentBudget, newNativeReadBudget, withNativeRequest)
 import Ecluse.Core.Registry.RubyGems.Project (candidateCoordinates, coordinateFilename, coordinateName, coordinateVersion)
-import Ecluse.Core.Registry.RubyGems.Request (gemCompactSpecUrl)
+import Ecluse.Core.Registry.RubyGems.Request (gemArtifactUrl, gemCompactSpecUrl)
 import Ecluse.Core.Registry.RubyGems.Route.Response (RubyResponse, rubyBadRequest, rubyReplies)
 import Ecluse.Core.Rules.Types (EvalContext (ctxAdvisoryEtag))
-import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
-import Ecluse.Core.Security.Limits (BodyLimit (MetadataBodyLimit), Limits (..))
+import Ecluse.Core.Security.Egress (registryUrlText)
+import Ecluse.Core.Security.Limits (BodyLimit (MetadataBodyLimit), LimitError, Limits (..))
 import Ecluse.Core.Server.Admission.Budget (scaleCharge)
 import Ecluse.Core.Server.Admission.Meter (MemoryTicket, charge, newChargeRegion)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (cfOutputPermille))
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBaseUrl, pdPublicBaseUrl)
-import Ecluse.Core.Server.MirrorView (readMirrorCompanion, validateMirrorProject)
 import Ecluse.Core.Server.Path (Filename, unFilename)
 import Ecluse.Core.Server.Pipeline.Internal (VersionVerdict (VersionVerdict), logDenials, recordDenials, serveDecisionClass, statusServeDecision)
 import Ecluse.Core.Server.Pipeline.Origin (ObservedReadBoundExceeded (ObservedReadBoundExceeded), ReadFailure (ReadInvalid, ReadUnavailable), fetchReadFailure, statusReadFailure)
-import Ecluse.Core.Server.Pipeline.Packument (DocumentRejectionObserver (..), PackumentReplies (..), answerMetadataBytes, mapPackumentReplies, noSurvivors, notFoundReply, withObservedAdmittedDocument)
+import Ecluse.Core.Server.Pipeline.Packument (AdmittedDocument (..), DocumentRejectionObserver (..), PackumentReplies (..), RowSource (..), answerMetadataBytes, mapPackumentReplies, noSurvivors, notFoundReply, rowSource, withObservedAdmittedDocument)
 import Ecluse.Core.Server.Pipeline.Shared (forwardedCredential, retryAfterHeaders, withListingAdmission, withMetadataAdmission)
 import Ecluse.Core.Server.Pipeline.Tarball (headTarball, serveTarball)
+import Ecluse.Core.Server.Pipeline.Tarball.Refusal (publicReadRefusal)
+import Ecluse.Core.Server.Pipeline.Tarball.Relay (privateFileStore)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (TarballReplies)
 import Ecluse.Core.Server.Response (RejectReason (..), Rejection (Rejection, rejectionReason), ServeDecision (Reject), Transience (WillResolve), mkRefusal, packumentStatus, rejectUnavailable)
+import Ecluse.Core.Snapshot (digestBytes)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpServeDecision))
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind (Companion))
@@ -71,7 +74,7 @@ serveGemArtifact replies method file request respond refuse =
                  in (if method == "HEAD" then headTarball else serveTarball) replies (coordinateName coordinate) (coordinateVersion coordinate) file request respond
         )
 
--- | Validate original compact bytes after current coordinate admission, including retained mirror source data.
+-- | Validate original compact bytes after current coordinate admission.
 serveCompactSpec :: Filename -> Request -> (RubyResponse -> IO ResponseReceived) -> Handler ResponseReceived
 serveCompactSpec file request respond =
     withNativeRequest
@@ -96,20 +99,21 @@ data CandidateRead a
 
 data CoordinateRejection = CoordinateRejection PackageName Text (Maybe DbEtag) Rejection
 
-resolveCoordinate :: MemoryTicket -> (Int -> IO ()) -> Request -> Filename -> Handler (Either RubyResponse (GemRow, Provenance))
+resolveCoordinate :: MemoryTicket -> (Int -> IO ()) -> Request -> Filename -> Handler (Either RubyResponse (GemRow, RowSource))
 resolveCoordinate ticket observe request file = do
     deps <- asks (bindingPackumentDeps . ctxMount)
     case candidateCoordinates (maxMetadataBytes (pdLimits deps)) file of
         Left _ -> pure (Left (rubyBadRequest "the native coordinate is invalid or ambiguous"))
         Right candidates -> do
             checkDocument <- liftIO (newNativeDocumentBudget (maxMetadataBytes (pdLimits deps)) (CandidateRefused (rubyBadRequest "the coordinate lookup exceeds its cumulative metadata bound")))
-            collect deps observe checkDocument candidates 0 [] False Nothing (Set.toAscList (Set.fromList (map coordinateName candidates)))
+            unread <- liftIO (newIORef Nothing)
+            collect deps observe checkDocument unread candidates 0 [] False Nothing (Set.toAscList (Set.fromList (map coordinateName candidates)))
   where
-    collect deps observer checkDocument candidates spent matches owned denied = \case
+    collect deps observer checkDocument unread candidates spent matches owned denied = \case
         [] -> case matches of
             [selected] -> pure (Right selected)
             [] -> case denied of
-                Nothing -> Left <$> absentCoordinate owned
+                Nothing -> liftIO (readIORef unread) >>= fmap Left . maybe (absentCoordinate owned) (unreadCoordinate deps)
                 Just (Left refusal) -> pure (Left refusal)
                 Just (Right rejection) -> Left <$> coordinateRefusal deps rejection
             _ -> pure (Left (rubyBadRequest "the native coordinate names more than one admitted artifact"))
@@ -131,27 +135,28 @@ resolveCoordinate ticket observe request file = do
                     DocumentRejectionObserver
                         { observeVersionRejection = recordRejected
                         , onCheckedNoSurvivorAdmission = maybe CandidateAbsent CandidateRejected <$> readIORef rejected
-                        , coordinateVersions = Set.fromList [renderVersion (coordinateVersion candidate) | candidate <- candidates, coordinateName candidate == name]
                         }
                 continueRejected current@(CoordinateRejection _ _ _ rejection) next
                     | terminalRejection rejection = Left <$> coordinateRefusal deps current
                     | otherwise = next (denied <|> Just (Right current)) names
-            result <- withObservedAdmittedDocument replies ticket observer checkDocument (Just rejectionObserver) name request (Just CandidateAbsent) $ \cached sourceBytes origins -> do
-                liftIO (charge ticket (scaleCharge (cfOutputPermille (metadataChargeFactors (pdMetadata deps))) sourceBytes))
-                pure (CandidateAdmitted (cached, sourceBytes, origins))
+            result <- withObservedAdmittedDocument replies ticket observer checkDocument (Just rejectionObserver) name request (Just CandidateAbsent) $ \admitted -> do
+                liftIO (charge ticket (scaleCharge (cfOutputPermille (metadataChargeFactors (pdMetadata deps))) (adSourceBytes admitted)))
+                -- A listing the public registry did not answer for cannot settle that a gem is absent.
+                liftIO (for_ (adPublicFailure admitted) (writeIORef unread . Just))
+                pure (CandidateAdmitted admitted)
             case result of
                 CandidateRefused refusal -> pure (Left refusal)
-                CandidateAbsent -> collect deps observer checkDocument candidates spent matches owned denied names
-                CandidateOwnedAbsent -> collect deps observer checkDocument candidates spent matches True denied names
-                CandidateDenied refusal -> collect deps observer checkDocument candidates spent matches owned (denied <|> Just (Left refusal)) names
-                CandidateRejected current -> continueRejected current (collect deps observer checkDocument candidates spent matches owned)
-                CandidateAdmitted (cached, sourceBytes, origins)
-                    | spent + toInteger sourceBytes > toInteger (maxMetadataBytes (pdLimits deps)) -> pure (Left (rubyBadRequest "the coordinate lookup exceeds its cumulative metadata bound"))
-                    | otherwise -> case snd rubyGemsCached cached of
+                CandidateAbsent -> collect deps observer checkDocument unread candidates spent matches owned denied names
+                CandidateOwnedAbsent -> collect deps observer checkDocument unread candidates spent matches True denied names
+                CandidateDenied refusal -> collect deps observer checkDocument unread candidates spent matches owned (denied <|> Just (Left refusal)) names
+                CandidateRejected current -> continueRejected current (collect deps observer checkDocument unread candidates spent matches owned)
+                CandidateAdmitted admitted
+                    | spent + toInteger (adSourceBytes admitted) > toInteger (maxMetadataBytes (pdLimits deps)) -> pure (Left (rubyBadRequest "the coordinate lookup exceeds its cumulative metadata bound"))
+                    | otherwise -> case snd rubyGemsCached (adDocument admitted) of
                         Nothing -> pure (Left (packumentInternal rubyReplies [] (mkRefusal Nothing "the admitted coordinate source is not RubyGems metadata")))
                         Just document -> do
-                            let found = [(row, origin) | row <- gemRows document, grCoordinate row `elem` candidates, coordinateFilename (grCoordinate row) == file, Just origin <- [Map.lookup (renderVersion (coordinateVersion (grCoordinate row))) origins]]
-                                next = collect deps observer checkDocument candidates (spent + toInteger sourceBytes) (matches <> found) owned
+                            let found = [(row, rowSource admitted (coordinateVersion (grCoordinate row)) (unFilename file)) | row <- gemRows document, grCoordinate row `elem` candidates, coordinateFilename (grCoordinate row) == file]
+                                next = collect deps observer checkDocument unread candidates (spent + toInteger (adSourceBytes admitted)) (matches <> found) owned
                             refusal <- if null found then liftIO (readIORef rejected) else pure Nothing
                             case refusal of
                                 Just current -> continueRejected current next
@@ -167,6 +172,17 @@ absentCoordinate owned
         liftIO (notFoundReply (srMetrics rt) rubyReplies Nothing message)
   where
     message = "the native coordinate is absent"
+
+-- A gem missing from a listing the public registry never answered for refuses by that failure's cause, as an artifact read does.
+unreadCoordinate :: PackumentDeps -> ReadFailure -> Handler RubyResponse
+unreadCoordinate deps failure = do
+    rt <- asks ctxRuntime
+    let decision = publicReadRefusal failure
+        status = packumentStatus [decision]
+    liftIO $ do
+        recordDenials (srMetrics rt) [decision]
+        mpServeDecision (srMetrics rt) (statusServeDecision status)
+    pure (noSurvivors coordinateReplies (pdHelp deps) status [decision])
 
 terminalRejection :: Rejection -> Bool
 terminalRejection rejection = case rejectionReason rejection of
@@ -192,8 +208,8 @@ coordinateRefusal deps (CoordinateRejection name version etag rejection) = do
 coordinateReplies :: PackumentReplies RubyResponse
 coordinateReplies = rubyReplies{packumentDenied = packumentForbidden rubyReplies}
 
-fetchCompact :: MemoryTicket -> (Int -> IO ()) -> Request -> (GemRow, Provenance) -> Handler RubyResponse
-fetchCompact ticket observe request (row, provenance) = do
+fetchCompact :: MemoryTicket -> (Int -> IO ()) -> Request -> (GemRow, RowSource) -> Handler RubyResponse
+fetchCompact ticket observe request (row, source) = do
     mount <- asks ctxMount
     rt <- asks ctxRuntime
     let deps = bindingPackumentDeps mount
@@ -221,43 +237,54 @@ fetchCompact ticket observe request (row, provenance) = do
         privateFailure = \case
             ReadUnavailable retry -> unavailableAfter retry
             ReadInvalid -> badGateway (pdHelp deps) "the private compact specification source returned an invalid or unusable reply"
-    retained <- case (provenance, pdMirrorState deps) of
-        (TrustedSource, Just mirror) ->
-            liftIO (validateMirrorProject mirror ticket (coordinateName coordinate)) >>= \case
-                Left _ -> pure (Just (Left unavailable))
-                Right Nothing -> pure Nothing
-                Right (Just (_, record)) -> case recordVersion (coordinateVersion coordinate) record of
-                    Just version
-                        | Map.member (unFilename (coordinateFilename coordinate)) (versionFiles version) ->
-                            Just . first (const unavailable) <$> liftIO (readMirrorCompanion mirror ticket record (coordinateVersion coordinate) (unFilename (coordinateFilename coordinate)))
-                    _ -> pure Nothing
-        _ -> pure Nothing
-    bytes <- case retained of
-        Just result -> pure result
-        Nothing -> case sourceLocation deps provenance of
+        overBudget fault = badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault)
+        unusableGem = badGateway (pdHelp deps) "the private gem disagrees with its listing, or holds no specification that can be read within its bounds"
+        specificationBody pay = fmap (fmap snd) . boundedChargedRead pay (MetadataBodyLimit (maxMetadataBytes limits)) . chargedRead observe
+        -- One read under its own memory region, with the cumulative metadata bound reported apart from a transport failure.
+        reading exchange consume address = do
+            pay <- newChargeRegion (charge ticket)
+            try (formThen FetchUrlUnformable (exchange (consume pay)) address) <&> \case
+                Left (ObservedReadBoundExceeded fault) -> Left (CompactBound fault)
+                Right outcome -> first CompactFetch outcome
+        fromPublic =
+            reading (withSuccessBodyUsing (Controlled (srPublicControl rt) Companion) (srPublicClient rt) (progressFloor limits)) specificationBody (gemCompactSpecUrl (registryUrlText (pdPublicBaseUrl deps)) coordinate >>= artifactRequestByUrl rubyReadCredential Nothing) <&> \case
+                Right (SuccessBody _ body) -> Right body
+                Right (UnreadStatus 404 _) -> Left absent
+                Left (CompactBound fault) -> Left (overBudget fault)
+                _ -> Left unavailable
+        -- One file of the private registry. A 404 is the caller's to settle.
+        readPrivate store consume address missing found =
+            reading (withStoredBody store (srPrivateClient rt) (progressFloor limits)) consume (address >>= artifactRequestByUrl rubyReadCredential token) >>= \case
+                Right (Right (SuccessBody _ body)) -> found body
+                Right (Right (UnreadStatus 404 _)) -> missing
+                Right (Right (UnreadStatus code retry))
+                    | code == 401 || code == 403 -> pure (Left (privateRefused code))
+                    | otherwise -> pure (Left (privateFailure (statusReadFailure code retry)))
+                Right (Left (code, retry)) -> pure (Left (privateFailure (statusReadFailure code retry)))
+                Left (CompactBound fault) -> pure (Left (overBudget fault))
+                Left (CompactFetch fault) -> pure (Left (privateFailure (fetchReadFailure fault)))
+        -- The private copy answers first, as for the archive. A specification it lacks is read where the listing took the row,
+        -- and otherwise built from the gem the private registry holds.
+        fromPrivate store = case registryUrlText <$> pdPrivateBaseUrl deps of
             Nothing -> pure (Left unavailable)
-            Just base -> do
-                let private = provenance == TrustedSource
-                    client = if private then srPrivateClient rt else srPublicClient rt
-                    credential = if private then token else Nothing
-                    control = if private then Uncontrolled else Controlled (srPublicControl rt) Companion
-                pay <- liftIO (newChargeRegion (charge ticket))
-                liftIO
-                    ( try
-                        ( formThen
-                            FetchUrlUnformable
-                            (withSuccessBodyUsing control client (progressFloor limits) (boundedChargedRead pay (MetadataBodyLimit (maxMetadataBytes limits)) . chargedRead observe))
-                            (gemCompactSpecUrl (registryUrlText base) coordinate >>= artifactRequestByUrl rubyReadCredential credential)
-                        )
-                    )
-                    <&> \case
-                        Left (ObservedReadBoundExceeded fault) -> Left (badGateway Nothing ("the cumulative compact input exceeded its bound: " <> show fault))
-                        Right (Right (SuccessBody _ (_, body))) -> Right body
-                        Right (Right (UnreadStatus code _)) | private && (code == 401 || code == 403) -> Left (privateRefused code)
-                        Right (Right (UnreadStatus 404 _)) -> Left absent
-                        Right (Right (UnreadStatus code retry)) | private -> Left (privateFailure (statusReadFailure code retry))
-                        Right (Left fault) | private -> Left (privateFailure (fetchReadFailure fault))
-                        _ -> Left unavailable
+            Just base ->
+                let held = fromHeldGem store base
+                    elsewhere
+                        | rsPublic source = fromPublic >>= either held (pure . Right)
+                        | otherwise = held (if rsPublicUnread source then unavailable else absent)
+                 in readPrivate store specificationBody (gemCompactSpecUrl base coordinate) elsewhere (pure . Right)
+        -- A gem the private registry lacks as well leaves the answer of the last place asked.
+        fromHeldGem store base missing =
+            readPrivate store heldMetadata (gemArtifactUrl base coordinate) (pure (Left missing)) $ \case
+                Right (metadata, digest) | hexOf digest == T.toLower (hashValue (grChecksum row)) -> do
+                    pay <- newChargeRegion (charge ticket)
+                    first (const unusableGem) <$> derivedCompactSpec limits pay metadata
+                _ -> pure (Left unusableGem)
+        -- The gem is hashed as it streams, and only its metadata is kept.
+        heldMetadata pay readChunk = Right <$> digestingRead (gemMetadataMember limits pay) readChunk
+        hexOf digest = decodeUtf8 (convertToBase Base16 (digestBytes digest) :: ByteString)
+    store <- privateFileStore deps []
+    bytes <- liftIO (if rsPrivate source then fromPrivate store else fromPublic)
     case bytes of
         Left refusal -> liftIO refusal
         Right body -> do
@@ -269,6 +296,4 @@ fetchCompact ticket observe request (row, provenance) = do
                     liftIO (mpServeDecision metrics Metric.Admit)
                     answerMetadataBytes rubyReplies deps ticket request (compactSpecBytes compact)
 
-sourceLocation :: PackumentDeps -> Provenance -> Maybe RegistryUrl
-sourceLocation deps TrustedSource = pdPrivateBaseUrl deps
-sourceLocation deps GatedSource = Just (pdPublicBaseUrl deps)
+data CompactFault = CompactBound LimitError | CompactFetch FetchFault

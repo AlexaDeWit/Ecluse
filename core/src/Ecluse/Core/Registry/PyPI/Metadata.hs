@@ -23,15 +23,16 @@ import Data.Map.Strict qualified as Map
 import Data.Primitive.PrimVar (PrimVar)
 import Data.Set qualified as Set
 
-import Ecluse.Core.Package (Artifact (artEntryKey), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName)
-import Ecluse.Core.Package.Filter (enforceArtifactLocations, enforceArtifactLocationsOf)
+import Ecluse.Core.Package (Artifact (artEntryKey), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName, droppedEveryEntry)
+import Ecluse.Core.Package.Filter (enforceLocationsFrom, enforceLocationsFromOf)
+import Ecluse.Core.Package.Filter.Internal (ArtifactOrigin (originDocument), artifactOrigin)
 import Ecluse.Core.Registry.CachedDocument (CachedDoc, pypiPacked, pypiSimpleCached)
 import Ecluse.Core.Registry.Json.Intern (InternTable, tableTexts)
 import Ecluse.Core.Registry.Json.Packed (docTable)
 import Ecluse.Core.Registry.Json.Walk (Step, Steps, Walked (..), readJsonWalk)
 import Ecluse.Core.Registry.Json.Writer (Writer, newWriter)
 import Ecluse.Core.Registry.JsonStream (StreamResult (..))
-import Ecluse.Core.Registry.Metadata (MetadataError, VersionDoc (..), VersionRead (..))
+import Ecluse.Core.Registry.Metadata (MetadataError (MetadataUndecodable), VersionDoc (..), VersionRead (..))
 import Ecluse.Core.Registry.Metadata.EntryFloor (ReleaseCheck, RetainedEntries (retainedReleases), countingEntries, readFlooredWalk, releaseCheck)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead (PrepareRead))
 import Ecluse.Core.Registry.Metadata.Fetch.Types (DocumentWalk, EcosystemRead (..))
@@ -40,9 +41,9 @@ import Ecluse.Core.Registry.Origin (OriginClient (ocChargeFullReadWorkspace))
 import Ecluse.Core.Registry.PyPI.Document (PackedSimple, SimpleDocument, restrictSimpleFiles)
 import Ecluse.Core.Registry.PyPI.FileWriter (FileWriter, fileWriter)
 import Ecluse.Core.Registry.PyPI.Reader (fileUniqueFields, pypiFullWalk, pypiWalk)
-import Ecluse.Core.Registry.PyPI.Request (pypiArtifactHosts, simpleIndexRequestUnder)
+import Ecluse.Core.Registry.PyPI.Request (pypiArtifactHosts, simpleIndexRequestUnder, simpleIndexUrl)
 import Ecluse.Core.Registry.PyPI.Streaming (PyPIField, PyPIRead (..))
-import Ecluse.Core.Registry.PyPI.StreamingProjection (PyPIProjection, claimsEnvelope, collectField, emptyProjection, finishPackedProjection, finishProjection, keepsFile, packedFileStep, retainedEntries)
+import Ecluse.Core.Registry.PyPI.StreamingProjection (PyPIProjection, claimsEnvelope, collectField, emptyProjection, finishPackedProjection, finishProjection, keepsFile, packedFileStep, retainedEntries, statesNoRelease)
 import Ecluse.Core.Security (AllowedHostPorts, LimitError, Limits, checkVersionCountOf, ecosystemArtifactAuthorities, maxNestingDepth)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors (..))
 import Ecluse.Core.Version (Version, renderVersion)
@@ -119,19 +120,21 @@ projectPyPIPacked limits name streamed = do
 
 finishPyPIFull :: Limits -> PackageName -> Text -> StreamResult PyPIFullRead -> Either MetadataError (PackageInfo, CachedDoc)
 finishPyPIFull limits name base streamed =
-    bimap (enforceArtifactLocations pypiArtifactAuthorities base) (fst pypiPacked) <$> projectPyPIPacked limits name streamed
+    bimap (enforceLocationsFrom (indexOrigin base name)) (fst pypiPacked) <$> projectPyPIPacked limits name streamed
 
 finishPyPIVersion :: (PackageDetails -> SimpleDocument -> Maybe CachedDoc) -> Limits -> PackageName -> Text -> Version -> StreamResult PyPIProjection -> Either MetadataError VersionRead
 finishPyPIVersion retain limits name base version streamed = do
     (info, document) <- projectPyPIStream limits name streamed
+    when (droppedEveryEntry info) (Left MetadataUndecodable)
     pure
         VersionRead
             { vrVersion = do
                 details <- Map.lookup (renderVersion version) (infoVersions info)
-                located <- enforceArtifactLocationsOf pypiArtifactAuthorities base details
+                located <- enforceLocationsFromOf (indexOrigin base name) details
                 pure VersionDoc{vdDetails = located, vdRaw = retain located document}
             , vrBodyBytes = streamBytes streamed
             , vrUpstreamLatest = Nothing
+            , vrUnusable = either (const False) statesNoRelease (streamValue streamed)
             }
 
 mirrorDocument :: PackageDetails -> SimpleDocument -> CachedDoc
@@ -144,6 +147,10 @@ mirrorDocument details document = fst pypiSimpleCached retained
 projectPyPIStream :: Limits -> PackageName -> StreamResult PyPIProjection -> Either MetadataError (PackageInfo, SimpleDocument)
 projectPyPIStream limits name streamed =
     first (streamError limits) (streamValue streamed) >>= finishProjection name
+
+-- PEP 503 and PEP 691 let an index name its files relative to its own URL, which CodeArtifact is documented to do.
+indexOrigin :: Text -> PackageName -> ArtifactOrigin
+indexOrigin base name = (artifactOrigin pypiArtifactAuthorities base){originDocument = rightToMaybe (simpleIndexUrl base name)}
 
 pypiArtifactAuthorities :: AllowedHostPorts
 pypiArtifactAuthorities = ecosystemArtifactAuthorities pypiArtifactHosts

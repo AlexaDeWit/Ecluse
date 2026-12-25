@@ -2,18 +2,22 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Bounded Ruby Marshal 4.8 data. Class names remain inert strings.
+-- | Bounded Ruby Marshal 4.8 data, read and written. Class names remain inert strings.
 module Ecluse.Core.Registry.RubyGems.Marshal (
     MarshalValue (..),
     decodeMarshal,
+    encodeMarshal,
+    nativeString,
     marshalText,
     stripInstanceVariables,
     inertNodeBudget,
 ) where
 
-import Data.Bits (shiftL)
+import Data.Bits (shiftL, shiftR, (.&.))
 import Data.ByteString qualified as BS
+import Data.ByteString.Builder (Builder, byteString, toLazyByteString, word8)
 import Data.ByteString.Char8 qualified as B8
+import Data.ByteString.Lazy qualified as LBS
 import Data.IntMap.Strict qualified as IntMap
 import Data.Set qualified as Set
 import Data.Text.Encoding qualified as TE
@@ -106,20 +110,31 @@ readHash depth = do
     pure (MHash entries)
   where
     hashKey value = case stripInstanceVariables value of
-        MString bytes -> Right (False, bytes)
+        MString bytes | shortName bytes -> Right (False, bytes)
         MSymbol bytes -> Right (True, bytes)
         _ -> parseRefusal "unsupported Marshal hash key"
 
 tracked :: Decoder MarshalValue -> Decoder MarshalValue
 tracked parse = do
-    before <- gets nodes
+    before <- gets work
     table <- gets objects
-    let index = IntMap.size table
+    let index = nextIndex table
     modify' (\cursor -> cursor{objects = IntMap.insert index Nothing table})
     value <- parse
-    after <- gets nodes
+    after <- gets work
     modify' (\cursor -> cursor{objects = IntMap.insert index (Just (value, after - before + 1, valueDepth value)) (objects cursor)})
     pure value
+  where
+    -- A reference is a second copy to whatever reads the value, so its text counts beside its nodes.
+    work cursor = nodes cursor + stringBytes cursor `div` 8
+
+-- Names are compared with one another. Names that share a long prefix cost that whole prefix at each comparison.
+shortName :: ByteString -> Bool
+shortName bytes = BS.length bytes <= 1024
+
+-- The indices run from zero with no gap, and counting the entries would walk them all.
+nextIndex :: IntMap.IntMap a -> Int
+nextIndex = maybe 0 ((+ 1) . fst) . IntMap.lookupMax
 
 valueDepth :: MarshalValue -> Int
 valueDepth = \case
@@ -149,8 +164,9 @@ symbol = do
 defineSymbol :: Decoder ByteString
 defineSymbol = do
     value <- string
+    unless (shortName value) (refuse "Marshal symbol exceeds its bound")
     table <- gets symbols
-    modify' (\cursor -> cursor{symbols = IntMap.insert (IntMap.size table) value table})
+    modify' (\cursor -> cursor{symbols = IntMap.insert (nextIndex table) value table})
     pure value
 
 referenceSymbol :: Decoder ByteString
@@ -224,6 +240,49 @@ takeBytes count = do
 
 refuse :: Text -> Decoder a
 refuse = lift . parseRefusal
+
+{- | Write a tree as one Marshal 4.8 stream. It repeats each symbol and object in full where Ruby would refer back
+to the first, which every reader accepts.
+-}
+encodeMarshal :: MarshalValue -> ByteString
+encodeMarshal value = LBS.toStrict (toLazyByteString ("\x04\x08" <> encodeValue value))
+
+encodeValue :: MarshalValue -> Builder
+encodeValue = \case
+    MNil -> word8 48
+    MBool True -> word8 84
+    MBool False -> word8 70
+    MInteger number -> word8 105 <> encodeInteger number
+    MFloat number -> word8 102 <> encodeBytes (show number)
+    MString bytes -> word8 34 <> encodeBytes bytes
+    MSymbol bytes -> encodeSymbol bytes
+    MArray values -> word8 91 <> encodeCount values <> foldMap encodeValue values
+    MHash entries -> word8 123 <> encodeCount entries <> foldMap (\(key, held) -> encodeValue key <> encodeValue held) entries
+    MObject name fields -> word8 111 <> encodeSymbol name <> encodeFields fields
+    MUserDefined name bytes -> word8 117 <> encodeSymbol name <> encodeBytes bytes
+    MUserMarshal name held -> word8 85 <> encodeSymbol name <> encodeValue held
+    MInstance held fields -> word8 73 <> encodeValue held <> encodeFields fields
+  where
+    encodeSymbol name = word8 58 <> encodeBytes name
+    encodeFields fields = encodeCount fields <> foldMap (\(name, held) -> encodeSymbol name <> encodeValue held) fields
+    encodeCount held = encodeInteger (toInteger (length held))
+    encodeBytes bytes = encodeInteger (toInteger (BS.length bytes)) <> byteString bytes
+
+-- The packed form 'integer' reads: one byte near zero, else a signed byte count and little-endian magnitude.
+encodeInteger :: Integer -> Builder
+encodeInteger number
+    | number == 0 = word8 0
+    | number > 0 && number < 123 = word8 (fromInteger (number + 5))
+    | number < 0 && number > -124 = word8 (fromInteger (number - 5))
+    | otherwise = word8 (fromIntegral (if number < 0 then negate width else width)) <> foldMap part [0 .. width - 1]
+  where
+    width = length (takeWhile (not . holds) [1 ..]) + 1
+    holds bytes = if number < 0 then number >= negate (1 `shiftL` (8 * bytes)) else number < 1 `shiftL` (8 * bytes)
+    part index = word8 (fromInteger ((number `shiftR` (8 * index)) .&. 255))
+
+-- | A String that Ruby reads as UTF-8.
+nativeString :: Text -> MarshalValue
+nativeString text = MInstance (MString (encodeUtf8 text)) [("E", MBool True)]
 
 -- | Remove inert encoding and instance-variable wrappers when reading scalar fields.
 stripInstanceVariables :: MarshalValue -> MarshalValue

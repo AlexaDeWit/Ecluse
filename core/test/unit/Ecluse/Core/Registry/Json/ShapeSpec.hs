@@ -16,11 +16,11 @@ import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 import Ecluse.Core.Registry.Json.Intern (tableTexts)
 import Ecluse.Core.Registry.Json.Shape (Mode (..), Shape (ObjectOr, Scalar), Trees (..), namedMembers, prepareMembers, readShape)
 import Ecluse.Core.Registry.Json.Walk (Steps (Finished), withElement)
-import Ecluse.Core.Registry.JsonStream qualified as JsonStream
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit))
 import Ecluse.Test.Registry.JsonBytes (damaged, genChunks, genJsonBytes)
 import Ecluse.Test.Registry.JsonStream (parseJsonChunks, readOutcome, testTable, walkJsonChunks)
 import Ecluse.Test.Registry.JsonStream qualified as Reference
+import Ecluse.Test.Registry.JsonStream.Retained qualified as JsonStream
 import Ecluse.Test.Registry.Shape (TestMembers (..), TestShape (..), genShape, shapeNames, toShape, toShapeWith)
 
 -- | Every generated shape reads every generated body to the same value, or fails the same way.

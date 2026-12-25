@@ -53,15 +53,13 @@ Give the proxy permission to enqueue. Give the worker permission to consume, ren
 
 A CodeArtifact worker mints its token from workload identity. Generic registries use the mirror's configured write credential.
 
-## For PyPI, add completion state {#python}
+## For PyPI, add the upload endpoint {#python}
 
-PyPI needs an explicit native upload endpoint and durable state in addition to its registry read URL:
+PyPI needs an explicit native upload endpoint in addition to its registry read URL:
 
 **Example: PyPI mirror additions**
 
 ```yaml
-mirrorState:
-  url: s3://your-mirror-state-bucket/ecluse
 mounts:
   pypi:
     privateUpstream:
@@ -73,24 +71,15 @@ mounts:
         uploadUrl: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/pypi/mirror/
 ```
 
-One `mirrorState.url` holds the state of every mirrored mount, so PyPI, Cargo and RubyGems share it.
-The examples use the prefix `ecluse`. A deployment that already keeps state under another prefix keeps that prefix.
+The mirror repository is the only store a copy needs. Écluse keeps no record of its own beside it, so a mirror can be moved, restored or rebuilt with the registry's own tools.
 
-The proxy needs state reads and prefix listing. The worker also needs conditional writes. Both use the same bucket, prefix, and target identity.
-
-Do not expire state records or referenced metadata companions. The state proves which files form a complete version. Package archives remain in the registry.
-
-## For Cargo, retain original source records {#cargo}
+## For Cargo, add the upload endpoint {#cargo}
 
 Configure the mirror's sparse index root and approved upload API base using the keys in the configuration reference.
-Add `mirrorState.url` and give the proxy state-read and prefix-list permissions.
-Give the worker conditional-write permissions too. Preserve the same state prefix and target identity across restarts.
 
 **Example: Cargo mirror additions**
 
 ```yaml
-mirrorState:
-  url: s3://your-mirror-state-bucket/ecluse
 mounts:
   cargo:
     privateUpstream:
@@ -102,21 +91,16 @@ mounts:
         uploadUrl: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/cargo/mirror/
 ```
 
-Do not expire or discard these state records.
-A successful upload or a present archive cannot replace them, as the [Cargo protocol reference](@/docs/protocol-support.md#cargo) explains.
-
 Separate public mirrors from first-party publication where possible.
 Collapsed storage remains supported subject to existing endpoint checks and role-specific cleanup restrictions.
 
-## For RubyGems, retain platform and source records {#rubygems}
+## For RubyGems, declare the mirror alone {#rubygems}
 
-RubyGems mirroring requires `mirrorState.url`, with the same proxy and worker state permissions as Cargo.
+RubyGems mirroring needs only the mirror's `url`. `gem install` also reads a compact specification (`quick/Marshal.4.8/NAME-VERSION.gemspec.rz`), and Écluse [builds it from the mirrored gem](@/docs/protocol-support.md#rubygems) when the private registry serves none.
 
 **Example: RubyGems mirror additions**
 
 ```yaml
-mirrorState:
-  url: s3://your-mirror-state-bucket/ecluse
 mounts:
   rubygems:
     privateUpstream:
@@ -127,14 +111,15 @@ mounts:
         url: https://DOMAIN-ACCOUNT.d.codeartifact.REGION.amazonaws.com/ruby/mirror/
 ```
 
-Preserve the same state prefix and target identity across restarts, and do not expire or discard these records.
 The [configuration reference](@/docs/configuration.md#the-configuration-reference) owns the keys.
-The [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes what the state proves.
+The [RubyGems protocol reference](@/docs/protocol-support.md#rubygems) describes which archives the mirror skips.
 
 ## Verify a complete copy {#verify}
 
-An admitted artifact download triggers background mirroring. The worker checks current policy before copying. For PyPI, it copies every supported distribution in the admitted version. For Cargo, it copies the `.crate` archive with its original index record. For RubyGems, it copies every supported platform archive in the admitted version with its compact specification.
+An admitted artifact download triggers background mirroring. The worker checks current policy before copying. For PyPI, it copies every supported distribution in the admitted version. For Cargo, it copies the `.crate` archive. For RubyGems, it copies every supported platform archive in the admitted version.
 
 Confirm completion before relying on the mirror during an outage. Then verify a private read with fresh client state.
+
+On CodeArtifact, read [what is tested and what is not](@/docs/mirror-behaviour.md#codeartifact) first.
 
 [Read the completion and recovery rules](@/docs/mirror-behaviour.md) for partial uploads, retries, and public outages.

@@ -69,6 +69,26 @@ It retains one integration report, the other three suite reports, and the existi
 > asserts the token and expiry extracted from a stubbed response. Other unit tests cover refresh,
 > cache, and expiry with an injected clock and fake mint. No automatic test verifies a real AWS mint.
 
+### CodeArtifact, modelled from its documentation
+
+Nobody on the project runs a CodeArtifact, so `Ecluse.CodeArtifactModelIntegrationSpec` runs the real proxy and
+mirror worker against a model of one (`Ecluse.Test.CodeArtifact` in `test/support`). It holds a mirror repository,
+a read repository that has it as an upstream and keeps what it has served, and a separate S3 stand-in that signs
+its addresses and refuses a request carrying a login. It speaks npm, PyPI, Cargo and RubyGems.
+
+[`Behaviour`](../test/support/Ecluse/Test/CodeArtifact/Behaviour.hs) names what each modelled answer rests on:
+
+| Basis | Meaning |
+| --- | --- |
+| Documented | The AWS user guide says so |
+| Recorded | A check AWS publishes with its emulator, recorded on the service. These cover npm packages of up to a few kilobytes, one PyPI wheel of the same size, an empty RubyGems index, logins and version statuses. None covers a crate, a gem download, a gem's `/info` or a large file |
+| Reported | A public issue shows it |
+| Assumed | Nothing settles it, so the suite runs each plausible answer |
+
+A new assumption needs its alternative beside it in `openQuestions`. A pass says that Écluse behaves against the
+model. It is no evidence about the service, and [what operators are told](../web/content/docs/mirror-behaviour.md#codeartifact)
+lists what that leaves unproven.
+
 ## Residency gate: `ecluse-residency` (gating)
 
 The bounded-memory streaming gate streams a 1 MiB and a 100 MiB artifact through the tarball relay.
@@ -78,18 +98,6 @@ stay invariant in artifact size within a fixed margin. It is its own suite, not 
 flag (`-with-rtsopts=-T`) in its `ghc-options`. It runs outside coverage too. No Docker, loopback
 WAI stubs only. Run: `cabal test ecluse-residency` (or `task test-residency`). `task check` includes
 it via `cabal-checks`.
-
-Managed state has an isolated retained-graph check in `Mirror.State.WeightResidencySpec`.
-Each child decodes the unchanged 1000-version record, compares it with itself through
-equality, and retains only the record through a stable pointer. This forces expected descriptors,
-opaque parsed versions, verified hashes, companion references, and source fields independently
-of the weigher. Post-GC live growth must fit the record charge alone. Release uses the same
-16 KiB and one-tenth limits as the other retained probes. Smaller adversarial controls cover
-repeated descriptors and hashes, verified identities, companions, long versions, and text backing aliases.
-These controls extend the decoded graph directly where a wire round trip would remove aliases.
-The cold, warm, and replacement probes retain their separate combined lifetime checks.
-The state-only charge is not an admission allowance. Update, worker, encoding and inventory
-reservations retain their conservative selected-release accounting.
 
 Archive decoder probes run on the pinned Linux/glibc runtime. Hosted residency proof runs on
 arm64. The test-only allocator wrapper and its runtime results remain unverified on amd64.
@@ -798,7 +806,6 @@ The only tier that assembles the whole system through the real composition root 
 the real `npm` and `pip` clients. It runs the default OCI image built by `nix build .#dockerImage`.
 Each profile adds the required nginx upstreams, Verdaccio store, queue, and advisory services on a Docker network.
 PyPI read profiles need no package-write store. Both full ecosystem profiles require their native write stores, queues and concrete providers.
-PyPI write profiles also require durable mirror state and declared companions.
 The cases assert client- and mirror-observable outcomes:
 
 - an allow-listed package installs,
@@ -843,7 +850,7 @@ cases belong to no single ecosystem sits beside the directories, and there are t
 | `Ecluse.E2E.Npm.PublishE2ESpec` | First-party publication with a publication target configured. |
 | `Ecluse.E2E.Npm.DredgerE2ESpec` | The Dredger groups described below. |
 | `Ecluse.E2E.PyPI.InstallE2ESpec` | The `pip` install from the `pypi` mount, and its failure while both public upstreams are down. |
-| `Ecluse.E2E.PyPI.MirrorInstallE2ESpec` | Complete-version mirroring, durable recovery, companions and cross-target file selection. |
+| `Ecluse.E2E.PyPI.MirrorInstallE2ESpec` | Complete-version mirroring, recovery, yank visibility and cross-target file selection. |
 | `Ecluse.E2E.PyPI.PublishE2ESpec` | Native multipart first-party publication and refusal controls. |
 | `Ecluse.E2E.PyPI.DredgerE2ESpec` | CodeArtifact inventory, consent, scored and MAL advisory revocation, and recovery with deterministic control-plane responses. |
 | `Ecluse.E2E.AdvisoriesE2ESpec` | Pilot publishes independent scored, MAL, and partial-fix sources for npm and PyPI. The shared laws check exact listings, native client refusal, direct 403, structured advisory audit evidence, and the exact-fix and partial-fix remediation controls. The npm MAL session also observes absent mirror publication. |
@@ -1342,7 +1349,7 @@ They keep the duration, traffic, limits and assertions unchanged.
 
 | Profile | Selected measurements |
 | --- | --- |
-| `read-paths` | Cold metadata, shipped advisories, full private copies, assembled hits, 304 revalidation, cache-fit and eviction controls, and every managed PyPI, Cargo and RubyGems read |
+| `read-paths` | Cold metadata, shipped advisories, full private copies, assembled hits, 304 revalidation, and cache-fit and eviction controls |
 | `memory-admission` | Full private copies, slow readers, idle bursts, bursts under private load, warm reads under cold load, and admission ramps |
 | `artifacts` | Private artifact relay, public onboarding, and relay ceilings for npm, PyPI, Cargo, and RubyGems |
 | `full` | Every routine scenario, including worker and replay measurements |
@@ -1686,11 +1693,11 @@ A held run fails on a missing cell or a cell that names no count, and a schedule
 shape the file does not hold fails as not held. These checks run only in a load run.
 
 The PyPI worker row runs in process under `unlimited`. Its admission capacity is `maxBound(Int) / 2`,
-not a constrained worker pod. The managed-read HTTP rows of PyPI, Cargo and RubyGems retain constrained-pod coverage.
+not a constrained worker pod.
 The worker payload setting controls uncompressed bytes per archive file. Its timer excludes fixture
 reset, queue setup and assertions, while the scenario duration includes that work.
 The Cargo worker uses the same in-process scope and nonbinding admission capacity.
-It copies one crate archive, with native discovery, metadata, archive inspection, upload, conditional state writes, and completion proof.
+It copies one crate archive, with native discovery, metadata, archive inspection, upload, and completion proof.
 
 #### What holds a run
 
@@ -2194,7 +2201,7 @@ obligations come with the testing pattern, beside the checklist in
   byte counts and failures with `referencePackageListingParser` in `Ecluse.Test.Registry.Npm.Maintenance`.
   The production walk lives in `Ecluse.Core.Registry.Npm.Maintenance.Listing`.
   The public fixture helper calls that walk.
-  PyPI supplies no version-list-only reader. Mirror state still uses production combinator readers.
+  PyPI supplies no version-list-only reader.
 - **Give every test a counterpart in every ecosystem.** When a change adds a test, a benchmark row
   or a load scenario for one ecosystem, it adds a counterpart for each other ecosystem. This applies
   wherever the other ecosystem has the same path, even while its support is incomplete, because its
@@ -2269,10 +2276,8 @@ They preserve distinct read and upload roots and bound charged archive/TOML work
 Policy cases prove that boot and `check-config` refuse active `DenyInstallTimeExecution`, `DenyIfDeprecated`, and `AllowScope` rules with the adapter's reasons.
 They also prove that the shipped `deny-external-dependencies` entry, or one from the shared rules, boots and denies a public row whose normal or build dependency names another registry.
 
-Mirror cases require exact source rows, SHA-256 archive proof, retry, lost replies, restart, and public outage.
-Yank and timestamp controls change target metadata and verify retained original-source facts with fresh client state.
-Missing, corrupt, and unrecorded state must not become completed managed reads during outage.
-Unrecorded target rows reached through the private upstream serve as trusted private content.
+Mirror cases require SHA-256 archive proof, retry, lost replies, restart, and public outage.
+The target changes the publication time and drops the yank. The public row must show while it can be read, and the target's own row during an outage.
 CodeArtifact maintenance fixtures prove physical deletion through deterministic control-plane boundaries, without claiming live AWS fidelity.
 Role authority runs the Dredger as an AWS identity the fixture refuses.
 The role must exit at boot with status 2, report the refused token mint and upstream probe, and leave both stores unchanged.
@@ -2301,7 +2306,7 @@ Native coverage must exercise these boundaries:
 - Basic caller reads, raw publication keys, optional OTP, and declared CodeArtifact service credential presentation.
 - Admission, advisory decisions, direct denied downloads, and boot rejection of unsupported rules.
 - Exact raw archive publication, identity mismatches, bounded Marshal and archive decoding, and independent reference fixtures.
-- Complete platform mirroring, retained original source facts, restart, public outage, and incomplete or corrupt inventory refusal.
+- Complete platform mirroring, restart, public outage, and refusal of an incomplete or contradicted inventory.
 - Physical maintenance deletion, first-party protection, [role authority](#cargo-native-provider), consent, caps, and native telemetry.
 - Per-gem reads, selected compact specifications, long histories, platform multiplicity, and whole-version worker costs.
 

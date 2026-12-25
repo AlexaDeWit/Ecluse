@@ -229,6 +229,7 @@ invalidPublicReplies =
     [ ("an unfollowed redirect", responseLBS status302 [(hLocation, "http://elsewhere.test/leftpad")] "", id, [])
     , ("an unexpected status", responseLBS status400 [] "", id, [])
     , ("an undecodable document", responseLBS status200 [] "\255 not a registry document", id, [])
+    , ("a success without a body", responseLBS status200 [] "", id, [])
     , ("a document past its bound", responseLBS status200 [] (LBS.replicate 256 0x20), \deps -> deps{pdLimits = defaultLimits{maxMetadataBytes = 128}}, [RubyGems])
     , ("an access refusal with HTTP 401", responseLBS status401 [] "", id, [])
     , ("an access refusal with HTTP 403", responseLBS status403 [] "", id, [])
@@ -254,7 +255,7 @@ emptyDocument :: Ecosystem -> Application
 emptyDocument = leftpadDocument $ \case
     Npm -> encode (object ["name" .= ("leftpad" :: Text), "dist-tags" .= object [], "versions" .= object []])
     PyPI -> encode (simpleIndex "leftpad" [])
-    Cargo -> ""
+    Cargo -> "\n"
     RubyGems -> "---\n"
 
 -- Each ecosystem's leftpad document whose only version row is malformed, so the read drops it.

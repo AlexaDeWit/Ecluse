@@ -34,7 +34,8 @@ import Ecluse.Core.Server.Context
 import Ecluse.Core.Server.Metadata (metadataErrorCause, recordedFetchAs)
 import Ecluse.Core.Server.Pipeline.Diagnostics (logDirectoryFailure, logDirectoryInvalidEntries)
 import Ecluse.Core.Server.Pipeline.Origin (ReadFailure (ReadInvalid, ReadUnavailable), metadataReadFailure, publicSource)
-import Ecluse.Core.Server.Pipeline.Packument (PackumentReplies (..), answerDigestedMetadataBytes, mapPackumentReplies, withObservedAdmittedDocument)
+import Ecluse.Core.Server.Pipeline.Packument (AdmittedDocument (adDocument, adUnsettled), PackumentReplies (..), answerDigestedMetadataBytes, mapPackumentReplies, withObservedAdmittedDocument)
+import Ecluse.Core.Server.Pipeline.Packument.Replies (uncacheable)
 import Ecluse.Core.Server.Pipeline.Shared (flightOf, forwardedCredential, retryAfterHeaders, withListingAdmission)
 import Ecluse.Core.Server.Response (Refusal, mkRefusal)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
@@ -67,7 +68,7 @@ answerDirectory request ticket deps = do
         Right privateView -> do
             public <- readPublicDirectory ticket deps publicRead
             case (public, privateView) of
-                (Left fault, Just own) | not (boundBreach fault) && not (BS.null (directoryBytes own)) -> answerBody [publicRead] ("---\n" <> directoryBytes own)
+                (Left fault, Just own) | not (boundBreach fault) && not (BS.null (directoryBytes own)) -> answerBody uncacheable [publicRead] ("---\n" <> directoryBytes own)
                 (Left fault, _) -> pure (Metric.Unavailable, directoryFailure fault)
                 (Right shared, _) -> do
                     let privateBytes = maybe 0 (BS.length . directoryBytes) privateView
@@ -76,14 +77,14 @@ answerDirectory request ticket deps = do
                         else do
                             liftIO (charge ticket (2 * (directoryWeight shared + privateBytes) + maybe 0 (directoryMergeWorkspace shared) privateView + 4096))
                             let merged = maybe shared (mergeDirectories shared) privateView
-                            answerBody [privateRead, publicRead] ("---\n" <> directoryBytes merged)
+                            answerBody id [privateRead, publicRead] ("---\n" <> directoryBytes merged)
   where
     limits = pdLimits deps
     -- Once the body exists nothing reaches the released reads' views, so their charges go back before it is sent.
-    answerBody released body = do
+    answerBody keeping released body = do
         bytes <- evaluate body
         liftIO (traverse_ (`stepDown` 0) released)
-        (if overMetadataBound deps bytes then Metric.Unavailable else Metric.Admit,) <$> answerCompact deps ticket request bytes
+        (if overMetadataBound deps bytes then Metric.Unavailable else Metric.Admit,) <$> answerCompact (keeping rubyReplies) deps ticket request bytes
     -- A private refusal denies, as on a package read. Any other private fault is unavailable.
     privateDecision = \case
         MetadataAuthorisationFailure _ -> Metric.Deny
@@ -148,18 +149,18 @@ serveInfo name request respond =
                     name
                     request
                     Nothing
-                    ( \cached _ _ -> pure $ case snd rubyGemsCached cached of
+                    ( \admitted -> pure $ case snd rubyGemsCached (adDocument admitted) of
                         Nothing -> Left (directoryFailure MetadataUndecodable)
-                        Just document -> Right (cached, document)
+                        Just document -> Right (admitted, document)
                     )
             case selected of
                 Left refusal -> pure refusal
-                Right (cached, document) -> do
+                Right (admitted, document) -> do
                     let size = BS.length (gemHeader document) + sum [BS.length (grSource row) + 1 | row <- gemRows document]
                     liftIO (charge ticket (2 * size + 4096))
-                    case serialiseRubyGemsDocument cached of
+                    case serialiseRubyGemsDocument (adDocument admitted) of
                         Left _ -> pure (directoryFailure MetadataUndecodable)
-                        Right encoded -> answerCompact deps ticket request (LBS.toStrict encoded)
+                        Right encoded -> answerCompact (if adUnsettled admitted then uncacheable rubyReplies else rubyReplies) deps ticket request (LBS.toStrict encoded)
         )
         (liftIO . respond)
 
@@ -188,8 +189,8 @@ keptUnder policy parsed
     | DropMalformedRows <- policy, not (BS.null (directoryBytes (readDirectory parsed))) = Right parsed
     | otherwise = Left MetadataUndecodable
 
-answerCompact :: PackumentDeps -> MemoryTicket -> Request -> ByteString -> Handler RubyResponse
-answerCompact deps ticket request bytes
+answerCompact :: PackumentReplies RubyResponse -> PackumentDeps -> MemoryTicket -> Request -> ByteString -> Handler RubyResponse
+answerCompact base deps ticket request bytes
     | overMetadataBound deps bytes = pure (directoryFailure (MetadataBoundExceeded (BodyTooLarge (MetadataBodyLimit (maxMetadataBytes (pdLimits deps))))))
     | otherwise = answerDigestedMetadataBytes replies deps ticket request digest bytes
   where
@@ -197,9 +198,9 @@ answerCompact deps ticket request bytes
     digest = hash bytes :: Digest SHA256
     reprDigest = "sha-256=\"" <> (convertToBase Base64 digest :: ByteString) <> "\""
     replies =
-        rubyReplies
-            { packumentOk = \headers -> packumentOk rubyReplies (("Repr-Digest", reprDigest) : headers)
-            , packumentNotModified = \headers -> packumentNotModified rubyReplies (("Repr-Digest", reprDigest) : headers)
+        base
+            { packumentOk = \headers -> packumentOk base (("Repr-Digest", reprDigest) : headers)
+            , packumentNotModified = \headers -> packumentNotModified base (("Repr-Digest", reprDigest) : headers)
             }
 
 overMetadataBound :: PackumentDeps -> ByteString -> Bool

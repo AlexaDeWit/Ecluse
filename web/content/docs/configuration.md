@@ -48,7 +48,7 @@ document keys, and each one has a deliberately narrow reach:
 |---|---|---|
 | `AWS_REGION` | Scoping SQS, only under an `AWS_ENDPOINT_URL_SQS` override | CodeArtifact, whose region comes from the mirror-target host |
 | `AWS_ENDPOINT_URL_SQS` | The SQS endpoint, and it forces the SQS reading of `queue.url` | S3 |
-| `AWS_ENDPOINT_URL` | The S3 advisory and durable mirror-state clients, including against an emulator or a VPC endpoint | SQS |
+| `AWS_ENDPOINT_URL` | The S3 advisory client, including against an emulator or a VPC endpoint | SQS |
 
 Écluse ignores `AWS_REGION` for SQS without the override, because a real SQS URL carries its own
 region. The AWS SDK still reads `AWS_REGION` on its own to region every other client.
@@ -198,7 +198,7 @@ environment variable written under a tag your document did not use leaves the en
 tags, and the boot refuses it naming both. And two endpoints that name the same registry under
 different tags are refused for every role, because one store has one backend.
 
-## PyPI uploads and mirror state
+## PyPI uploads and mirroring
 
 [Complete PyPI setup](@/docs/pypi-setup.md) combines the repositories, roles, credentials and rollout order.
 
@@ -214,19 +214,11 @@ Its supported upload paths are listed in the [configuration reference](#the-conf
 The refresh provider still owns only the secret. Client publication posts to `uploadUrl`
 and retains the caller's Basic pair when no static replacement is configured.
 
-Configure `mirrorState.url` independently from `advisories.url`. Its S3-compatible store must
-support strong reads, conditional creation and conditional replacement. The proxy needs reads
-and prefix listing to distinguish confirmed absence. The worker also needs writes. No mirror
-worker deletes state or package bytes. Do not expire project records or referenced companions.
-Losing expected history can hide files that the current public index no longer lists.
-
-Partial uploads remain incomplete through Écluse. A state failure answers unavailable.
-A missing recorded version that a named rule denies in the current public read does not block the remaining authorised listing.
-Without decisive denial evidence, the listing still requires complete file coverage. An absent state record leaves ordinary
-unmanaged private handling intact. Those private reads do not prove original-source restoration.
+A half-copied release lists every file the public registry offers, and only the held files while that registry is out
+([Mirror completion and recovery](@/docs/mirror-behaviour.md#partial)). No mirror worker deletes package bytes.
 These controls do not promise atomic direct-registry reads.
-Project listings still discover public releases. Already mirrored artifact and companion reads
-need no public request or new admission after current private authorisation and identity proof.
+Project listings still discover public releases. Already mirrored artifact reads
+need no public request or new admission after current private authorisation.
 
 `MAL-*` advisory IDs do not impose an unconditional deny at any mirror phase. Public serving
 and worker ingest apply the configured admission rules. `DenyIfCve` treats an affecting advisory
@@ -292,8 +284,8 @@ crates.io versions beside its private ones. Declare every private crate name or 
 The private upstream is that name's one authority, so why it did not answer decides what your
 client sees. A `404` from it settles the question, and Écluse answers `404`. Any other failure
 leaves the question open, so the client treats the install as failed rather than missing. An
-upstream Écluse cannot reach, a `5xx` and a `429` answer `503`. A redirect, another unexpected
-status, and a body that does not decode or names another package answer `502`.
+upstream Écluse cannot reach, a `5xx` and a `429` answer `503`. A redirect Écluse does not
+follow, another unexpected status, and a body that does not decode or names another package answer `502`.
 
 This is a privilege over names, not authentication. It says which names are yours, never who may
 use them, so the private upstream stays the authority on every caller.
@@ -836,8 +828,8 @@ the life of the advisory outage, cleared when the source recovers, so repeated p
 version during an outage log it once. A trusted read of a mirrored version runs no rules and logs
 nothing. A check the winning allow pre-empted is recorded as not reached, never as passed, and
 logs no line. The mirror worker also logs the checks skipped during its own re-admission, once
-per skipped check per successful re-admission. A job attempt can re-admit more than once as its
-expected inventory expands. Retries can also repeat this evidence.
+per skipped check per successful re-admission. Retries can repeat this
+evidence.
 A skipped check never grants an allow by itself, and the worker still verifies artifact integrity. The evidence lives in that decision and in the log only: Écluse writes no metadata
 to the mirror, and the log's retention is yours. The outage itself is reported apart from any
 request, at `error`, as [Advisory outages](@/docs/operations.md#advisory-outages) describes.

@@ -40,7 +40,7 @@ nativeMirrorContract fixture = DeclaredGroup (fixtureMetadata fixture) $ \record
                 withMirrorFixture plane $ \target distributions -> completeScenario plane target distributions LoseNextReply
             it (caseLabel "pypi/mirror-native/interruption" "resumes an interrupted native copy") $ \plane ->
                 withMirrorFixture plane $ \target distributions -> interruptedScenario plane target distributions
-            it (caseLabel "pypi/mirror-native/yanked-greatest" "keeps a mirrored greatest release yanked, so an unpinned install selects the release below") $ \plane ->
+            it (caseLabel "pypi/mirror-native/yanked-greatest" "shows the source's yank of a mirrored release while the public registry is up, so an unpinned install selects the release below") $ \plane ->
                 yankScenario plane SourceYanks
             it (caseLabel "pypi/mirror-native/yank-negative-control" "selects the same mirrored greatest release when the source does not yank it") $ \plane ->
                 yankScenario plane SourceOffers
@@ -99,13 +99,20 @@ interruptedScenario plane target distributions = do
                     (find (\distribution -> Map.notMember (distributionFilename distribution) preserved) distributions)
             entries <- listedFiles observer (distributionProject missing)
             verifyDistribution observer entries missing
+            verifyCompanion observer entries missing
             targetFiles target `shouldReturn` preserved
         )
         plane
     withStubFault plane (PyPIMirrorBackend (ntPort target) True) $
         withE2EWith
             config{ecArgs = ["proxy", "--no-worker"]}
-            (\proxy -> proxyStatus proxy ("/pypi/simple/" <> mirrorRoot) `shouldReturn` 503)
+            ( \proxy -> for_ [mirrorRoot, mirrorDependency] $ \project -> do
+                -- An outage lists exactly the files already copied, and a project with none refuses.
+                let held = sort [filename | distribution <- distributions, distributionProject distribution == project, let filename = distributionFilename distribution, Map.member filename preserved]
+                if null held
+                    then proxyStatus proxy ("/pypi/simple/" <> project) `shouldReturn` 503
+                    else (map fst <$> listedYanks proxy project) `shouldReturn` held
+            )
             plane
     uploaded <- Map.keys <$> targetFiles target
     attemptsBefore <- readTVarIO (ntAttempts target)
@@ -155,8 +162,7 @@ verifyHot plane target distributions (cold, tree) =
                 originStart <- length <$> stubReadsNow plane
                 phaseStart <- length <$> publicReads plane
                 countersBefore <- publicWorkCounters proxy
-                hot <- sourceView proxy
-                hot `shouldBe` cold
+                listedDigests proxy `shouldReturn` viewDigests cold
                 installGraph proxy `shouldReturn` tree
                 (_, (otherArchitecture, otherPlatform)) <- either (fail . toString) pure mirrorArchitectures
                 verifyPlatformInstallation proxy otherPlatform otherArchitecture
@@ -181,15 +187,16 @@ verifyHot plane target distributions (cold, tree) =
 -- | Whether the public source yanks the greatest release before the mirror copies it.
 data SourceYank = SourceYanks | SourceOffers
 
--- The target serves no yank. With public down, a yank on the listed copy can come only from durable state.
+-- The target serves no yank, so the source's yank shows only while the public registry can be read.
 yankScenario :: GlobalDataPlane -> SourceYank -> IO ()
 yankScenario plane yank =
     withReleaseProject yankProject [yankKeptVersion, yankGreatestVersion] (maybe Map.empty (Map.singleton yankGreatestVersion) reason) plane $ \target distributions -> do
         let greatest = filter ((== yankGreatestVersion) . distributionVersion) distributions
             listed files = sortOn fst [(distributionFilename file, String <$> reason <* guard (distributionVersion file == yankGreatestVersion)) | file <- files]
+            held = sortOn fst [(distributionFilename file, Nothing) | file <- greatest]
         withE2EWith nativeMirrorConfig (pinGreatest target greatest) plane
         withStubFault plane (PyPIMirrorBackend (ntPort target) True) $
-            withE2EWith nativeMirrorConfig (\proxy -> listedYanks proxy yankProject `shouldReturn` listed greatest) plane
+            withE2EWith nativeMirrorConfig (\proxy -> listedYanks proxy yankProject `shouldReturn` held) plane
         withStubFault plane (PyPIMirrorBackend (ntPort target) False) $
             withE2EWith
                 nativeMirrorConfig

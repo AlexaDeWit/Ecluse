@@ -10,6 +10,7 @@ module Ecluse.Core.Registry.PyPI.AdapterIntegrationSpec (spec) where
 import Data.Aeson (Value (Array, Bool, Null, Number, Object, String), encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (dropWhileEnd, lookup)
 import Data.Text qualified as T
@@ -26,11 +27,9 @@ import UnliftIO (tryAny)
 
 import Ecluse.Core.Credential (mkSecret)
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
-import Ecluse.Core.Mirror.State (StateRead (StateAbsent), stateTarget)
 import Ecluse.Core.Package (HashAlg (SHA512))
 import Ecluse.Core.Package.Integrity (mkMinIntegrity, mkMinTrustedIntegrity)
 import Ecluse.Core.Queue (MirrorQueue (enqueue))
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
 import Ecluse.Core.Rules (prepare)
 import Ecluse.Core.Rules.Types (Rule (AllowIfOlderThan, DenyIfYanked))
 import Ecluse.Core.Security (Limits (progressFloor), mkProgressFloor)
@@ -49,7 +48,6 @@ import Ecluse.Server.Pipeline.TestSupport (getPath, getPathWith, postPath, proxy
 import Ecluse.Test.Contract.Serving (servingContract)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Json (asObject, fieldAt, textAtPath, withKeys)
-import Ecluse.Test.Mirror.State (mirrorViewWith)
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Rules (admissionOnly, atDefaultPrecedence, inertRuleDeps)
@@ -240,11 +238,12 @@ sidecarSpec = describe "the metadata companion" $ do
             mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldSatisfy` all (== hexSha256Of (LBS.toStrict (simpleBody response)))
             metadataDigest `shouldNotBe` sha256Digest
 
-    for_ [("absent", Nothing), ("false", Just (Bool False)), ("empty", Just (object [])), ("null", Just Null), ("invalid-digest", Just (object ["sha256" .= True]))] $ \(declarationId, declaration) ->
+    -- A malformed declaration drops its file, and an index left with no usable file is a failed read, not an absence.
+    for_ [("absent", Nothing, 404), ("false", Just (Bool False), 404), ("empty", Just (object []), 404), ("null", Just Null, 502), ("invalid-digest", Just (object ["sha256" .= True]), 502)] $ \(declarationId, declaration, expected) ->
         it (caseLabel ("integration/pypi/native-028/" <> declarationId) (toText (("does not fetch an absent or unusable companion " <> show declaration) :: String))) $
             withPyPIProxyOver (alterDeclarations declaration) publicPypiDeps $ \proxy -> do
                 response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
-                statusOf response `shouldBe` 404
+                statusOf response `shouldBe` expected
                 hits <- privateHits proxy
                 map fst hits `shouldNotContain` [sdistPath <> ".metadata"]
 
@@ -343,20 +342,18 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                     isJust parent `shouldBe` retainsParent
                     length (servedFiles index) `shouldBe` if retainsParent then 2 else 1
                     when retainsParent $ (parent >>= fieldAt "core-metadata") `shouldBe` KeyMap.lookup "core-metadata" (change (KeyMap.singleton "core-metadata" (object ["sha256" .= privateMetadataDigest])))
-                    publicBefore <- privateHits proxy
                     response <- getPathWith [clientCredential] (sdistPath <> ".metadata") (proxyApp proxy)
                     statusOf response `shouldBe` 404
-                    privateHits proxy `shouldReturn` publicBefore
+                    noPublicCompanion proxy
 
     it (caseLabel "integration/pypi/native-039" "keeps a private version authoritative when it lacks the requested filename") $
         withCollision (privateCollisionIndex (filter ((/= Just "requests-2.34.2.tar.gz") . textAtPath ["filename"]))) id $ \proxy -> do
             index <- getIndex (proxyApp proxy)
             length (servedFiles index) `shouldBe` 1
             mapMaybe (fieldAt "size") (servedFiles index) `shouldBe` [Number 17]
-            publicBefore <- privateHits proxy
             response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
             statusOf response `shouldBe` 404
-            privateHits proxy `shouldReturn` publicBefore
+            noPublicCompanion proxy
 
     for_ [status404, status503] $ \privateStatus ->
         for_ [methodGet, methodHead] $ \method ->
@@ -364,10 +361,9 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                 withCollision (privateCollisionIndex id) (companionResponse privateStatus) $ \proxy -> do
                     index <- getIndex (proxyApp proxy)
                     mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldBe` [privateMetadataDigest, privateMetadataDigest]
-                    publicBefore <- privateHits proxy
                     response <- requestAt method (sdistPath <> ".metadata") Wai.defaultRequest (proxyApp proxy)
                     simpleStatus response `shouldBe` privateStatus
-                    privateHits proxy `shouldReturn` publicBefore
+                    noPublicCompanion proxy
 
     it (caseLabel "integration/pypi/native-041" "does not replace a private companion after a transport failure") $
         withCollision (privateCollisionIndex id) (onCompanion (\_ respond -> respond closedResponse)) $ \proxy -> do
@@ -377,6 +373,17 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
             response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
             statusOf response `shouldBe` 503
             privateHits proxy `shouldReturn` publicBefore
+
+    it (caseLabel "integration/pypi/native-046" "reads a companion the private registry lacks from the public release its files were copied from") $
+        withCollision publicIndex (companionResponse status404) $ \proxy -> do
+            response <- getPath (sdistPath <> ".metadata") (proxyApp proxy)
+            (statusOf response, simpleBody response) `shouldBe` (200, metadataBytes)
+
+    for_ [("namesake", privateCollisionIndex id, 404), ("copy", publicIndex, 200)] $ \(caseId, index, expected) ->
+        it (caseLabel ("integration/pypi/native-047/" <> caseId) "replaces a listed file the private registry lost with the public one only when their digests agree") $
+            withCollision index (`onIndex` \_ respond -> respond (responseLBS status404 [] "")) $ \proxy -> do
+                response <- getPath sdistPath (proxyApp proxy)
+                statusOf response `shouldBe` expected
 
     for_
         [ ("weak", map (withKeys ["hashes" .= object ["md5" .= ("0123456789abcdef0123456789abcdef" :: Text)]]))
@@ -398,6 +405,10 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                     map fst newPublicReads `shouldContain` [sdistPath <> ".metadata"]
                     map snd newPublicReads `shouldSatisfy` all isNothing
 
+-- Écluse may read the public index to compare the two releases, and never the public companion of a namesake.
+noPublicCompanion :: PyPIProxy -> Expectation
+noPublicCompanion proxy = privateHits proxy >>= (`shouldSatisfy` not . any (BS.isSuffixOf ".metadata" . fst))
+
 -- A private origin that answers every request with one status, beside the public index.
 withPrivateStatus :: Status -> (PyPIProxy -> IO a) -> IO a
 withPrivateStatus privateStatus use =
@@ -411,11 +422,12 @@ withCollision privateIndex transform use =
   where
     privateApp = onCompanion (\_ respond -> respond (responseLBS status200 [] privateMetadataBytes)) (upstreamApp privateIndex (const pass))
 
+-- A private release that shares its filenames with the public one, and none of its bytes.
 privateCollisionIndex :: ([Value] -> [Value]) -> Text -> Value
 privateCollisionIndex change authority =
     withKeys ["files" .= change files] (publicIndex authority)
   where
-    files = map (withKeys ["size" .= (17 :: Int), "core-metadata" .= object ["sha256" .= privateMetadataDigest]] . fileOn authority) ["requests-2.34.2-py3-none-any.whl", "requests-2.34.2.tar.gz"]
+    files = map (withKeys ["size" .= (17 :: Int), "hashes" .= object ["sha256" .= privateMetadataDigest], "core-metadata" .= object ["sha256" .= privateMetadataDigest]] . fileOn authority) ["requests-2.34.2-py3-none-any.whl", "requests-2.34.2.tar.gz"]
 
 changeParent :: (KeyMap.KeyMap Value -> KeyMap.KeyMap Value) -> [Value] -> [Value]
 changeParent change = map $ \file ->
@@ -558,16 +570,6 @@ privateAdmissionSpec = describe "private index admission scope" $ do
                 simpleStatus response `shouldBe` status503
                 readIORef privateCredentials `shouldReturn` [Just basicCredential]
                 privateHits proxy `shouldReturn` []
-
-    it (caseLabel "integration/pypi/native-045" "refuses managed selection before reading the private index or mirror state") $
-        withPrivatePyPIProxy privateIndexOnItself $ \proxy -> do
-            stateReads <- newIORef (0 :: Int)
-            mirror <- mirrorViewWith pypiStateFormat pypiMirrorDocuments (stateTarget "https://private.example.test") (\_ _ -> modifyIORef' stateReads (+ 1) $> Right StateAbsent)
-            steerMeter (proxyMemory proxy) 0 Calm
-            response <- getPathWith [clientCredential] sdistPath (proxyWithDeps proxy (\deps -> deps{pdMirrorState = Just mirror}))
-            simpleStatus response `shouldBe` status503
-            privateHits proxy `shouldReturn` []
-            readIORef stateReads `shouldReturn` 0
 
 getIndex :: Application -> IO SResponse
 getIndex = getPath "/pypi/simple/requests"

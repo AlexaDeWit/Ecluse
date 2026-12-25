@@ -25,8 +25,6 @@ import Ecluse.Core.Registry.Adapter.Capability (
     AdapterMaintenance (..),
     AdapterMetadata (..),
     AdapterPublish (..),
-    MirrorRequirements (..),
-    MirrorStateRequirement (..),
     PrivateArtifactAddressing (..),
     PublishExtras (NoPublishExtras),
     PublishRequestBody (..),
@@ -44,7 +42,6 @@ import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
 import Ecluse.Core.Registry.PyPI.Filter (assembleSimpleDocument, serialiseSimpleDocument)
 import Ecluse.Core.Registry.PyPI.FirstParty (pypiFirstPartyNames)
 import Ecluse.Core.Registry.PyPI.Metadata (preparePyPIRead, pypiChargeFactors, pypiMirrorRead)
-import Ecluse.Core.Registry.PyPI.Mirror (pypiMirrorDocuments, pypiStateFormat)
 import Ecluse.Core.Registry.PyPI.Project (projectName, pypiNameLeadChars)
 import Ecluse.Core.Registry.PyPI.Publish (pypiPublishCodec)
 import Ecluse.Core.Registry.PyPI.Publish.Multipart qualified as Multipart
@@ -118,7 +115,7 @@ pypiPublish =
                 )
         , publishUploadClaims = \limits _ _ body -> Multipart.uploadClaims limits (publishBodyContentType body) (publishBodyBytes body)
         , publishCodec = pypiPublishCodec
-        , publishMirrorRequirements = MirrorRequirements (ChargedWorkerRead (staticRead pypiMirrorRead)) pypiStateFormat (DurableVersionState pypiMirrorDocuments)
+        , publishWorkerRead = ChargedWorkerRead (staticRead pypiMirrorRead)
         , publishUploadEndpoint = ExplicitUploadEndpoint
         , publishIdentity = NamedIdentity
         }

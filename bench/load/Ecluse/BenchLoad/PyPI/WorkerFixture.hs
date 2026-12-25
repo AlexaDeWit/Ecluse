@@ -10,7 +10,6 @@ module Ecluse.BenchLoad.PyPI.WorkerFixture (
     resetWorkerFixture,
     sourceApp,
     targetApp,
-    stateApp,
     fixturePackage,
     fixtureVersion,
     fixtureTrigger,
@@ -29,7 +28,7 @@ import Network.Wai.Parse (FileInfo (..), RequestBodyType (Multipart), lbsBackEnd
 
 import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Fixture (artifactBytes, delayUpstream)
-import Ecluse.BenchLoad.WorkerState (WorkerTarget (..), acceptUpload, countRequest, newWorkerTarget, resetWorkerTarget, targetStateApp)
+import Ecluse.BenchLoad.WorkerTarget (WorkerTarget (..), acceptUpload, countRequest, newWorkerTarget, resetWorkerTarget)
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
 import Ecluse.Core.Package (PackageName, mkPackageName)
 import Ecluse.Core.Registry.PyPI.Wire (simpleIndexMediaType)
@@ -42,7 +41,7 @@ import Ecluse.Test.Wai (selfBaseUrl)
 -- | Each reset removes both target files and durable objects before another complete copy.
 data WorkerFixture = WorkerFixture
     { wfFiles :: Map Text ByteString
-    , wfState :: WorkerTarget
+    , wfTarget :: WorkerTarget
     }
 
 -- | Native archive framing encloses the configured uncompressed payload in each distribution.
@@ -58,7 +57,7 @@ newWorkerFixture payloadBytes = do
 
 -- | Resets do not change the immutable source archives or injected failure switch.
 resetWorkerFixture :: WorkerFixture -> IO ()
-resetWorkerFixture = resetWorkerTarget . wfState
+resetWorkerFixture = resetWorkerTarget . wfTarget
 
 -- | The demand names one wheel while the selected source version contains all four distributions.
 fixtureTrigger :: Text
@@ -78,10 +77,10 @@ sourceApp latency fixture request respond = do
     delayUpstream latency
     case route request of
         ["simple", "example"] -> do
-            countRequest (wfState fixture) "source-index"
+            countRequest (wfTarget fixture) "source-index"
             respond (responseLBS status200 [(hContentType, simpleIndexMediaType)] (encode (indexValue (selfBaseUrl request) (wfFiles fixture))))
         ["files", filename] | Just bytes <- Map.lookup filename (wfFiles fixture) -> do
-            countRequest (wfState fixture) "source-file"
+            countRequest (wfTarget fixture) "source-file"
             respond (responseLBS status200 [(hContentType, "application/octet-stream")] (LBS.fromStrict bytes))
         _ -> respond (responseLBS status404 [] "missing")
 
@@ -91,14 +90,14 @@ targetApp latency fixture request respond = do
     delayUpstream latency
     case (requestMethod request, route request) of
         ("GET", ["simple", "example"]) -> do
-            countRequest (wfState fixture) "target-index"
-            files <- readIORef (wtFiles (wfState fixture))
+            countRequest (wfTarget fixture) "target-index"
+            files <- readIORef (wtFiles (wfTarget fixture))
             respond (responseLBS status200 [(hContentType, simpleIndexMediaType)] (encode (indexValue (selfBaseUrl request) files)))
         ("POST", ["upload"]) -> do
             body <- LBS.toStrict <$> strictRequestBody request
             accepted <- decodeUpload fixture request body
             case accepted of
-                Just (filename, bytes) -> acceptUpload (wfState fixture) filename bytes (responseLBS status200 [] "stored") >>= respond
+                Just (filename, bytes) -> acceptUpload (wfTarget fixture) filename bytes (responseLBS status200 [] "stored") >>= respond
                 Nothing -> respond (responseLBS status400 [] "upload fields or bytes differ")
         _ -> respond (responseLBS status404 [] "missing")
 
@@ -151,10 +150,6 @@ expectedUploadFields filename bytes =
     ]
   where
     wheel = ".whl" `T.isSuffixOf` filename
-
--- | Reuse conditional object semantics with this fixture's owned stores and counters.
-stateApp :: Int -> WorkerFixture -> Application
-stateApp latency = targetStateApp latency . wfState
 
 indexValue :: Text -> Map Text ByteString -> Value
 indexValue base files =

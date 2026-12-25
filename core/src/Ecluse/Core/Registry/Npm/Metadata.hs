@@ -147,6 +147,7 @@ selectNpmRead version bodyBytes (info, raw) =
             pure VersionDoc{vdDetails = details, vdRaw = Just selected}
         , vrBodyBytes = bodyBytes
         , vrUpstreamLatest = Map.lookup "latest" (infoDistTags info)
+        , vrUnusable = False
         }
 
 authorPointer :: Text -> PackageName -> Text

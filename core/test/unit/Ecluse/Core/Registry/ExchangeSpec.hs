@@ -20,8 +20,8 @@ import GHC.Clock (getMonotonicTime)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Network.HTTP.Client (Request (method, requestBody), RequestBody (RequestBodyBS, RequestBodyStreamChunked), defaultManagerSettings, httpLbs, newManager, parseRequest)
-import Network.HTTP.Types (status200, status404)
+import Network.HTTP.Client (Request (method, redirectCount, requestBody), RequestBody (RequestBodyBS, RequestBodyStreamChunked), defaultManagerSettings, httpLbs, newManager, parseRequest)
+import Network.HTTP.Types (hLocation, status200, status307, status404)
 import Network.Wai (Application, Response, pathInfo, responseLBS, responseStream)
 import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication, testWithApplicationSettings)
 import Test.Hspec
@@ -32,10 +32,12 @@ import UnliftIO.Concurrent (threadDelay)
 import Ecluse.Core.Deadline (Deadlines)
 import Ecluse.Core.Fault (TransportCause (TransportTimeout, TransportUnreachable), TransportFault (tfCause, tfDetail))
 import Ecluse.Core.Registry (BodyOutcome (SuccessBody, UnreadStatus), FetchFault (FetchTransport))
-import Ecluse.Core.Registry.Exchange (accumulatingCharge, accumulatingChargeFrom, boundedChargedRead, boundedExchange, boundedIncrementalRead, digestingRead, newSingleAttemptManager, singleAttemptSettings, withSuccessBody, withinServeCap)
+import Ecluse.Core.Registry.Exchange (accumulatingCharge, accumulatingChargeFrom, boundedChargedRead, boundedExchange, boundedIncrementalRead, digestingRead, newSingleAttemptManager, singleAttemptSettings, withStoredBody, withSuccessBody, withinServeCap)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
-import Ecluse.Core.Registry.JsonStream (StreamResult (..), readJsonStream, retainedValue)
-import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge), ProgressFloor, boundedRead, mkProgressFloor)
+import Ecluse.Core.Registry.FileStore (StoreFailure (..), fileStore)
+import Ecluse.Core.Registry.JsonStream (StreamResult (..))
+import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError (BodyTooLarge), Limits (progressFloor), ProgressFloor, boundedRead, defaultLimits, ecosystemArtifactAuthorities, mkProgressFloor)
+import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Server.Cache.Store (SingleFlight, newSingleFlightWithBackend, resolveSingleFlight)
 import Ecluse.Core.Server.MemoryModel (bufferedChunkCharge)
 import Ecluse.Core.Snapshot (ContentDigest, digestFromContext)
@@ -43,6 +45,7 @@ import Ecluse.Server.Admission.Support (ChargeRefused (..), refuseCharge)
 import Ecluse.Test.Deadline (withExchangeClient)
 import Ecluse.Test.Poll (awaitUntil)
 import Ecluse.Test.Registry.JsonStream (heldChunks)
+import Ecluse.Test.Registry.JsonStream.Retained (readJsonStream, retainedValue)
 import Ecluse.Test.Snapshot (digestOf)
 import Ecluse.Test.Stub.Retry (requestsAfterLostAnswer)
 import Ecluse.Test.Stub.Socket (resetAfterPartialBody, trustingTlsManager, withResetAfterHeadThenFull, withTlsServer)
@@ -57,6 +60,31 @@ spec = do
     floorSpec
     bodyResetSpec
     unreadDrainSpec
+    storedBodySpec
+
+storedBodySpec :: Spec
+storedBodySpec = describe "withStoredBody, a read its registry sends on to its file store" $
+    it "reports a store that sends too much, answers badly or is gone, by host and port alone" $ do
+        let bounded = boundedRead (MetadataBodyLimit 4)
+            store _ respond = respond (responseLBS status200 [] "longer than four")
+            missing _ respond = respond (responseLBS status404 [] "")
+            reading storePort = do
+                reported <- newIORef []
+                let hosts = ecosystemArtifactAuthorities ["http://localhost:" <> show storePort]
+                    known = fileStore (Right . loopbackRegistryUrl) (Just hosts) (\host failure -> modifyIORef' reported ((host, failure) :)) []
+                    registry _ respond = respond (responseLBS status307 [(hLocation, "http://localhost:" <> show storePort <> "/file?signature=secret")] "")
+                testWithApplication (pure registry) $ \port -> withExchangeClient (newManager defaultManagerSettings) $ \client -> do
+                    request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+                    void (withStoredBody known client defaultFloor bounded request{redirectCount = 0})
+                readIORef reported
+        testWithApplication (pure store) $ \port -> reading port `shouldReturn` [("localhost:" <> show port, StoreOversized)]
+        testWithApplication (pure missing) $ \port -> reading port `shouldReturn` [("localhost:" <> show port, StoreAnswered 404)]
+        dead <- testWithApplication (pure missing) pure
+        reading dead >>= \case
+            [(host, StoreUnreachable _)] -> host `shouldBe` "localhost:" <> show dead
+            other -> expectationFailure (show other)
+  where
+    defaultFloor = progressFloor defaultLimits
 
 chargeSpec :: Spec
 chargeSpec = describe "cumulative charging" $ do

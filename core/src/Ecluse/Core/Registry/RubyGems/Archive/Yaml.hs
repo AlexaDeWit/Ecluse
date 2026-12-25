@@ -6,6 +6,7 @@
 module Ecluse.Core.Registry.RubyGems.Archive.Yaml (
     YamlValue (..),
     decodeYaml,
+    expandedWeight,
     yamlMapping,
     yamlSequence,
     yamlText,
@@ -16,12 +17,14 @@ module Ecluse.Core.Registry.RubyGems.Archive.Yaml (
 ) where
 
 import Conduit
+import Control.Monad (foldM)
 import Control.Monad.Except (throwError)
 import Data.ByteString qualified as BS
 import Data.Char (isAlpha, isDigit, isHexDigit, isSpace)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Text.Unsafe (lengthWord8)
 import Data.Time.Calendar (fromGregorianValid)
 import Text.Libyaml qualified as Y
 import UnliftIO.Exception (try)
@@ -107,6 +110,8 @@ mappingValues depth held =
         event -> do
             keyValue <- node depth event
             key <- checked (yamlText keyValue)
+            -- Keys that share a long prefix cost a mapping that whole prefix at each comparison. No gem has a long one.
+            when (lengthWord8 key > 1024) (refuse "YAML key exceeds its bound")
             when (Map.member key held || key == "<<") (refuse "duplicate YAML key or merge key")
             value <- next >>= node depth
             mappingValues depth (Map.insert key value held)
@@ -151,6 +156,21 @@ checked = either (lift . lift . throwError) pure
 
 refuse :: Text -> Decoder a
 refuse = checked . Left . ParseError
+
+{- | What a document weighs with every alias written out, or 'Nothing' past the limit. The decoder keeps one copy of a
+value however often it is named, so a small document can name a large one many times. Each node weighs eight bytes
+and its text.
+-}
+expandedWeight :: Int -> YamlValue -> Maybe Int
+expandedWeight limit = go 0
+  where
+    go seen value =
+        let (own, held) = case value of
+                YamlScalar _ _ text -> (lengthWord8 text, [])
+                YamlSequence _ values -> (0, values)
+                YamlMapping _ fields -> (foldl' (\total key -> total + 8 + lengthWord8 key) 0 (Map.keys fields), Map.elems fields)
+            weighed = seen + 8 + own
+         in if weighed > limit then Nothing else foldM go weighed held
 
 -- | Read a mapping without discarding its checked tag.
 yamlMapping :: YamlValue -> Either ParseError (Map Text YamlValue)

@@ -151,7 +151,7 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
 
     let unavailable = [(Nothing, Metric.ReasonUnavailable)]
         absent = [(Nothing, Metric.ReasonAbsent)]
-    for_ [(status200, 200, Metric.Admit, []), (status401, 403, Metric.Deny, []), (status302, 502, Metric.Unavailable, unavailable), (status404, 404, Metric.Absent, absent), (status503, 503, Metric.Unavailable, unavailable)] $ \(companionStatus, expectedStatus, decision, counted) ->
+    for_ [(status200, 200, Metric.Admit, []), (status401, 403, Metric.Deny, []), (status302, 502, Metric.Unavailable, unavailable), (status404, 200, Metric.Admit, []), (status503, 503, Metric.Unavailable, unavailable)] $ \(companionStatus, expectedStatus, decision, counted) ->
         it ("records one decision per request after a private index hit and companion HTTP " <> show (statusCode companionStatus)) $ withSweeper $ \deadlines -> do
             (recording, decisions) <- recordingMetricsPort
             (metrics, denials) <- recordingDenials recording

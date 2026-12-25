@@ -14,6 +14,7 @@ module Ecluse.Core.Registry.Metadata.Fetch (
     readVersion,
 ) where
 
+import Data.ByteString qualified as BS
 import GHC.Conc (pseq)
 
 import Ecluse.Core.Package (PackageName)
@@ -21,10 +22,10 @@ import Ecluse.Core.Registry (FetchFault (FetchUrlUnformable))
 import Ecluse.Core.Registry.Exchange (accumulatingCharge, chargedRead, chargedReadWith, digestingRead, formThen, withSuccessBodyUsing)
 import Ecluse.Core.Registry.Json.Intern (newInternTable, newTableKey)
 import Ecluse.Core.Registry.JsonStream (StreamResult (streamBytes, streamValue))
-import Ecluse.Core.Registry.Metadata (Manifest (..), MetadataError, VersionRead, metadataResponse)
+import Ecluse.Core.Registry.Metadata (Manifest (..), MetadataError (MetadataUndecodable), VersionRead (vrUnusable), metadataResponse)
 import Ecluse.Core.Registry.Metadata.EntryFloor (noRetainedEntries)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (Body (Body), DocumentWalk, EcosystemRead (..), ManifestFetch, ReadTerms (..))
-import Ecluse.Core.Registry.Origin (OriginClient (ocBaseRequest, ocChargeFullRead, ocClient, ocLimits, ocToken), originBaseUrl, originReadControl)
+import Ecluse.Core.Registry.Origin (OriginClient (ocBaseRequest, ocChargeFullRead, ocClient, ocLimits, ocPublicControl, ocToken), originBaseUrl, originReadControl)
 import Ecluse.Core.Registry.Request (sealRequest)
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError, Limits (maxMetadataBytes, progressFloor))
 import Ecluse.Core.Telemetry.Span (TracingPort (spanMetadataDecode, spanMetadataFetch))
@@ -48,11 +49,30 @@ chargingSelectedReads weigh charge EcosystemRead{erRequest, erUniqueFields, erWa
 
 -- | Fetch a package's whole document from an origin and finish it into a 'Manifest'.
 fetchManifest :: EcosystemRead -> ManifestFetch
-fetchManifest eco tracing origin name = readManifest eco tracing (originTerms origin) name (originBody Listing eco origin name)
+fetchManifest eco tracing origin name = refusingBlank origin (readManifest eco tracing (originTerms origin) name) (originBody Listing eco origin name)
 
 -- | Fetch a package's whole document from an origin and finish only the version asked for.
 fetchVersion :: EcosystemRead -> TracingPort -> OriginClient -> PackageName -> Version -> IO (Either MetadataError VersionRead)
-fetchVersion eco tracing origin name version = readVersion eco tracing (originTerms origin) name version (originBody SelectedRead eco origin name)
+fetchVersion eco tracing origin name version = (usable =<<) <$> refusingBlank origin (readVersion eco tracing (originTerms origin) name version) (originBody SelectedRead eco origin name)
+  where
+    -- The listing calls such a public index a failed read, so a file of it is not absent either.
+    usable result
+        | vrUnusable result && isJust (ocPublicControl origin) = Left MetadataUndecodable
+        | otherwise = Right result
+
+-- A public registry answers 404 for a name it lacks, so its successful reply without a byte is a broken one.
+refusingBlank :: OriginClient -> (Body -> IO (Either MetadataError a)) -> Body -> IO (Either MetadataError a)
+refusingBlank origin run body@(Body overChunks)
+    | isNothing (ocPublicControl origin) = run body
+    | otherwise = do
+        blank <- newIORef True
+        let noting readChunk = do
+                chunk <- readChunk
+                unless (BS.null chunk) (writeIORef blank False)
+                pure chunk
+        result <- run (Body (\consume -> overChunks (consume . noting)))
+        unanswered <- readIORef blank
+        pure (if unanswered then result >>= const (Left MetadataUndecodable) else result)
 
 -- | Read a full manifest from any body, charging and hashing chunks before decoding, then finishing after closure.
 readManifest :: EcosystemRead -> TracingPort -> ReadTerms -> PackageName -> Body -> IO (Either MetadataError Manifest)

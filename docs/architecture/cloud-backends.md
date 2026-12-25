@@ -19,73 +19,48 @@ Deploy dual-reading workers and the new read visibility support first, stop old 
 deploy version 2 producers and enable PyPI mirroring. Old workers must not consume version 2 jobs.
 For rollback, stop producers and drain or quarantine version 2 messages before reverting workers.
 
-The worker checks the current first-party declaration before touching a public source. It reads
-the target inventory, then tests any durable expected inventory against current target identities.
-A complete managed version needs no public fetch or new admission. A filename or version alone
-cannot prove PyPI, Cargo, or RubyGems completion. npm can prove its atomic single-artifact version from validated
-native package, version, filename and digest facts, so completed npm retries also avoid public reads.
+The worker checks the current first-party declaration before touching a public source. It then
+reads the target's inventory. npm can prove its atomic single-artifact version from validated native
+package, version, filename and digest facts, so a completed npm retry needs no public read. Every
+other ecosystem's version can gain or lose files upstream, so its job always resolves the current
+public release first, and waits for redelivery while that registry cannot be read.
 
-For new files, the worker resolves the supported source inventory and applies current policy,
-integrity floors and location checks. It persists expected identities and paired source fields
-before uploading anything. Each missing distribution is fetched once, verified against its
-strongest supported source digest, and prepared for the native writer. PyPI preparation extracts
-bounded archive Core Metadata from those verified bytes. It neither executes archive content nor
-changes distribution bytes. The worker stores its independently computed SHA-256 before upload.
+The worker applies current policy, integrity floors and location checks to the resolved release. It
+fetches each file the target lacks once, verifies it against its strongest supported source digest,
+and prepares it for the native writer. PyPI preparation extracts bounded archive Core Metadata from
+those verified bytes. RubyGems preparation checks the specification inside the gem against its
+`/info` row. Neither executes archive content nor changes distribution bytes.
 
-One ordinary successful pass reads the target twice, before and after the uploads. The final
-read precedes validation of the latest durable record and every declared retained companion.
-Only full filename, identity and companion proof acknowledges completion. Duplicate-file replies
-are write outcomes, not completion evidence. Conflicting target bytes refuse rather than trigger
-repeated publication. Existing receipt, retry and terminal-fault rules still govern failures.
+One ordinary successful pass reads the target twice, before and after the uploads. The second read is
+the completion proof: every file of the resolved release is listed under a digest that matches. When
+the target lists only another algorithm, the digests the pass computed from the bytes it verified
+stand in, and they live no longer than the pass. Duplicate-file replies are write outcomes, not
+completion evidence. Conflicting target bytes refuse rather than trigger repeated publication.
+Receipt, retry and terminal-fault rules govern failures.
 
-### RubyGems managed source data
+### The target is the only record of a copy
 
-RubyGems mirrors the complete supported platform inventory for each admitted raw version.
-Durable state binds original dependency rows, publication times, platform identities, and validated compact specifications to verified archive digests.
-The worker captures compact specifications during mirroring, not policy evaluation.
-It retains no `.gem` bodies in mirror state. Current target proof and all required companions precede completion.
-A target timestamp or duplicate upload response cannot establish an original-source copy.
-Missing or corrupt state cannot prove faithful mirror reads during a public outage.
+Écluse keeps no store of its own beside the mirror. A copy that stops part way needs no repair
+marker, because the next job compares the two registries again and copies the difference. The proxy
+applies the same comparison when it serves: the [listing merge](registry-model.md#copied-releases)
+adds public files only to a private release that provably holds the same bytes, and lists the held
+files alone while the public registry is out. A lost or restored mirror repository therefore changes
+what is held and nothing else.
+
+The cost is that an outage shows the target's own metadata. A registry assigns its own publication
+times and need not carry an upstream yank, and it decides whether it serves a wheel's Core Metadata.
+A gem's compact specification does not depend on it, because Écluse can build one from the held gem.
+These guarantees apply through Écluse, not to direct reads from the underlying registry, where
+physical uploads become visible one at a time.
+
+Versions before this one kept an S3 record per project. They needed it because the merge picked one
+source for a whole release, so a half copy hid the public files
+([#1985](https://github.com/AlexaDeWit/Ecluse/issues/1985)).
 
 CodeArtifact maps RubyGems maintenance to format `ruby`, without a namespace.
 Physical deletion uses the existing independent role grants, first-party protection, consent, and caps.
 A client yank request is neither a publication operation nor proof of physical deletion.
 Backend response fixtures do not establish live AWS service or IAM behaviour.
-
-### Durable PyPI read data
-
-A project record retains each physical filename's first admitted source entry once. Separate
-fragment coordinates prevent later admissions from colliding with earlier array positions.
-Conditional updates union new identities and refuse conflicting bytes or declarations. A source
-URL change does not change immutable byte identity. After an original-location fetch failure, the
-worker can use a freshly admitted location with the same recorded file identity. It verifies the
-bytes against the retained identity. Native archive upload metadata stays transient.
-
-The project envelope follows the latest successfully committed source admission. File verification
-and companion updates leave it unchanged. Fully managed listings restore that envelope. Listings
-with unmanaged private versions retain the existing private-envelope authority.
-
-The independently configured S3-compatible store must provide strong reads and conditional
-creation and replacement. It retains expected files, supported consumer fields, verified digest
-evidence and declared companion bytes. Its permissions and retention requirements are in the
-operator manual. Worker deletion remains outside this interface.
-
-Cargo and RubyGems records follow the same rules with their own source rows. A Cargo record keeps
-each original crates.io index row at its record coordinate, and a RubyGems record keeps each
-platform row with its original compact specification (`.gemspec.rz`) as a companion. Neither has a
-project envelope, and a record written in one ecosystem's format does not reopen in another's.
-
-Physical uploads become visible incrementally. Écluse checks caller-authorised private metadata
-before one conditional project-state read. It combines private locations with retained source
-fields only when current target identities prove the full expected view. An incomplete version
-needs a validated full public alternative or answers unavailable. Unknown or malformed state
-cannot fall back to current public metadata alone, which may omit historically expected files.
-Conclusive state absence keeps unmanaged private handling. First-party names bypass this process.
-
-Project listings keep public release discovery. Complete retained versions remain usable during
-a public outage. Requests for another recorded wheel or companion use the authorised private or
-retained path without public retrieval, policy re-evaluation or enqueue. These guarantees apply
-through Écluse, not to direct reads from the underlying registry.
 
 The mirror worker exists only when a mount mirrors. A deployment with no mirror target starts no
 worker and builds no queue. The configured queue URL picks the backend: SQS for durability, or a
@@ -107,7 +82,7 @@ worker reports no poll and stays live on its listener alone.
 
 [Mirror trigger, verification, upload and completion proof](https://ecluse-proxy.com/docs/threat-model/#mirror-writes-and-completion)
 
-[Managed PyPI inventory and retained companions](https://ecluse-proxy.com/docs/threat-model/#pypi-inventory-and-companions)
+[Half copies and outages](https://ecluse-proxy.com/docs/threat-model/#half-copies-and-outages)
 
 ### Holding a receipt for the life of its job
 
@@ -198,11 +173,6 @@ implementations supply their operations through these records, alongside the
    somewhere to keep a walk cursor. `StoreObservation` holds the same store's observing calls on
    their own, and each backend builds one directly, so `ecluse dredger --dry-run` reaches no write
    at all.
-
-`MirrorState` is a separate interface for durable managed completion evidence and retained read
-data. PyPI, Cargo and RubyGems mirrors require it, and each adapter supplies its own record format.
-It does not store package archives. Its consistency and retention requirements are described in
-[durable PyPI read data](#durable-pypi-read-data).
 
 The sweep joins actual mirror and private-cache inventories within the declared mount.
 It hands each target's selected versions to its backend once, with a callback that reassesses

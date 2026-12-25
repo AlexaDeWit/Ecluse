@@ -221,8 +221,6 @@ The `ReadLoadFoundation` scope requires the shared routine read and stress laws 
 The 5% private-copy and default restart variants remain available through explicit selection.
 `FullLoad` adds `MirrorWorker` as a separate requirement.
 Active npm, PyPI, Cargo, and RubyGems fixtures and receipts use `FullLoad`, including their native worker rows.
-PyPI, Cargo and RubyGems also require three managed-read comparisons each, through one shared driver.
-npm has none, because npm reads native inventory alone and keeps no durable record to read.
 RubyGems replies use no assembled-response retention, so RubyGems omits the assembled-hit, cache-fit and cache-evict laws.
 It adds three per-gem info working sets and a compact specification row.
 The new PyPI ceiling, herd, warm-under-cold and ramp rows use the shared law bodies.
@@ -248,14 +246,14 @@ An unheld or missing status produces diagnostic-only evidence and keeps the nati
 | Shared multi-ecosystem proxy | Supported with one mount per ecosystem. Keep the npm, pip, and Cargo mixed-client scenario and mount-local policy, credentials, jobs, and URLs. |
 | Memory queue with an in-process worker | Supported with destructive receive. Split roles over the memory queue remain boot refusals. |
 | SQS queue and S3 advisory transport | Supported with native lease, redelivery, and advisory transport checks. S3 advisory storage grants no package-store capability. |
-| PyPI publication and mirroring | Supported. Keep native multipart publication, every supported wheel and source distribution, retained companions, and durable complete-version evidence. |
-| Cargo sparse reads, mirroring, and publication | Cargo 1.74+ through sparse HTTPS. Keep native discovery, records, dependencies, source identity, checksums, and original-source durable state. Prove archive requests traverse Écluse with real clients. Keep the shipped admission-only deny of a public row whose normal or build dependency names another registry (`integration/cargo/native-028`). |
+| PyPI publication and mirroring | Supported. Keep native multipart publication, every supported wheel and source distribution, and complete-version evidence from the target's own listing. |
+| Cargo sparse reads, mirroring, and publication | Cargo 1.74+ through sparse HTTPS. Keep native discovery, records, dependencies, source identity, and checksums. Prove archive requests traverse Écluse with real clients. Keep the shipped admission-only deny of a public row whose normal or build dependency names another registry (`integration/cargo/native-028`). |
 | Cargo merged registry and authentication | One registry replaces crates.io. Preserve native credential-provider retry on an edge `401`, local discovery and its `auth-required` rule, private authorisation, first-party private-only reads, build-metadata version identity, and read/upload authority checks. |
 | Cargo CodeArtifact maintenance | Physical deletion through deterministic native fixtures. A generic registry's yank API does not provide deletion. No live AWS fidelity claim. |
-| Hosted incremental PyPI copying | Supported under [#1639](https://github.com/AlexaDeWit/Ecluse/issues/1639). Contracts require a complete authorised served view or explicit unavailability, retry/restart, and offline completion. |
+| Hosted incremental PyPI copying | Supported under [#1639](https://github.com/AlexaDeWit/Ecluse/issues/1639). Contracts require every public file of a half copy while the public registry can be read, the held files alone and never cached while it cannot, retry/restart, and offline installs of a complete copy. |
 | Filesystem or S3 package storage | Planned under [#1239](https://github.com/AlexaDeWit/Ecluse/issues/1239). Future contracts require committed completion visibility, interrupted writes, failed markers, restart, concurrent publication, and direct-read/listing invisibility. |
 | PyPI scope allow, install-time execution denial, and external-dependency denial | Refused because the adapter blocks those rule types. Existing boot and capability tests keep the reasons explicit. |
-| RubyGems Compact Index reads, mirroring, and publication | Bundler 2.6.9 and 4.0.23. Keep `/versions` discovery, on-demand `/info` metadata, archive SHA-256 values, complete platform mirrors with original-source durable state, and native publication. See the [protocol reference](https://ecluse-proxy.com/docs/protocol-support/#rubygems). |
+| RubyGems Compact Index reads, mirroring, and publication | Bundler 2.6.9 and 4.0.23. Keep `/versions` discovery, on-demand `/info` metadata, archive SHA-256 values, complete platform mirrors, and native publication. See the [protocol reference](https://ecluse-proxy.com/docs/protocol-support/#rubygems). |
 | RubyGems CodeArtifact maintenance | Inventory and physical deletion through deterministic native fixtures. A native yank is not deletion. No live AWS fidelity claim. |
 | RubyGems yank rule | Accepted only where it reaches revocation. Boot tests keep the admission-only refusal explicit, and sweep tests prove a delete needs the registry's mark and the version's absence from the gem's document. |
 | RubyGems install-time execution denial, external-dependency, scope allow, and deprecation rules | Refused because the adapter blocks those rule types. Existing boot and capability tests keep the reasons explicit. |
@@ -341,8 +339,8 @@ The Cabal components are `ecluse-e2e-npm`, `ecluse-e2e-pypi`, `ecluse-e2e-cargo`
 |---|---|---|
 | [Npm.hs](../test/e2e/Ecluse/E2E/Suites/Npm.hs) | `fullEcosystemContract npmDriver` | Serving, installation, advisory, mirroring, publication, Dredger and telemetry laws. |
 | [PyPI.hs](../test/e2e/Ecluse/E2E/Suites/PyPI.hs) | `fullEcosystemContract pypiDriver` | The same required families, with native wheel, sdist, multipart and CodeArtifact fixtures. |
-| [Cargo.hs](../test/e2e/Ecluse/E2E/Suites/Cargo.hs) | `fullEcosystemContract cargoDriver` | The same required families, with real sparse clients, native discovery, records, archives, publication, durable state, and compatible maintenance. |
-| [RubyGems.hs](../test/e2e/Ecluse/E2E/Suites/RubyGems.hs) | `fullEcosystemContract rubyDriver` and its registration contract | The same required families, with Bundler clients, Compact Index discovery, per-gem metadata, platform archives, publication, durable state, and CodeArtifact maintenance. |
+| [Cargo.hs](../test/e2e/Ecluse/E2E/Suites/Cargo.hs) | `fullEcosystemContract cargoDriver` | The same required families, with real sparse clients, native discovery, records, archives, publication, and compatible maintenance. |
+| [RubyGems.hs](../test/e2e/Ecluse/E2E/Suites/RubyGems.hs) | `fullEcosystemContract rubyDriver` and its registration contract | The same required families, with Bundler clients, Compact Index discovery, per-gem metadata, platform archives, publication, and CodeArtifact maintenance. |
 | [SharedSystem.hs](../test/e2e/Ecluse/E2E/Suites/SharedSystem.hs) | Cross-ecosystem and core capability cases | The mixed-client case. |
 
 Each ecosystem driver binds concrete providers for every required family.
@@ -364,8 +362,7 @@ An absent or unbound driver still produces a named failure under the shared cont
 
 Cargo's shared installation cases use the `cargo/installation` prefix.
 Its [native provider obligations](testing.md#cargo-native-provider) retain graph, rename, feature, target, MSRV, lockfile, and asset-routing observations.
-Native mirror cases require retained source yank and time despite target changes, plus restart and outage controls.
-Missing or corrupt durable state cannot pass by proving only target archive presence.
+Native mirror cases require the source's yank while the public index can be read and the target's own rows without it, plus restart and outage controls.
 Authentication and publication negatives preserve caller authority and distinct approved read and upload roots.
 
 [Fixtures/Contracts.hs](../test/e2e/Ecluse/E2E/Fixtures/Contracts.hs) owns concrete resource acquisition and declaration metadata.
@@ -406,11 +403,11 @@ The native drivers supply transport and client operations, not alternative busin
 ## Mirrored yank cases
 
 After a pinned install, the worker copies the project's greatest release to a native target that lists every file as not yanked.
-The target cannot carry a yank, so a yank on the mirrored listing comes from the durable mirror record.
+The target cannot carry a yank, so the source's yank shows only while the public registry can be read.
 
 | Case ID | Mirrored yank evidence |
 | --- | --- |
-| `pypi/mirror-native/yanked-greatest` | The public source yanks every file of the greatest release. With public down, a fresh proxy lists only the mirrored files, each with the source's yank reason. With public up, the listing marks only those files yanked, and an unpinned install with a fresh cache selects the release below. |
+| `pypi/mirror-native/yanked-greatest` | The public source yanks every file of the greatest release. With public down, a fresh proxy lists only the mirrored files, without the yank. With public up, the listing marks only those files yanked, and an unpinned install with a fresh cache selects the release below. |
 | `pypi/mirror-native/yank-negative-control` | The same lifecycle without the source yank. Both listings offer every file, and the unpinned install selects the mirrored greatest release. |
 
 ## Canonical E2E module index
@@ -594,6 +591,7 @@ wrapper was removed because it repeated examples without adding hooks or asserti
 | `integration/pypi` | `Ecluse.Core.Registry.PyPI.AdapterIntegrationSpec` |
 | `integration/rubygems` | `Ecluse.Core.Registry.RubyGems.AdapterIntegrationSpec` |
 | `integration/mirror-view` | `Ecluse.Core.Server.MirrorViewIntegrationSpec` |
+| `integration/codeartifact-model` | `Ecluse.CodeArtifactModelIntegrationSpec` |
 | `integration/egress` | `Ecluse.Core.Security.EgressIntegrationSpec` |
 | `integration/origin` | `Ecluse.Core.Server.Pipeline.OriginIntegrationSpec` |
 | `integration/npm-metadata` | `Ecluse.Core.Server.Pipeline.PackumentIntegrationSpec` |
@@ -603,8 +601,6 @@ wrapper was removed because it repeated examples without adding hooks or asserti
 | `integration/worker` | `Ecluse.Core.Worker.LoopIntegrationSpec` |
 | `integration/pilot` | `Ecluse.PilotIntegrationSpec` |
 | `integration/advisory-sync` | `Ecluse.Runtime.Cve.SyncIntegrationSpec` |
-| `integration/mirror-state-s3-internal` | `Ecluse.Runtime.Mirror.State.S3.InternalIntegrationSpec` |
-| `integration/mirror-state-s3` | `Ecluse.Runtime.Mirror.State.S3IntegrationSpec` |
 | `integration/advisory-export` | `Ecluse.Runtime.Pilot.ExportIntegrationSpec` |
 | `integration/queue-sqs` | `Ecluse.Runtime.Queue.SqsIntegrationSpec` |
 | `integration/server-shutdown` | `Ecluse.Runtime.ServerIntegrationSpec` |

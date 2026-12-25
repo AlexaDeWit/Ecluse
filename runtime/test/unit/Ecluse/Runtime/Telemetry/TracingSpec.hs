@@ -68,6 +68,7 @@ import Ecluse.Core.Fault.Http (classifyTransport, displayFaultT, typedBodyReads)
 import Ecluse.Core.Package (PackageName, mkPackageName)
 import Ecluse.Core.Queue (RemoteSpanContext (RemoteSpanContext))
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines, ecTrace))
+import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled))
 import Ecluse.Core.Registry.ResponseWait qualified as ResponseWait
 import Ecluse.Core.Rules.Types (AdvisoryScore (Cvss), Reason (AffectedBy, RunsOnInstall), mkAdvisoryIds)
 import Ecluse.Core.Security (Limits (progressFloor), defaultLimits)
@@ -78,7 +79,7 @@ import Ecluse.Core.Server.Response (
     ServeDecision (Admit, Reject),
     Transience (WontResolve),
  )
-import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamBody (StreamBody), UpstreamResult, withUpstreamResult)
+import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamBody (StreamBody), UpstreamResult, withUpstreamResultUsing)
 import Ecluse.Core.Telemetry.Metrics (AdvisorySyncResult (AdvisoryFetchFailed, AdvisoryRefused))
 import Ecluse.Core.Telemetry.Span (TracingPort (spanDirectoryDecode, spanDirectoryFetch))
 import Ecluse.Core.Version (Version, mkVersion)
@@ -473,7 +474,7 @@ loopbackRequest port = parseRequest ("http://127.0.0.1:" <> show port <> "/")
 -- One response through the streamed relay, its whole body read.
 relayThrough :: ExchangeClient -> Request -> IO (UpstreamResult ((), ()))
 relayThrough client request =
-    withUpstreamResult client (progressFloor defaultLimits) request StreamBody (const True) (\status headers -> pure (status, headers, ())) draining
+    withUpstreamResultUsing Uncontrolled client (progressFloor defaultLimits) request StreamBody (const True) (\status headers -> pure (status, headers, ())) draining
   where
     draining = RelayResponder{relayStreamResponse = \_ _ body -> body (const pass) pass, relayEmptyResponse = \_ _ -> pass}
 

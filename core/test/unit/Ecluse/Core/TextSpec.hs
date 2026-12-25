@@ -13,13 +13,15 @@ import Hedgehog.Range qualified as Range
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog)
 
-import Ecluse.Core.Text (afterFirst, httpPrefix, httpsPrefix, isAsciiAlphaNum, isPrefixOfLowered, joinAlternatives, joinUrlPath, nonBlank, readDecimalText, readHexText, stripTrailingSlash, textStorageBytes, toLowerUnlessAsciiUnchanged, urlFilename, urlFilenameComponent)
+import Ecluse.Core.Security (hostPortAddress)
+import Ecluse.Core.Text (afterFirst, httpPrefix, httpsPrefix, isAsciiAlphaNum, isPrefixOfLowered, joinAlternatives, joinUrlPath, nonBlank, readDecimalText, readHexText, resolveReference, stripTrailingSlash, textStorageBytes, toLowerUnlessAsciiUnchanged, urlFilename, urlFilenameComponent)
 
 spec :: Spec
 spec = do
     nonBlankSpec
     trailingSlashSpec
     joinUrlPathSpec
+    resolveReferenceSpec
     urlFilenameSpec
     urlFilenameComponentSpec
     afterFirstSpec
@@ -184,6 +186,31 @@ joinUrlPathSpec = describe "joinUrlPath" $ do
 
     it "appends the path verbatim" $
         joinUrlPath "https://host" "@scope%2Fname" `shouldBe` "https://host/@scope%2Fname"
+
+resolveReferenceSpec :: Spec
+resolveReferenceSpec = describe "resolveReference" $ do
+    let index = "https://acme.test/pypi/read/simple/demo/"
+    -- The first is the form CodeArtifact documents, and the second the one PEP 503 indexes use most.
+    for_
+        [ ("2.32.3/demo-2.32.3.whl", "https://acme.test/pypi/read/simple/demo/2.32.3/demo-2.32.3.whl")
+        , ("../../packages/ab/demo.whl#sha256=ff", "https://acme.test/pypi/read/packages/ab/demo.whl#sha256=ff")
+        , ("./demo.whl", "https://acme.test/pypi/read/simple/demo/demo.whl")
+        , ("/files/../demo.whl?download=a:b", "https://acme.test/demo.whl?download=a:b")
+        , ("../../../../../../demo.whl", "https://acme.test/demo.whl")
+        ]
+        $ \(reference, resolved) ->
+            it ("resolves " <> toString reference) $ resolveReference index reference `shouldBe` resolved
+
+    for_ ["https://files.test/a/../demo.whl", "http://acme.test/demo.whl", "//files.test/demo.whl", "data:demo.whl", "?file=demo.whl", "#demo.whl", ""] $ \reference ->
+        it ("leaves " <> show reference <> " as written") $ resolveReference index reference `shouldBe` reference
+
+    it "reads the document's directory without its query, and an address without a path as the root" $ do
+        resolveReference "https://acme.test/simple/demo?format=a/b" "demo.whl" `shouldBe` "https://acme.test/simple/demo.whl"
+        resolveReference "https://acme.test" "demo.whl" `shouldBe` "https://acme.test/demo.whl"
+
+    it "never leaves the document's own authority for a relative address" $
+        for_ ["@evil.test/demo.whl", "\\evil.test\\demo.whl", ".evil.test/demo.whl"] $ \reference ->
+            hostPortAddress (resolveReference "https://acme.test/simple/" reference) `shouldSatisfy` (`elem` [hostPortAddress "https://acme.test", Nothing])
 
 urlFilenameSpec :: Spec
 urlFilenameSpec = describe "urlFilename" $ do

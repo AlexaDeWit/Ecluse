@@ -6,9 +6,10 @@
 module Ecluse.Core.Server.Pipeline.Packument.Replies (
     PackumentReplies (..),
     mapPackumentReplies,
+    uncacheable,
 ) where
 
-import Network.HTTP.Types (ResponseHeaders)
+import Network.HTTP.Types (ResponseHeaders, hCacheControl)
 
 import Ecluse.Core.Server.Response (Refusal, ServeDecision)
 
@@ -48,3 +49,15 @@ mapPackumentReplies convert replies =
         , packumentBadGateway = \headers -> convert . packumentBadGateway replies headers
         , packumentUnavailable = \headers -> convert . packumentUnavailable replies headers
         }
+
+{- | Mark every listing answer as one no cache may store. A listing built while the public registry was
+unread lacks what only that registry holds, so nothing between Écluse and the client may keep it.
+-}
+uncacheable :: PackumentReplies response -> PackumentReplies response
+uncacheable replies =
+    replies
+        { packumentOk = \headers -> packumentOk replies (noStore : headers)
+        , packumentNotModified = \headers -> packumentNotModified replies (noStore : headers)
+        }
+  where
+    noStore = (hCacheControl, "no-store")

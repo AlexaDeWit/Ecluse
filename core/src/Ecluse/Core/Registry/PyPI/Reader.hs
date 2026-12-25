@@ -23,7 +23,7 @@ import Ecluse.Core.Registry.Json.Walk qualified as Walk
 import Ecluse.Core.Registry.PyPI.FileWriter (FileValue, FileWriter)
 import Ecluse.Core.Registry.PyPI.PendingSidecar (readPendingSidecar)
 import Ecluse.Core.Registry.PyPI.Project (FilenameMemo, filenameMemo)
-import Ecluse.Core.Registry.PyPI.Streaming (PyPIField (..), PyPIRead (..), SelectedFile (..), SelectedFileEvent (..), collectSelected, fileScalars, finishSelected, hashNames)
+import Ecluse.Core.Registry.PyPI.Streaming (PyPIField (..), PyPIRead (..), SelectedFile (..), SelectedFileEvent (..), collectSelected, fileScalars, hashNames, selectedField)
 import Ecluse.Core.Security (LimitError)
 
 -- | Members whose values differ in every file, so the table keeps them as read.
@@ -137,8 +137,8 @@ walkIndex depth mode step claims finishRead readIndexFile table0 initial = start
 
     candidate selection (Selecting table memo acc) position element rest continue
         | depth <= 2 = tooDeep element rest
-        | otherwise = selectedFile selection memo table element rest $ \payload memo' table' afterValue ->
-            emit acc (FileField position payload) (\acc' -> continue (Selecting table' memo' acc') afterValue)
+        | otherwise = selectedFile selection memo table element rest $ \selection' memo' table' afterValue ->
+            emit acc (selectedField position selection') (\acc' -> continue (Selecting table' memo' acc') afterValue)
 
     version (Walked table acc) position element rest continue =
         readShape Trees (Scalar (depth - 2)) Keep table element rest $ \value _ afterValue ->
@@ -176,16 +176,20 @@ data Fields s = Fields s (KeyMap.KeyMap Value)
 data Items s = Items s [Value]
 
 -- After a rejecting filename, only the lexer checks the remaining members.
-selectedFile :: (Walk r) => Selection -> FilenameMemo -> InternTable -> Element -> Cursor -> (Maybe Value -> FilenameMemo -> InternTable -> Cursor -> r) -> r
+selectedFile :: (Walk r) => Selection -> FilenameMemo -> InternTable -> Element -> Cursor -> (SelectedFile -> FilenameMemo -> InternTable -> Cursor -> r) -> r
 {-# INLINEABLE selectedFile #-}
 selectedFile Selection{selWanted = wanted, selBudget = budget, selFields = fields, selHashes = hashes} memo0 table0 element rest next = case element of
-    ObjectBegin -> eachMember visit (\(Selecting table memo file) after -> next (finishSelected file) memo table after) (Selecting table0 memo0 (CandidateFile False [] Nothing False)) rest
-    _ -> skipFrom element rest (next Nothing memo0 table0)
+    ObjectBegin -> eachMember visit (\(Selecting table memo file) after -> next file memo table after) (Selecting table0 memo0 (CandidateFile False [] Nothing False)) rest
+    _ -> skipFrom element rest (next NoRelease memo0 table0)
   where
     collect table memo file event = case collectSelected wanted memo file event of
         (collected, remembered) -> Selecting table remembered collected
     -- A budget with no level for a hash value reads a rejected file on, so its hashes meet the nesting limit.
     skipsRejected = budget > 1
+    isRejected = \case
+        CandidateFile{} -> False
+        OtherRelease -> True
+        NoRelease -> True
     -- Selected files keep their own text and do not enter the intern table.
     visit (Selecting table memo file) name after continue = withElement after $ \value afterKey -> case nameBytes name of
         "hashes"
@@ -203,7 +207,7 @@ selectedFile Selection{selWanted = wanted, selBudget = budget, selFields = field
         _ -> case listedMember fields name of
             Just (key, shape) -> readShape Trees shape Keep table value afterKey $ \scalar table' afterValue ->
                 case collect table' memo file (FileScalar key scalar) of
-                    Selecting held remembered RejectedFile | skipsRejected -> skipRest 1 afterValue (next Nothing remembered held)
+                    Selecting held remembered rejected | skipsRejected, isRejected rejected -> skipRest 1 afterValue (next rejected remembered held)
                     collected -> continue collected afterValue
             Nothing -> skipFrom value afterKey (continue (Selecting table memo file))
     hashField (Selecting table memo file) name after continue = withElement after $ \value afterKey ->

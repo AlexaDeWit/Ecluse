@@ -25,11 +25,10 @@ import Ecluse.Core.Version (Version, renderVersion)
 
 import Ecluse.Core.Registry.Adapter.Types (RegistryAdapter (adapterArtifact))
 import Ecluse.Core.Registry.Npm.Adapter (npmAdapter)
-import Ecluse.Core.Registry.Npm.Mirror (npmStateFormat)
 import Ecluse.Core.Registry.Publish (MirrorPublish)
 import Ecluse.Core.Security (Limits (maxMirrorArtifactBytes), defaultLimits)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
-import Ecluse.Core.Worker (WorkerPolicies, WorkerPolicy (WorkerPolicy, wpArtifact, wpArtifactHostHonoured, wpArtifactLimits, wpEgressUrl, wpFirstParty, wpMinIntegrity, wpMirrorFormat, wpMirrorState, wpNow, wpPublish, wpResolveVersion, wpRules))
+import Ecluse.Core.Worker (WorkerPolicies, WorkerPolicy (WorkerPolicy, wpAdmission, wpArtifact, wpArtifactHostHonoured, wpArtifactLimits, wpEgressUrl, wpFirstParty, wpMinIntegrity, wpNow, wpPublish, wpResolveVersion, wpRules))
 import Ecluse.Test.Package (defaultMinIntegrity, sampleArtifact, sampleDetails)
 import Ecluse.Test.Registry.Npm (sourceVersionDoc)
 import Ecluse.Test.Rules (admitRule)
@@ -58,9 +57,8 @@ npmPolicyWith clock artifactMaxBytes publish resolve rules =
           wpArtifact = adapterArtifact npmAdapter
         , wpEgressUrl = Right . loopbackRegistryUrl
         , wpPublish = publish
-        , wpMirrorFormat = npmStateFormat
         , wpArtifactLimits = defaultLimits{maxMirrorArtifactBytes = artifactMaxBytes}
-        , wpMirrorState = Nothing
+        , wpAdmission = Nothing
         , wpNow = clock
         }
 

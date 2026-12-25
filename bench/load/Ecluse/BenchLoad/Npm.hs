@@ -383,8 +383,7 @@ succeedingPublishClient counter = do
     committed <- newIORef Nothing
     pure
         MirrorPublish
-            { mpMirrorCompanion = Nothing
-            , mpPrepareVersion = \name version doc -> do
+            { mpPrepareVersion = \name version doc -> do
                 (inventory, _) <- prepareNpmSource name version doc
                 pure $ PreparedMirrorVersion inventory $ \_ _ _ -> pure . Right $ PreparedMirrorUpload $ \_ -> do
                     atomicModifyIORef' counter (\n -> (n + 1, ()))
@@ -392,6 +391,7 @@ succeedingPublishClient counter = do
                     writeIORef committed (Just (PackageInfo name (Map.singleton (renderVersion (pkgVersion details)) details) mempty []))
                     pure (Right ())
             , mpNativeComplete = \_ _ _ -> False
+            , mpBuildsFromSource = \_ _ _ -> False
             , mpProbeInventory = \_ _ -> maybe (Left MetadataAbsent) Right <$> atomicModifyIORef' committed (Nothing,)
             }
 

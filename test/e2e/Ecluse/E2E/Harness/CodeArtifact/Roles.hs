@@ -17,7 +17,6 @@ import Data.Universe.Class qualified as Universe
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
 import Ecluse.Core.Registry.Adapter (uploadEndpointFor)
 import Ecluse.Core.Registry.Adapter.Capability (UploadEndpointRequirement (ExplicitUploadEndpoint))
-import Ecluse.E2E.Harness.Advisories (advisoryBucket)
 import Ecluse.E2E.Harness.CodeArtifact (codeArtifactRepositoryUrl)
 import Ecluse.E2E.Harness.Docker (ministackAwsEnv)
 import Ecluse.E2E.Harness.Stub (publicStubRoute, stubUrl)
@@ -53,13 +52,11 @@ roleEnv ecosystem mirrorUpload =
         <> [(mountKey ecosystem "MIRROR_TARGET__CODE_ARTIFACT__UPLOAD_URL", mirrorUpload) | separateUpload ecosystem]
         <> ministackAwsEnv
 
--- | Serving and worker roles keep mirror state remotely across restarts and publish to the mirror.
+-- | Serving and worker roles publish to the mirror.
 codeArtifactProxyRoleEnv :: Ecosystem -> PublicationAuthority -> [(Text, Text)]
 codeArtifactProxyRoleEnv ecosystem authority =
     filter ((/= "ECLUSE_SERVER__PUBLIC_URL") . fst) (roleEnv ecosystem upload)
-        <> [ ("ECLUSE_MIRROR_STATE__URL", "s3://" <> advisoryBucket <> "/" <> ecosystemName ecosystem <> "-dredger")
-           , (publication "URL", mirror)
-           ]
+        <> [(publication "URL", mirror)]
         <> [(publication "UPLOAD_URL", upload) | separateUpload ecosystem]
         <> [(publication key, value) | (key, value) <- paCredential authority]
         <> [ (mountKey ecosystem "FIRST_PARTY", paFirstParty authority)

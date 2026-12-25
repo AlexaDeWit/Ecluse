@@ -17,11 +17,7 @@ module Ecluse.Core.Registry.Adapter.Capability (
     AdapterPublish (..),
     PublishRequestBody (..),
     PublishExtras (..),
-    MirrorRequirements (..),
     WorkerMetadataRead (..),
-    MirrorStateRequirement (..),
-    durableMirrorDocuments,
-    companionsAgree,
     UploadEndpointRequirement (..),
     UploadIdentityRequirement (..),
 
@@ -40,12 +36,9 @@ import Network.HTTP.Client (Request)
 import Network.HTTP.Types.Header (RequestHeaders)
 
 import Ecluse.Core.Credential (ClientCredential, Secret)
-import Ecluse.Core.Mirror.Documents (MirrorDocuments)
-import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (msfCompanions))
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Package.Merge (MergePlan, SourceId)
 import Ecluse.Core.Registry (
-    CompanionRequirement (NativeCompanions),
     FetchFault,
     PublishBodyFault,
     PublishRelayResponse,
@@ -59,8 +52,8 @@ import Ecluse.Core.Registry.Maintenance.NameSpace (NameAlphabet)
 import Ecluse.Core.Registry.Metadata (MetadataError)
 import Ecluse.Core.Registry.Metadata.Fetch.Preparation (PrepareRead)
 import Ecluse.Core.Registry.Origin (OriginClient)
-import Ecluse.Core.Registry.Publish (PublishCodec (pcMirrorCompanion))
-import Ecluse.Core.Registry.Request (CredentialMapping, ServicePresentation, nativePresentation)
+import Ecluse.Core.Registry.Publish (PublishCodec)
+import Ecluse.Core.Registry.Request (CredentialMapping, ServicePresentation)
 import Ecluse.Core.Registry.ServedDocument (RenderRefused)
 import Ecluse.Core.Security (Limits)
 import Ecluse.Core.Server.Admission.Types (ChargeFactors)
@@ -110,7 +103,7 @@ data PublishRequestBody = PublishRequestBody
     , publishBodyExtras :: PublishExtras
     }
 
--- | Checked native publication headers. Secrets never enter durable mirror state.
+-- | Checked native publication headers. Secrets never enter a mirror upload.
 data PublishExtras
     = NoPublishExtras
     | -- | A one-time password the caller presented for this publication.
@@ -122,18 +115,6 @@ data WorkerMetadataRead
     = CachedWorkerRead
     | ChargedWorkerRead PrepareRead
     | NativeChargedWorkerRead PrepareRead
-
--- | Completion uses native inventory or requires durable version state.
-data MirrorStateRequirement
-    = NativeVersionState
-    | -- | Completion and outage reads restore retained source documents through these operations.
-      DurableVersionState MirrorDocuments
-
--- | The durable format's document operations, absent where native inventory proves completion.
-durableMirrorDocuments :: MirrorStateRequirement -> Maybe MirrorDocuments
-durableMirrorDocuments = \case
-    NativeVersionState -> Nothing
-    DurableVersionState documents -> Just documents
 
 -- | Whether the protocol writes at its read root or at a separate endpoint.
 data UploadEndpointRequirement
@@ -147,16 +128,6 @@ data UploadIdentityRequirement
     | NamedIdentity
     deriving stock (Eq, Show)
 
--- | Static mirror obligations, separate from runtime completion observations.
-data MirrorRequirements = MirrorRequirements
-    { mirrorWorkerRead :: WorkerMetadataRead
-    -- ^ Cache and charging policy for worker metadata.
-    , mirrorStateFormat :: MirrorStateFormat
-    -- ^ How mirror state records, weighs and rechecks the format's read data.
-    , mirrorStateRequirement :: MirrorStateRequirement
-    -- ^ State the configured mirror requires at boot.
-    }
-
 -- | Native relay, identity validation, and mirror publication for one ecosystem.
 data AdapterPublish = AdapterPublish
     { publishCredential :: CredentialMapping
@@ -169,19 +140,13 @@ data AdapterPublish = AdapterPublish
     -- ^ Check claims before target IO against the mount's own base URL. Charge extra workspace as an absolute total.
     , publishCodec :: ServicePresentation -> PublishCodec
     -- ^ The mirror write's document, requests, probe, and status semantics under the target store's presentation. The transport owns the manager, mint, and fault classification.
-    , publishMirrorRequirements :: MirrorRequirements
-    -- ^ The worker read and boot obligations for configured mirrors.
+    , publishWorkerRead :: WorkerMetadataRead
+    -- ^ Cache and charging policy for the mirror worker's metadata read.
     , publishUploadEndpoint :: UploadEndpointRequirement
     -- ^ Where mirror and client uploads go: derived from the read root, or a separate endpoint.
     , publishIdentity :: UploadIdentityRequirement
     -- ^ Static credential requirements for mirror and client uploads.
     }
-
--- | Whether the mirror codec prepares native companions exactly where the state format requires them.
-companionsAgree :: AdapterPublish -> Bool
-companionsAgree publish = isJust (pcMirrorCompanion (publishCodec publish nativePresentation)) == (required == NativeCompanions)
-  where
-    required = msfCompanions (mirrorStateFormat (publishMirrorRequirements publish))
 
 -- | Store maintenance verbs for "Ecluse.Core.Registry.Maintenance.Protocol". A missing verb makes the Dredger refuse.
 data AdapterMaintenance = AdapterMaintenance

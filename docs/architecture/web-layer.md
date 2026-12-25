@@ -122,8 +122,8 @@ checks every deadline in the process every 100 ms, so each one ends about 100 ms
 plus the sweep and scheduling. Arming a deadline adds it to a list for the arming thread's core, so
 request threads never wait on each other to arm one, as they would on GHC's process-wide timer
 queue. Amazonka's S3 calls and the OSV and EPSS fetches keep their own clients' timers.
-The mirror worker has no serve-path cap, so it bounds Cargo and RubyGems archive preparation and
-RubyGems companion validation at the 60-second request timeout, on the same sweeper.
+The mirror worker has no serve-path cap, so it bounds Cargo and RubyGems archive
+preparation at the 60-second request timeout, on the same sweeper.
 
 The npm, PyPI, Cargo, and RubyGems adapters stream artifact responses without hashing their bodies. Integrity on this path depends
 on the client checking the preserved metadata hashes. The proxy therefore asks the upstream for
@@ -199,12 +199,6 @@ a node allowance. A fixed allowance covers the entry and scalar fields, and a pe
 allowance covers parsed ordering keys. Shared allocations count repeatedly. This is conservative
 accounting, not exact heap residency. A release above the aggregate budget is served without retention
 or eviction, and occupancy reports the charged weights. Cached absences keep their smaller charge.
-
-Managed mirror records use a separate retained-graph charge. It includes expected descriptors,
-verified digests, companion references, and the full backing allocations of source strings and keys.
-The view owns revision bytes and charges their length and cache key before retention.
-PyPI fragment structure has its own allowance. Other fragment shapes retain the selected-entry allowance.
-Work reservations for decoding, updates, workers and encoding remain independent of this cache charge.
 
 The selected-version, assembled, and public RubyGems directory stores share one TTL, one byte bound
 and one entry bound. No store reserves a static share. Under pressure, the inserting store evicts its
@@ -308,8 +302,8 @@ An expired wait sheds with `503` and `Retry-After: 1`. A full overflow refuses a
 same headers and permits normal connection reuse. An ingress or sidecar can pool its connections
 to the pod. Closing those connections adds accepts and pool reconnections without requiring the
 end client to slow down. Overflow bounds held admission state, but does not impose a per-client
-request rate. A private artifact hit that needs an admitted indexed location (Cargo, RubyGems) or
-a mirror-state check passes both gates for its decision, then releases them before streaming.
+request rate. A private artifact hit that needs an admitted indexed location (Cargo, RubyGems)
+passes both gates for its decision, then releases them before streaming.
 Health probes, cheap local routes and other trusted private artifact hits bypass both gates. The
 mirror worker runs outside the gates. A slow artifact client therefore holds no serve metadata slot while its
 download drains.

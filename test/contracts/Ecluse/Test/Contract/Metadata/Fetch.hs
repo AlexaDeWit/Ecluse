@@ -218,7 +218,12 @@ heldSpec eco = describe "held chunks, against the response" $ do
 
     fetchCase eco "held-malformed" "refuses a malformed body as undecodable" $ do
         (full, selected) <- bothWays eco defaultLimits (const pass) (const (BS.take 12 (rdDocument eco "thing" 0)))
-        assertHeldFailure eco MetadataUndecodable full selected
+        case rdFraming eco of
+            -- The header still reads, so the cut row leaves its own evidence.
+            CallerBoundRecords -> assertHeldFailure eco MetadataUndecodable full selected
+            _ -> do
+                void full `shouldBe` Left MetadataUndecodable
+                void selected `shouldBe` Left MetadataUndecodable
 
     case rdFraming eco of
         CallerBoundRecords -> fetchCase eco "held-origin-mismatch" "binds the requested name and rejects another source origin" $ do

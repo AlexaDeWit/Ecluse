@@ -2,13 +2,12 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Native facts of one index row, shared by projection and by retained mirror sources.
+-- | Native facts of one index row, shared by projection and by mirror uploads.
 module Ecluse.Core.Registry.Cargo.SourceState (
     CargoRecordFacts (..),
     cargoRecordFacts,
     validateCargoSource,
     restrictCargoDocument,
-    cargoSourceCompanions,
 ) where
 
 import Data.Aeson (Value (..))
@@ -19,7 +18,6 @@ import Data.Time (UTCTime)
 
 import Ecluse.Core.Package (Artifact (..), Availability (Available, Yanked), HashAlg (SHA256), PackageDetails (..), mkHash)
 import Ecluse.Core.Package.Entry (EntryKey, validRecordKey)
-import Ecluse.Core.Registry (CompanionRequirement (DeclaredCompanions))
 import Ecluse.Core.Registry.Cargo.Discovery (cargoArtifactCoordinate, coordinateFilename)
 import Ecluse.Core.Registry.Cargo.Document (CargoDocument, cargoDocument, cargoRecords)
 import Ecluse.Core.Registry.Cargo.Project (projectName)
@@ -59,7 +57,7 @@ cargoRecordFacts value = do
             , crfAvailability = if KeyMap.lookup "yanked" fields == Just (Bool True) then Yanked else Available
             }
 
--- | One retained row must reproduce its admitted archive identity and policy facts, or restoration refuses it.
+-- | One row must reproduce its admitted archive identity and policy facts.
 validateCargoSource :: PackageDetails -> CargoDocument -> Either Text ()
 validateCargoSource details document = case (cargoRecords document, toList (pkgArtifacts details)) of
     ([(key, raw@(Object _))], [artifact]) -> do
@@ -75,7 +73,3 @@ validateCargoSource details document = case (cargoRecords document, toList (pkgA
 -- | Keep the admitted rows in native order without renumbering their physical coordinates.
 restrictCargoDocument :: Set EntryKey -> CargoDocument -> CargoDocument
 restrictCargoDocument admitted = cargoDocument . filter ((`Set.member` admitted) . fst) . cargoRecords
-
--- | A retained crate needs a companion only where its artifact declares one, and index rows declare none.
-cargoSourceCompanions :: CompanionRequirement
-cargoSourceCompanions = DeclaredCompanions

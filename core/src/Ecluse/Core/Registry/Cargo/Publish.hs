@@ -24,7 +24,7 @@ import Ecluse.Core.Credential (ClientCredential)
 import Ecluse.Core.Deadline (Deadlines, inspectionDeadline)
 import Ecluse.Core.Package (PackageName, hashValue)
 import Ecluse.Core.Registry (FetchFault (FetchUrlUnformable), ParseError (..), PublishBodyFault (PublishMalformed), PublishError (PublishError), PublishFault (..), UrlFormationError (UnparseableUrl), isSuccessStatus)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterPublish (..), MirrorRequirements (..), MirrorStateRequirement (DurableVersionState), PublishExtras (NoPublishExtras), PublishRequestBody (..), UploadEndpointRequirement (ExplicitUploadEndpoint), UploadIdentityRequirement (TokenIdentity), WorkerMetadataRead (NativeChargedWorkerRead))
+import Ecluse.Core.Registry.Adapter.Capability (AdapterPublish (..), PublishExtras (NoPublishExtras), PublishRequestBody (..), UploadEndpointRequirement (ExplicitUploadEndpoint), UploadIdentityRequirement (TokenIdentity), WorkerMetadataRead (NativeChargedWorkerRead))
 import Ecluse.Core.Registry.CachedDocument (cargoCached)
 import Ecluse.Core.Registry.Cargo.Archive (cargoPublicationAgreement, cargoPublicationMetadata, cargoUploadAgreement, inspectCargoArchive)
 import Ecluse.Core.Registry.Cargo.Credential (cargoCredential)
@@ -32,7 +32,7 @@ import Ecluse.Core.Registry.Cargo.Discovery (cargoDiscovery, discoveryApi)
 import Ecluse.Core.Registry.Cargo.Document (cargoRecords)
 import Ecluse.Core.Registry.Cargo.Manifest (CargoPublishMetadata, checkDependencyRegistries, publishMetadataValue)
 import Ecluse.Core.Registry.Cargo.Metadata (prepareCargoRead, prepareCargoReadAs)
-import Ecluse.Core.Registry.Cargo.Mirror (cargoMirrorDocuments, cargoStateFormat, pattern CargoMirrorRead)
+import Ecluse.Core.Registry.Cargo.Mirror (pattern CargoMirrorRead)
 import Ecluse.Core.Registry.Cargo.Project (projectName)
 import Ecluse.Core.Registry.Cargo.Publish.Body qualified as Body
 import Ecluse.Core.Registry.Cargo.Request (cargoIndexPath)
@@ -59,7 +59,7 @@ cargoPublish factors =
         , publishRelay = \presentation origin name body -> relayPublishRequest origin (relayRequest (presentedMapping presentation StoreWrite cargoCredential) origin name body)
         , publishUploadClaims = uploadClaims
         , publishCodec = cargoPublishCodec factors
-        , publishMirrorRequirements = MirrorRequirements (NativeChargedWorkerRead prepareCargoRead) cargoStateFormat (DurableVersionState cargoMirrorDocuments)
+        , publishWorkerRead = NativeChargedWorkerRead prepareCargoRead
         , publishUploadEndpoint = ExplicitUploadEndpoint
         , publishIdentity = TokenIdentity
         }
@@ -76,8 +76,8 @@ cargoPublishCodec factors presentation =
                 _ -> Left (PublishSourceUnavailable "Cargo publication requires one selected source row")
             pure (inventory, row)
         , pcPrepareUpload = prepareUpload
-        , pcMirrorCompanion = Nothing
         , pcNativeComplete = \_ _ _ -> False
+        , pcBuildsFromSource = \_ _ _ -> False
         , pcTargetRead = prepareCargoReadAs readAs
         , pcTargetReadPermille = cfFullReadPermille factors
         , pcProbeRequest = \target token name -> metadataGet readAs token "text/plain" <$> (joinPath target (cargoIndexPath name) >>= parseRequestEither)

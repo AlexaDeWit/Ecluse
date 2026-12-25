@@ -78,6 +78,8 @@ data VersionRead = VersionRead
     -- ^ Decompressed size of the whole source document, including unselected versions.
     , vrUpstreamLatest :: Maybe Version
     -- ^ 'Nothing' when the document declares none, or the ecosystem has no such tag.
+    , vrUnusable :: Bool
+    -- ^ Whether the document lists entries and none states a release, so a missing version says nothing about it.
     }
     deriving stock (Eq, Show)
 
@@ -150,6 +152,5 @@ metadataFetchError fault = case fault of
     FetchBoundExceeded limit -> case limit of
         BodyTooLarge _ -> MetadataFetch fault
         TooManyVersions _ _ -> MetadataBoundExceeded limit
-        TooManyArtifacts _ _ -> MetadataBoundExceeded limit
         TooDeeplyNested _ -> MetadataBoundExceeded limit
     _ -> MetadataFetch fault

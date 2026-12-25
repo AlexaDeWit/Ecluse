@@ -2,21 +2,19 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Checked version membership and verified bytes shared by mirror codecs and durable records.
+-- | Checked version membership and verified bytes shared by mirror codecs.
 module Ecluse.Core.Registry.MirrorUpload.Internal (
     MirrorReadFormat (..),
     MirrorReadData,
     mirrorReadData,
     mirrorReadAs,
-    mirrorReadDocument,
     MirrorInventory,
     ExpectedMirrorFile,
     VerifiedArtifactBytes,
     MirrorUploadData,
     checkedMirrorInventory,
-    restoreMirrorInventory,
-    restoreMirrorFragment,
-    splitMirrorInventory,
+    validatedMirrorInventory,
+    validatedMirrorFiles,
     expectedIdentityMatches,
     expectedTargetMatchesWith,
     targetIdentityConflict,
@@ -30,6 +28,7 @@ module Ecluse.Core.Registry.MirrorUpload.Internal (
     verifiedFile,
     verifiedBytes,
     verifiedTargetHash,
+    verifiedDigests,
     checkedMirrorUploadData,
     uploadInventory,
     uploadFile,
@@ -45,7 +44,7 @@ import Data.Typeable (cast)
 import Text.Show (showChar, showParen, showString, showsPrec)
 
 import Ecluse.Core.Ecosystem (Ecosystem)
-import Ecluse.Core.Package (Artifact (..), Hash, HashAlg (SHA256), PackageDetails (..), PackageName, mkHash, pkgEcosystem)
+import Ecluse.Core.Package (Artifact (..), Hash, HashAlg (SHA256, SHA512), PackageDetails (..), PackageName, mkHash, pkgEcosystem, renderHashAlg)
 import Ecluse.Core.Package.Entry (EntryKey, validEntryKey)
 import Ecluse.Core.Package.Hash (canonicalHashValue, computeDigest, hexDigestText)
 import Ecluse.Core.Package.Integrity (IntegrityResult (..), assertedAlg, authoritativeDigest, verifyIntegrity)
@@ -55,14 +54,12 @@ import Ecluse.Core.Registry.Metadata (VersionDoc (..))
 import Ecluse.Core.Server.Path (mkFilename, unFilename)
 import Ecluse.Core.Version (Version)
 
-{- | One ecosystem's operations on the read fields its adapter hands to mirror state. Each mirroring adapter declares its
-own beside its 'Ecluse.Core.Mirror.State.Format.MirrorStateFormat', so shared mirror code names no ecosystem.
+{- | One ecosystem's operations on the source fields its adapter pairs with a mirror upload. Each mirroring adapter declares its
+own, so shared mirror code names no ecosystem.
 -}
 data MirrorReadFormat a = MirrorReadFormat
     { mrfEcosystem :: Ecosystem
     -- ^ The only ecosystem whose packages these fields may describe. It also tells two formats apart.
-    , mrfDocument :: a -> CachedDoc
-    -- ^ Restore the retained fields as the served document, without encoding or reparsing them.
     , mrfPaired :: CachedDoc -> Maybe a
     -- ^ Recover the fields from an admitted snapshot's document, so a check can prove the two are paired.
     , mrfRestrict :: Set EntryKey -> a -> a
@@ -94,10 +91,6 @@ mirrorReadAs format (MirrorReadData other value)
     | mrfEcosystem format == mrfEcosystem other = cast value
     | otherwise = Nothing
 
--- | Restore retained source fields without encoding or reparsing them.
-mirrorReadDocument :: MirrorReadData -> CachedDoc
-mirrorReadDocument (MirrorReadData format value) = mrfDocument format value
-
 -- | Membership comes from the complete paired version snapshot, never a requested-file subset.
 data MirrorInventory = MirrorInventory
     { miDetails :: PackageDetails
@@ -118,6 +111,7 @@ data VerifiedArtifactBytes = VerifiedArtifactBytes
     { vabFile :: ExpectedMirrorFile
     , vabBytes :: ByteString
     , vabTargetHash :: Hash
+    , vabWideHash :: Hash
     }
     deriving stock (Eq, Show)
 
@@ -162,6 +156,10 @@ verifiedBytes = vabBytes
 verifiedTargetHash :: VerifiedArtifactBytes -> Hash
 verifiedTargetHash = vabTargetHash
 
+-- | SHA-256 and SHA-512 computed from the verified body, so a target that lists either one can be proven against it.
+verifiedDigests :: VerifiedArtifactBytes -> [Hash]
+verifiedDigests verified = [vabTargetHash verified, vabWideHash verified]
+
 -- | Whole-version context retained by one checked upload.
 uploadInventory :: MirrorUploadData metadata -> MirrorInventory
 uploadInventory = mudInventory
@@ -182,32 +180,22 @@ checkedMirrorInventory name version doc readData = do
     raw <- maybeToRight (PublishSourceUnavailable "the source snapshot has no read metadata") (vdRaw doc)
     unless (paired raw readData) $
         refused "the read metadata is not paired with the admitted snapshot"
-    restoreMirrorInventory details (restrictReadData (Set.fromList (map artEntryKey (toList (pkgArtifacts details)))) readData)
+    validatedMirrorInventory details (restrictReadData (Set.fromList (map artEntryKey (toList (pkgArtifacts details)))) readData)
   where
     details = vdDetails doc
     paired raw (MirrorReadData format value) = mrfPaired format raw == Just value
 
--- | Recheck a trusted durable record without reconstructing policy facts from publication fields.
-restoreMirrorInventory :: PackageDetails -> MirrorReadData -> Either PublishFault MirrorInventory
-restoreMirrorInventory details readData = do
-    files <- restoreMirrorFragment details readData
+-- | Bind admitted facts to the source fields that describe exactly them, without reconstructing policy facts from publication fields.
+validatedMirrorInventory :: PackageDetails -> MirrorReadData -> Either PublishFault MirrorInventory
+validatedMirrorInventory details readData = do
+    files <- validatedMirrorFiles details readData
     pure (MirrorInventory details files readData)
 
--- | Recheck a stored source fragment without claiming that its owned files form a complete version.
-restoreMirrorFragment :: PackageDetails -> MirrorReadData -> Either PublishFault (NonEmpty ExpectedMirrorFile)
-restoreMirrorFragment details readData = do
+-- | Check the source fields against the admitted facts, and refine each admitted artifact into an expected file.
+validatedMirrorFiles :: PackageDetails -> MirrorReadData -> Either PublishFault (NonEmpty ExpectedMirrorFile)
+validatedMirrorFiles details readData = do
     validateReadData details readData
     traverse expectedMirrorFile (pkgArtifacts details) >>= deduplicate
-
--- | Retain only newly owned files and their original source coordinates for a durable fragment.
-splitMirrorInventory :: Set Text -> MirrorInventory -> Maybe (PackageDetails, MirrorReadData)
-splitMirrorInventory filenames inventory = do
-    selected <- nonEmpty (filter ((`Set.member` filenames) . artFilename) (toList (pkgArtifacts details)))
-    let keys = Set.fromList (map artEntryKey (toList selected))
-        readData = restrictReadData keys (inventoryReadData inventory)
-    pure (details{pkgArtifacts = selected}, readData)
-  where
-    details = inventoryDetails inventory
 
 restrictReadData :: Set EntryKey -> MirrorReadData -> MirrorReadData
 restrictReadData keys (MirrorReadData format value) = MirrorReadData format (mrfRestrict format keys value)
@@ -262,28 +250,23 @@ expectedIdentityMatches left right =
     aHashes = digestIdentities (toList (maHashes a))
     bHashes = digestIdentities (toList (maHashes b))
 
--- | A persisted SHA-256 computed from verified bytes can bridge different source and target algorithms.
-expectedTargetMatchesWith :: ExpectedMirrorFile -> Maybe Hash -> Artifact -> Bool
-expectedTargetMatchesWith expected stored target =
-    not (targetIdentityConflict expected stored target)
-        && or (Map.intersectionWith (\allowed actual -> not (Set.null actual) && actual `Set.isSubsetOf` allowed) (targetProofs expected stored) (digestIdentities (artHashes target)))
+-- | Digests computed from verified bytes can bridge different source and target algorithms.
+expectedTargetMatchesWith :: ExpectedMirrorFile -> [Hash] -> Artifact -> Bool
+expectedTargetMatchesWith expected computed target =
+    not (targetIdentityConflict expected computed target)
+        && or (Map.intersectionWith (\allowed actual -> not (Set.null actual) && actual `Set.isSubsetOf` allowed) (targetProofs expected computed) (digestIdentities (artHashes target)))
 
 -- | Distinguish contradictory target evidence from a target that advertises no usable proof.
-targetIdentityConflict :: ExpectedMirrorFile -> Maybe Hash -> Artifact -> Bool
-targetIdentityConflict expected stored target =
+targetIdentityConflict :: ExpectedMirrorFile -> [Hash] -> Artifact -> Bool
+targetIdentityConflict expected computed target =
     artFilename source /= artFilename target
         || not (compatibleSize (artSize source) (artSize target))
-        || or (Map.intersectionWith (\allowed actual -> not (actual `Set.isSubsetOf` allowed)) (targetProofs expected stored) (digestIdentities (artHashes target)))
+        || or (Map.intersectionWith (\allowed actual -> not (actual `Set.isSubsetOf` allowed)) (targetProofs expected computed) (digestIdentities (artHashes target)))
   where
     source = expectedArtifact expected
 
-targetProofs :: ExpectedMirrorFile -> Maybe Hash -> Map HashAlg (Set Text)
-targetProofs expected stored = case stored of
-    Just verifiedHash
-        | assertedAlg verifiedHash == Just SHA256
-        , Just digest <- canonicalHashValue verifiedHash ->
-            Map.insertWith Set.intersection SHA256 (Set.singleton digest) strongest
-    _ -> strongest
+targetProofs :: ExpectedMirrorFile -> [Hash] -> Map HashAlg (Set Text)
+targetProofs expected computed = Map.unionWith Set.intersection strongest (digestIdentities computed)
   where
     strongest = case strongestAlgorithm (expectedDescriptor expected) of
         Nothing -> mempty
@@ -307,9 +290,12 @@ verifyMirrorBytes :: ExpectedMirrorFile -> ByteString -> Either PublishFault Ver
 verifyMirrorBytes expected bytes = case verifyIntegrity (maHashes (expectedDescriptor expected)) bytes of
     IntegrityMismatch detail -> Left (PublishIntegrityMismatch detail)
     IntegrityVerified -> do
-        compute <- maybeToRight (PublishIntegrityMismatch "SHA-256 computation is unavailable") (computeDigest SHA256)
-        targetHash <- first PublishIntegrityMismatch (mkHash SHA256 (hexDigestText (compute (toLazy bytes))))
-        pure (VerifiedArtifactBytes expected bytes targetHash)
+        targetHash <- digestOf SHA256
+        VerifiedArtifactBytes expected bytes targetHash <$> digestOf SHA512
+  where
+    digestOf algorithm = do
+        compute <- maybeToRight (PublishIntegrityMismatch (renderHashAlg algorithm <> " computation is unavailable")) (computeDigest algorithm)
+        first PublishIntegrityMismatch (mkHash algorithm (hexDigestText (compute (toLazy bytes))))
 
 -- | Codec construction alone attaches checked ecosystem metadata to verified inventory membership.
 checkedMirrorUploadData :: MirrorInventory -> ExpectedMirrorFile -> VerifiedArtifactBytes -> metadata -> Either PublishFault (MirrorUploadData metadata)

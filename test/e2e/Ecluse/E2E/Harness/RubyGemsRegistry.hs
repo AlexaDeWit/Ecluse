@@ -53,7 +53,6 @@ data RubyRegistryFault
     | RubyRegistryLoseReply
     | RubyRegistryRequireRead
     | RubyRegistryMissingArchive Text
-    | RubyRegistryCompactBytes FilePath ByteString
     | RubyRegistryRejectUpload Text
     | RubyRegistryStopAfterOne
     | RubyRegistryInfoHints
@@ -211,11 +210,7 @@ rubyRegistryApplication registry request respond = do
                             _ -> send status404 [] ""
                     (readMethod, ["quick", "Marshal.4.8", filename]) | readMethod `elem` ["GET", "HEAD"] ->
                         case find ((== "quick/Marshal.4.8/" <> toString filename) . releaseCompactPath) stored of
-                            Just release ->
-                                let bytes = case fault of
-                                        RubyRegistryCompactBytes selected changed | selected == releaseCompactPath release -> changed
-                                        _ -> releaseCompact release
-                                 in send status200 [] (LBS.fromStrict bytes)
+                            Just release -> send status200 [] (LBS.fromStrict (releaseCompact release))
                             _ -> send status404 [] ""
                     ("DELETE", _) -> send status405 [] "native yank is not physical deletion"
                     _ -> send status404 [] ""

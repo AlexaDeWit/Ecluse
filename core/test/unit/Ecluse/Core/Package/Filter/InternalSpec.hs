@@ -18,7 +18,7 @@ import Ecluse.Core.Package (Artifact (artUrl), PackageDetails (pkgArtifacts), Pa
 import Ecluse.Core.Package.Filter (enforceArtifactLocations)
 import Ecluse.Core.Package.Filter.Internal (
     ArtifactLocation (..),
-    ArtifactOrigin,
+    ArtifactOrigin (originDocument),
     ArtifactRefusal (refusedReason, refusedUrl),
     LocationRefusal (..),
     artifactOrigin,
@@ -84,6 +84,15 @@ resolveArtifactSpec = describe "resolveArtifact (against the per-artifact refere
 
 locateArtifactSpec :: Spec
 locateArtifactSpec = describe "locateArtifact" $ do
+    it "resolves a relative address against the document's own URL, for an origin that names one" $ do
+        let index = pypiOrigin{originDocument = Just "https://pypi.org/simple/demo/"}
+            located = fmap locatedNormalised . locateAlone index
+        located "1.0/demo-1.0.whl" `shouldBe` Right (Just "https://pypi.org/simple/demo/1.0/demo-1.0.whl")
+        located "https://pypi.org/demo-1.0.whl" `shouldBe` Right Nothing
+        located "//files.example.test/demo-1.0.whl" `shouldSatisfy` isLeft
+        located "https://files.example.test/demo-1.0.whl" `shouldSatisfy` isLeft
+        locateAlone pypiOrigin "1.0/demo-1.0.whl" `shouldSatisfy` isLeft
+
     it "keeps a URL as written when normalising leaves its text unchanged" $
         locateAlone npmOrigin "https://registry.npmjs.org/thing/-/thing-1.0.0.tgz"
             `shouldBe` Right (ArtifactLocation "thing-1.0.0.tgz" Nothing True)

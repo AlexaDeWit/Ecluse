@@ -7,7 +7,6 @@ module Ecluse.Composition.ValidateSpec (spec) where
 
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
-import Data.Text qualified as T
 import Data.Traversable (for)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
@@ -20,7 +19,6 @@ import Ecluse.Composition.BootError (
         FirstPartyMissing,
         FirstPartyWithoutPrivateUpstream,
         MinProgressBytesNotPositive,
-        MirrorStateRequired,
         MirrorTargetOnMountEndpoint,
         MirrorTargetWithoutPublish,
         MissingAdapter,
@@ -37,7 +35,6 @@ import Ecluse.Composition.BootError (
         UploadConfigurationRequired
     ),
     StoreMaintenanceReason (NoControlPlane, NoProtocolMaintenance, PrivateCacheUnavailable),
-    renderBootError,
  )
 import Ecluse.Composition.Endpoints (publicationTargetUrl)
 import Ecluse.Composition.Support (
@@ -59,7 +56,6 @@ import Ecluse.Composition.Support (
     pypiMirrorEnv,
     rubyDependencyRefusal,
     rubyDeprecationRefusal,
-    rubyGemsMirrorEnv,
     rubyInstallRefusal,
     rubyScopeRefusal,
     rubyYankRefusal,
@@ -81,7 +77,7 @@ import Ecluse.Composition.Validate (
  )
 import Ecluse.Composition.Vet (runVet)
 import Ecluse.Config (
-    AppConfig (cfgMirrorState, cfgMounts),
+    AppConfig (cfgMounts),
     Config (configApp),
     FirstParty (FirstParty),
     MirrorEndpoint (meUsername),
@@ -94,12 +90,9 @@ import Ecluse.Core.Credential (ClientCredential (credSecret), unSecret)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
 import Ecluse.Core.Package (mkScope)
 import Ecluse.Core.Registry.Adapter (RegistryAdapter (adapterPublish), adapterFor)
-import Ecluse.Core.Registry.Adapter.Capability (AdapterPublish (publishCodec))
 import Ecluse.Core.Registry.Npm.Adapter (npmFirstPartyNames)
-import Ecluse.Core.Registry.Publish (MirrorCompanion, PublishCodec (pcMirrorCompanion))
 import Ecluse.Core.Registry.PyPI.Credential (pypiCredential)
 import Ecluse.Core.Registry.Request (StoreOperation (StoreWrite), attachCredential, presentedMapping)
-import Ecluse.Core.Registry.RubyGems.Mirror (rubyMirrorCompanion)
 import Ecluse.Core.Registry.Sweep.Types (minimumChunkPause)
 import Ecluse.Core.Rules.Types (PrecededRule (prRule), RuleType (AllowScopeType, DenyExternalDependenciesType, DenyIfDeprecatedType, DenyIfYankedType, DenyInstallTimeExecutionType), ruleName)
 import Ecluse.Core.Security (mkProgressFloor, serveCapSeconds)
@@ -125,37 +118,31 @@ spec = do
 
 mirrorCapabilitiesSpec :: Spec
 mirrorCapabilitiesSpec = describe "role-specific mirror capabilities" $ do
-    it "requires durable state on a producer without requiring a writer endpoint" $ do
+    it "requires no writer endpoint of a producer" $ do
         config <- expectConfig pypiMirrorEnv Nothing
         let app = withoutWriteUsername PyPI (configApp config)
         capabilityResult (BootMirrorPipeline ServeOnly) app `shouldBe` Right ()
-        capabilityResult (BootMirrorPipeline ServeOnly) app{cfgMirrorState = Nothing} `shouldBe` Left [MirrorStateRequired PyPI]
     it "requires native write settings in embedded and standalone workers" $ do
         config <- expectConfig pypiMirrorEnv Nothing
-        let app = (withoutWriteUsername PyPI (configApp config)){cfgMirrorState = Nothing}
+        let app = withoutWriteUsername PyPI (configApp config)
         for_ [ServeAndMirror, MirrorOnly] $ \role ->
             capabilityResult (BootMirrorPipeline role) app
-                `shouldBe` Left [MirrorStateRequired PyPI, UploadConfigurationRequired PyPI "mirrorTarget.registry.username"]
-    it "does not add mirror-state or writer dependencies to Dredger and Pilot" $ do
+                `shouldBe` Left [UploadConfigurationRequired PyPI "mirrorTarget.registry.username"]
+    it "does not add writer dependencies to Dredger and Pilot" $ do
         config <- expectConfig pypiMirrorEnv Nothing
-        let app = (withoutWriteUsername PyPI (configApp config)){cfgMirrorState = Nothing}
+        let app = withoutWriteUsername PyPI (configApp config)
         for_ [BootStorePruner, BootStorePreview, BootWithoutPipeline] $ \role -> capabilityResult role app `shouldBe` Right ()
-    it "requires durable Cargo state in every mirror pipeline role" $ do
-        config <- expectConfig cargoMirrorEnv Nothing
-        let app = (configApp config){cfgMirrorState = Nothing}
-        for_ [ServeOnly, ServeAndMirror, MirrorOnly] $ \role ->
-            capabilityResult (BootMirrorPipeline role) app `shouldBe` Left [MirrorStateRequired Cargo]
     it "clears token-only Cargo mirror settings without a username" $ do
         config <- expectConfig cargoMirrorEnv Nothing
         (Map.lookup Cargo (cfgMounts (configApp config)) >>= mntMirrorTarget >>= meUsername) `shouldBe` Nothing
         for_ [ServeOnly, ServeAndMirror, MirrorOnly] $ \role ->
             capabilityResult (BootMirrorPipeline role) (configApp config) `shouldBe` Right ()
-    it "requires no native state for an unmirrored Cargo producer" $ do
+    it "clears an unmirrored Cargo producer" $ do
         config <- expectConfig cargoGateEnv Nothing
         capabilityResult (BootMirrorPipeline ServeOnly) (configApp config) `shouldBe` Right ()
-    it "adds no Cargo mirror state or upload setting to maintenance and Pilot" $ do
+    it "adds no Cargo upload setting to maintenance and Pilot" $ do
         config <- expectConfig cargoMirrorEnv Nothing
-        let app = (configApp config){cfgMirrorState = Nothing}
+        let app = configApp config
         for_ [BootStorePruner, BootStorePreview, BootWithoutPipeline] $ \role ->
             capabilityResult role app `shouldBe` Right ()
     it "requires an upload username exactly where the write target's store declares no write mechanism" $ do
@@ -180,7 +167,6 @@ mirrorCapabilitiesSpec = describe "role-specific mirror capabilities" $ do
 pypiWriteTargetsEnv :: String -> [(String, String)]
 pypiWriteTargetsEnv tag =
     [ ("ECLUSE_MOUNTS__PYPI__ENABLED", "true")
-    , ("ECLUSE_MIRROR_STATE__URL", "s3://mirror-state/records")
     , ("ECLUSE_MOUNTS__PYPI__FIRST_PARTY", "acme-*")
     , ("ECLUSE_MOUNTS__PYPI__PRIVATE_UPSTREAM__REGISTRY__URL", "https://private.example.test/pypi/")
     , (mirror <> "URL", mirrorUrl)
@@ -666,16 +652,6 @@ refusalSpec = describe "vetBoot -- the refusals its groups earn" $ do
             it "clears the target with the real PyPI publisher" $
                 refusalsFor MirrorWriter env `shouldReturn` []
 
-    describe "mirror companion preparation" $ do
-        it "refuses a mirror target whose adapter requires native companions it does not prepare" $
-            companionOutcome RubyGems Nothing rubyGemsMirrorEnv
-                >>= (`shouldSatisfy` refusesCompanions "ECLUSE_MOUNTS__RUBYGEMS__MIRROR_TARGET")
-        it "refuses a mirror target whose adapter prepares native companions its declaration does not require" $
-            companionOutcome PyPI (Just rubyMirrorCompanion) pypiMirrorEnv
-                >>= (`shouldSatisfy` refusesCompanions "ECLUSE_MOUNTS__PYPI__MIRROR_TARGET")
-        it "clears a RubyGems mirror target whose adapter prepares its native companions" $
-            refusalsFor MirrorWriter rubyGemsMirrorEnv `shouldReturn` []
-
     it "refuses a publication target that leaves the anti-shadowing guard nothing to enforce" $
         refusalsFor MirrorWriter (withoutFirstParty publishingEnv)
             `shouldReturn` [FirstPartyMissing Npm]
@@ -785,21 +761,6 @@ isStoreRefusal = \case
 
 vetted :: RegistryRole -> Config -> Either [BootError] ValidatedPlan
 vetted role config = snd (runVet role (vetBoot config))
-
--- Rendered boot refusals with one adapter's mirror codec preparing the given native companion.
-companionOutcome :: Ecosystem -> Maybe MirrorCompanion -> [(String, String)] -> IO (Either [Text] ())
-companionOutcome changed companion envVars = do
-    config <- expectConfig envVars Nothing
-    let resolve eco
-            | eco == changed = fmap preparing (adapterFor eco)
-            | otherwise = adapterFor eco
-        preparing adapter = adapter{adapterPublish = fmap (\publish -> publish{publishCodec = \presentation -> (publishCodec publish presentation){pcMirrorCompanion = companion}}) (adapterPublish adapter)}
-    pure (first (map renderBootError) (void (snd (runVet MirrorWriter (vetBootWith resolve config)))))
-
-refusesCompanions :: Text -> Either [Text] () -> Bool
-refusesCompanions key = \case
-    Left [line] -> key `T.isInfixOf` line && "native metadata companions" `T.isInfixOf` line
-    _ -> False
 
 -- The shipped resolver with one ecosystem's adapter absent, as a build without it would resolve.
 withoutAdapter :: Ecosystem -> Ecosystem -> Maybe RegistryAdapter

@@ -41,6 +41,8 @@ data GemRead
 data GemReadResult = GemReadResult
     { gemReadInfo :: PackageInfo
     , gemReadDocument :: GemDocument
+    , gemReadUnusable :: Bool
+    -- ^ Whether the source lists rows and none decodes, whichever version the read selects.
     }
     deriving stock (Eq, Show)
 
@@ -49,6 +51,7 @@ data Scan = Scan
     , scanHeaderDone :: Bool
     , scanHeader :: [ByteString]
     , scanCount :: Int
+    , scanDecoded :: Bool
     , scanSeen :: Map (Text, Text) Int
     , scanBad :: Set Text
     , scanRows :: [GemRow]
@@ -64,7 +67,7 @@ readGemInfoCharged pay limits name base mode bound _ = readStepsWithEnd id finis
 gemInfoSteps :: (Monad m) => (Int -> m ()) -> Limits -> PackageName -> Text -> GemRead -> Steps m GemReadResult
 gemInfoSteps pay limits name base mode = recordSteps reserve consume complete initial
   where
-    initial = Scan 0 False [] 0 Map.empty Set.empty [] [] 0
+    initial = Scan 0 False [] 0 False Map.empty Set.empty [] [] 0
     selected raw = case mode of FullRead -> True; SelectedRead version -> raw == renderVersion version
     reserve scan previous fragment = do
         let cost = recordFragmentCharge previous fragment
@@ -85,7 +88,7 @@ gemInfoSteps pay limits name base mode = recordSteps reserve consume complete in
                 seen = case nativeIdentity of
                     Just native@(raw, _) | selected raw -> Map.insertWith (+) native 1 (scanSeen scan)
                     _ -> scanSeen scan
-                next = scan{scanOrdinal = scanOrdinal scan + 1, scanCount = count, scanSeen = seen}
+                next = scan{scanOrdinal = scanOrdinal scan + 1, scanCount = count, scanDecoded = scanDecoded scan || isRight decoded, scanSeen = seen}
             checkVersionCountOf limits count
             case decoded of
                 Left fault ->
@@ -108,4 +111,4 @@ gemInfoSteps pay limits name base mode = recordSteps reserve consume complete in
                 conflicts = [mkInvalidEntry InvalidVersionManifest raw Null "conflicting or malformed RubyGems version artifacts" | raw <- Set.toList bad]
              in case projectGemRows name base rows of
                     Left _ -> Failed "RubyGems info projection failed"
-                    Right info -> Finished (GemReadResult info{infoInvalidEntries = strictElements (reverse (scanInvalid scan) <> conflicts)} (GemDocument name (BS.intercalate "\n" (reverse (scanHeader scan)) <> "\n") rows))
+                    Right info -> Finished (GemReadResult info{infoInvalidEntries = strictElements (reverse (scanInvalid scan) <> conflicts)} (GemDocument name (BS.intercalate "\n" (reverse (scanHeader scan)) <> "\n") rows) (scanCount scan > 0 && not (scanDecoded scan)))

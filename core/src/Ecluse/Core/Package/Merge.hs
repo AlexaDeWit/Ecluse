@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT
 
-{- | Merge admitted source snapshots with trusted-source precedence.
+{- | Merge admitted source snapshots with trusted-source precedence, file by file within a release.
 The plan carries exact artifact coordinates for raw assembly and reports integrity divergence.
 -}
 module Ecluse.Core.Package.Merge (
@@ -18,6 +18,7 @@ module Ecluse.Core.Package.Merge (
     integrityDivergences,
     mergePackuments,
     withoutTrustedReleases,
+    isOriginalOf,
 
     -- * The merge accumulator
     -- $accumulator
@@ -31,15 +32,17 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (UTCTime)
 
+import Ecluse.Core.Ecosystem (Ecosystem (Npm))
 import Ecluse.Core.Package (
     Artifact (..),
     Hash,
-    HashAlg (SRI),
+    HashAlg (SHA256, SRI),
     PackageDetails (..),
     PackageInfo (..),
     PackageName,
     hashAlg,
     hashValue,
+    pkgEcosystem,
     sriBody,
  )
 import Ecluse.Core.Package.Entry (AdmittedEntry (..))
@@ -89,8 +92,8 @@ data MergePlan = MergePlan
     any contribution whose name disagrees, so this is never a substituted or manufactured value.
     -}
     , mpSurvivors :: Map Text SourceId
-    {- ^ Each surviving version key mapped to the 'SourceId' of the input that won it. Trusted wins
-    a collision. The serve layer takes that version's object from that source's raw @Value@.
+    {- ^ Each surviving version key mapped to the 'SourceId' of the input that describes it. Trusted wins
+    a collision, except where its files are copies of the gated release's ('describedPublicly').
     -}
     , -- Lazy, as are 'mpArtifacts' and 'mpTime': only the render reads them, so a 304 or an assembled hit builds none.
       mpDistTags :: ~(Map Text Version)
@@ -98,7 +101,9 @@ data MergePlan = MergePlan
     ordering, never the private one. Other tags carry by precedence, and an absent target drops.
     -}
     , mpArtifacts :: ~(Map Text (NonEmpty AdmittedEntry))
-    -- ^ Exact admitted entries from each version's winning source snapshot.
+    -- ^ Exact admitted entries from each version's describing source snapshot.
+    , mpAdditions :: Map Text (SourceId, NonEmpty AdmittedEntry)
+    -- ^ The files of a surviving version that only the other source lists, under that source.
     , mpTime :: ~(Map Text UTCTime)
     -- ^ Publish times from winning candidates. A winner with no known time contributes no entry.
     , mpDivergences :: Set Divergence
@@ -264,12 +269,87 @@ planFrom acc = do
     pure
         MergePlan
             { mpName = name
-            , mpSurvivors = Map.map (candSourceId . winnerOf) (mergeVersions acc)
-            , mpArtifacts = Map.map (admittedEntries . winnerOf) (mergeVersions acc)
+            , mpSurvivors = survivors
+            , mpArtifacts = Map.mapWithKey (\key -> admittedEntries . describing key) versions
+            , mpAdditions = Map.mapMaybe additions compared
             , mpDistTags = reconciledTags acc
-            , mpTime = Map.mapMaybe (pkgPublishedAt . candDetails . winnerOf) (mergeVersions acc)
-            , mpDivergences = divergencesOf (mergeVersions acc)
+            , mpTime = Map.mapMaybeWithKey (\key -> pkgPublishedAt . candDetails . describing key) versions
+            , mpDivergences = divergencesOf compared
             }
+  where
+    versions = mergeVersions acc
+    -- Only a release that several sources list enters this map, so a one-source merge builds none of it.
+    compared = Map.mapMaybe compareCopies versions
+    survivors
+        | Map.null compared = Map.map (candSourceId . winnerOf) versions
+        | otherwise = Map.mapWithKey (\key candidates -> candSourceId (fromMaybe (winnerOf candidates) (ccOriginal =<< Map.lookup key compared))) versions
+    -- The lazy fields find the describing copy by its source, so rendering a listing keeps no comparison live.
+    describing key candidates
+        | Set.size candidates <= 1 = winnerOf candidates
+        | otherwise = fromMaybe (winnerOf candidates) (find ((== Map.lookup key survivors) . Just . candSourceId) candidates)
+    additions copies = do
+        original <- ccOriginal copies
+        guard (not (digestsSpelledAlike (candDetails (ccWinner copies)) (candDetails original)))
+        let described = Set.fromList (map artFilename (toList (pkgArtifacts (candDetails original))))
+        added <- nonEmpty (filter ((`Set.notMember` described) . admittedFilename) (toList (admittedEntries (ccWinner copies))))
+        pure (candSourceId (ccWinner copies), added)
+
+-- One release that several sources list, compared once against the highest-ranked copy.
+data ComparedCopies = ComparedCopies
+    { ccWinner :: Candidate
+    , ccDivergent :: [Candidate]
+    -- ^ The lower-ranked copies whose digests contradict the winner's.
+    , ccOriginal :: ~(Maybe Candidate)
+    -- ^ The public release whose files the winner copied. Its rows describe the release.
+    }
+
+compareCopies :: Set Candidate -> Maybe ComparedCopies
+compareCopies candidates
+    | Set.size candidates <= 1 = Nothing
+    | otherwise = do
+        (winner, losers) <- Set.minView candidates
+        let held = candDetails winner
+            related = [(loser, relationTo held heldDigests (candDetails loser)) | loser <- Set.toList losers]
+            heldDigests = digestsByKey held
+            mirrored = candProvenance winner == TrustedSource && describedPublicly (pkgName held)
+        pure
+            ComparedCopies
+                { ccWinner = winner
+                , ccDivergent = [loser | (loser, relation) <- related, relContradicts relation]
+                , ccOriginal = fst <$> find (\(loser, relation) -> mirrored && candProvenance loser == GatedSource && isOriginal relation) related
+                }
+
+{- A mirrored npm version keeps the document its author published. The other stores write their own rows
+for a copy, without the yank mark and with the copy's date, so the public row describes the same bytes better.
+-}
+describedPublicly :: PackageName -> Bool
+describedPublicly name = pkgEcosystem name /= Npm
+
+{- | Whether a public release is the one a trusted release's files were copied from. One shared file must carry
+the same SHA-256 or stronger digest, and no shared file may contradict. A release that shares no file proves
+nothing, so an internal package never takes files from a public namesake.
+-}
+isOriginalOf :: PackageDetails -> PackageDetails -> Bool
+isOriginalOf public trusted = isOriginal (relationTo trusted (digestsByKey trusted) public)
+
+-- What the digests of two copies of a release say of each other.
+data Relation = Relation
+    { relContradicts :: Bool
+    , relShares :: ~Bool
+    -- ^ A file of both carries one SHA-256 or stronger digest.
+    }
+
+isOriginal :: Relation -> Bool
+isOriginal relation = relShares relation && not (relContradicts relation)
+
+-- Copies whose digests are spelled alike agree on every file, so nothing is built to compare them.
+relationTo :: PackageDetails -> DigestSets -> PackageDetails -> Relation
+relationTo held heldDigests other
+    | digestsSpelledAlike held other = Relation False (any (any (strong . assertedAlg) . artHashes) (pkgArtifacts held))
+    | otherwise = Relation (contradicts heldDigests otherDigests) (any (strong . snd) (Map.keys (Map.intersection heldDigests otherDigests)))
+  where
+    otherDigests = digestsByKey other
+    strong algorithm = algorithm >= Just SHA256
 
 -- The minimum by rank. A key always has at least one candidate, so 'Set.findMin' is total here.
 winnerOf :: Set Candidate -> Candidate
@@ -283,18 +363,13 @@ admittedEntries candidate =
 
 -- Divergence is a property of the /set/ of distinct fingerprints offered for a key, never of a
 -- pairwise fold step. That keeps it order-independent and associative for 3+ sources.
-divergencesOf :: Map Text (Set Candidate) -> Set Divergence
-divergencesOf versions =
+divergencesOf :: Map Text ComparedCopies -> Set Divergence
+divergencesOf compared =
     Set.fromList
-        [ Divergence{divVersion = key, divWinning = candFingerprint winner, divLosing = candFingerprint loser}
-        | (key, cs) <- Map.toList versions
-        , Set.size cs > 1 -- A version with one copy stops here, with nothing built: the common serve.
-        , Just (winner, losers) <- [Set.minView cs]
-        , let winningDigests = digestsByKey (candDetails winner)
-        , loser <- Set.toList losers
-        , not (digestsSpelledAlike (candDetails winner) (candDetails loser))
-        , candFingerprint loser /= candFingerprint winner
-        , contradicts winningDigests (digestsByKey (candDetails loser))
+        [ Divergence{divVersion = key, divWinning = candFingerprint (ccWinner copies), divLosing = candFingerprint loser}
+        | (key, copies) <- Map.toList compared
+        , loser <- ccDivergent copies
+        , candFingerprint loser /= candFingerprint (ccWinner copies)
         ]
 
 -- The accumulator has already resolved same-tag collisions by provenance, so a carried tag never

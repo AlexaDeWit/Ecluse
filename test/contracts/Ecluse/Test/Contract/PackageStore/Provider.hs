@@ -151,7 +151,7 @@ publishNativeRelease native source publisher release = do
 matchesInventory :: NonEmpty ExpectedMirrorFile -> PackageDetails -> Bool
 matchesInventory expected stored =
     length expected == length (pkgArtifacts stored)
-        && all (\file -> any (expectedTargetMatchesWith file Nothing) (pkgArtifacts stored)) expected
+        && all (\file -> any (expectedTargetMatchesWith file []) (pkgArtifacts stored)) expected
 
 -- | Upload each prepared file from the release's bytes, once each matches its expected digest.
 uploadFiles :: Version -> PreparedMirrorVersion -> PackageStoreRelease -> IO (Either Text ())

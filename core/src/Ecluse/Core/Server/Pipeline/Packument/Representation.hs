@@ -21,7 +21,7 @@ import Data.Text.Unsafe (lengthWord8)
 
 import Ecluse.Core.Package (Artifact (artEntryKey), PackageDetails (pkgArtifacts), PackageInfo (infoVersions), PackageName, renderPackageName)
 import Ecluse.Core.Package.Entry (EntryKey (..))
-import Ecluse.Core.Package.Merge (MergePlan (mpSurvivors), Provenance (GatedSource, TrustedSource), SourceId)
+import Ecluse.Core.Package.Merge (MergePlan (mpAdditions, mpSurvivors), Provenance (GatedSource, TrustedSource), SourceId)
 import Ecluse.Core.Registry.Adapter.Capability (AdapterMetadata (metadataAssemble))
 import Ecluse.Core.Registry.CachedDocument (CachedDoc)
 import Ecluse.Core.Registry.Json.Scratch (Scratch, decimalLength, putByte, putDecimal, putRawBytes, putRawText, scratchBytes)
@@ -64,7 +64,7 @@ packumentETag mountBaseUrl originBaseUrls name sources =
   where
     fingerprint :: Scratch st -> ST st ()
     fingerprint scratch = do
-        putRawBytes scratch "ecluse:packument-etag:v4\0"
+        putRawBytes scratch "ecluse:packument-etag:v5\0"
         traverse_ (putFramedText scratch) originBaseUrls
         putByte scratch 0
         putRawText scratch mountBaseUrl
@@ -109,7 +109,7 @@ outputBasisBytes plan sources = foldl' max 0 (map anchoredOn anchors)
     indexed = zip [0 :: Int ..] sources
     anchors = maybeToList (listToMaybe (sortOn (Down . srcBodyBytes . snd) indexed)) <> maybeToList (baseSource indexed)
     anchoredOn (position, anchor) =
-        srcBodyBytes anchor + sum [addedShare (Map.size (mpSurvivors plan) - versionCount anchor) other | (at, other) <- indexed, at /= position]
+        srcBodyBytes anchor + sum [addedShare (Map.size (mpSurvivors plan) + Map.size (mpAdditions plan) - versionCount anchor) other | (at, other) <- indexed, at /= position]
 
 -- A source's bytes pro rata for the survivors outside the anchor, rounded up.
 addedShare :: Int -> Contribution -> Int

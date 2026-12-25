@@ -124,11 +124,21 @@ packedAdverseSpec = describe "packed adverse assembly" $ do
         servedFiles served `shouldBe` replicate 2 (rebasedDuplicate admittedDuplicate)
 
     for_ [("trusted first", id), ("trusted last", reverse)] $ \(order, arrange) ->
-        it ("takes duplicate entries only from the winning source: " <> order) $ do
+        it ("describes a copied file only from its public release: " <> order) $ do
             private <- projectPackedAdmitted defaultMinTrustedIntegrity [admittedDuplicate, otherDuplicate]
             public <- projectPackedAdmitted defaultMinIntegrity [withFileKeys [("size", Number 33)] admittedDuplicate]
             (_, served) <- assemblePackedDuplicates (arrange [(TrustedSource, private), (GatedSource, public)])
-            servedFiles served `shouldBe` map rebasedDuplicate [admittedDuplicate, otherDuplicate]
+            servedFiles served `shouldBe` [rebasedDuplicate (withFileKeys [("size", Number 33)] admittedDuplicate)]
+
+    it "renders one release from the public rows and the file only the private registry holds" $ do
+        let wheel tag size = withFileKeys [("size", Number size)] (simpleFile ("requests-1.0.0-" <> tag <> "-py3-none-any.whl"))
+        private <- projectPackedAdmitted defaultMinTrustedIntegrity [wheel "1" 1, wheel "9" 9]
+        public <- projectPackedAdmitted defaultMinIntegrity [wheel "1" 10, wheel "2" 20]
+        (_, served) <- assemblePackedDuplicates [(TrustedSource, private), (GatedSource, public)]
+        [(KeyMap.lookup "filename" file, KeyMap.lookup "size" file) | Object file <- servedFiles served]
+            `shouldMatchList` [ (Just (String ("requests-1.0.0-" <> tag <> "-py3-none-any.whl")), Just (Number size))
+                              | (tag, size) <- [("1", 10), ("2", 20), ("9", 9)]
+                              ]
 
     it "refuses entries from a different source or digest" $ do
         source <- projectPackedAdmitted defaultMinIntegrity [admittedDuplicate]
@@ -327,14 +337,14 @@ admissionSpec = describe "replaying per-entry admission for duplicate filenames"
         servedFiles served `shouldBe` [rebasedDuplicate admittedDuplicate]
 
     for_ [("trusted first", id), ("trusted last", reverse)] $ \(order, arrange) ->
-        it ("takes duplicate entries only from the winning source: " <> order) $ do
+        it ("describes a copied file only from its public release: " <> order) $ do
             private <- projectAdmitted defaultMinTrustedIntegrity [admittedDuplicate, otherDuplicate]
             public <- projectAdmitted defaultMinIntegrity [withFileKeys [("size", Number 33)] admittedDuplicate]
             let contributions = arrange [(TrustedSource, private), (GatedSource, public)]
-                expectedSource = fst <$> find ((== TrustedSource) . fst . snd) (zip [0 ..] contributions)
+                expectedSource = fst <$> find ((== GatedSource) . fst . snd) (zip [0 ..] contributions)
             (plan, served) <- assembleDuplicates contributions
             Map.lookup "1" (mpSurvivors plan) `shouldBe` expectedSource
-            servedFiles served `shouldBe` map rebasedDuplicate [admittedDuplicate, otherDuplicate]
+            servedFiles served `shouldBe` [rebasedDuplicate (withFileKeys [("size", Number 33)] admittedDuplicate)]
 
 projectAdmitted :: (IntegrityFloor floor) => floor -> [Value] -> IO (Snapshot (PackageInfo, SimpleDocument))
 projectAdmitted = projectAdmittedWith (projectPyPIIndex defaultLimits (mkPackageName PyPI Nothing "requests"))
@@ -508,6 +518,7 @@ planFor name sources survivors kept =
     MergePlan
         { mpName = name
         , mpSurvivors = Map.fromList survivors
+        , mpAdditions = mempty
         , mpArtifacts =
             Map.fromList
                 [ (version, entries)

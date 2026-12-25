@@ -123,7 +123,7 @@ serveArtifactLegs ctx token =
         PrivateAnswered decision received -> do
             liftIO (mpServeDecision (srMetrics (arRuntime ctx)) decision)
             pure received
-        PrivateMissed miss -> maybe (servePublicArtifact ctx) (refuseMiss ctx) (privateMissRefusal (arDeps ctx) (arPackage ctx) miss)
+        PrivateMissed miss listed -> maybe (servePublicArtifact ctx listed) (refuseMiss ctx) (privateMissRefusal (arDeps ctx) (arPackage ctx) miss)
 
 -- A private miss that ends the request here records its decision and denial before answering.
 refuseMiss :: ArtifactRequest response -> ServeDecision -> Handler ResponseReceived

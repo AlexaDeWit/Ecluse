@@ -388,7 +388,7 @@ alikeAllocations provenances = (,) <$> alike 1 <*> alike 16
 
 -- Every field forced, as an npm render forces them, so the allocation bounds price the whole plan.
 wholePlanDivergences :: MergePlan -> Int
-wholePlanDivergences plan = mpDistTags plan `seq` mpArtifacts plan `seq` mpTime plan `seq` Set.size (mpDivergences plan)
+wholePlanDivergences plan = mpDistTags plan `seq` mpArtifacts plan `seq` mpAdditions plan `seq` mpTime plan `seq` Set.size (mpDivergences plan)
 
 spec :: Spec
 spec = do
@@ -554,6 +554,53 @@ spec = do
             -- Each version costs 822 bytes under the coverage build and 551 under a plain one. Splitting
             -- a one-copy set for the divergence walk adds 120, which this bound catches under coverage.
             single `shouldSatisfy` (<= 885 * agreeingVersions)
+
+    describe "a release both registries carry, file by file" $ do
+        let release ecosystem files =
+                PackageInfo
+                    { infoName = mkPackageName ecosystem Nothing "demo"
+                    , infoVersions =
+                        Map.fromList
+                            [ ("1.0", (Package.sampleDetails (mkPackageName ecosystem Nothing "demo") (mkVersion ecosystem "1.0")){pkgPublishedAt = Just t0, pkgArtifacts = arts})
+                            | arts <- maybeToList (nonEmpty [wheelWith file hashes | (file, hashes) <- files])
+                            ]
+                    , infoDistTags = Map.empty
+                    , infoInvalidEntries = []
+                    }
+            sha256 = unsafeHash SHA256 . validSha256Of
+            sha1 = unsafeHash SHA1 . validSha1Of
+            listed ecosystem held offered = do
+                plan <- mergePackuments [(TrustedSource, release ecosystem held), (GatedSource, release ecosystem offered)]
+                describing <- Map.lookup "1.0" (mpSurvivors plan)
+                let names = toList . fmap admittedFilename
+                pure
+                    ( (describing, foldMap names (Map.lookup "1.0" (mpArtifacts plan)))
+                    , second names <$> Map.lookup "1.0" (mpAdditions plan)
+                    )
+            wheelOne = ("one.whl", [sha256 "one"])
+            wheelTwo = ("two.whl", [sha256 "two"])
+            wheelOwn = ("own.whl", [sha256 "own"])
+        forM_ [PyPI, RubyGems, Cargo] $ \ecosystem -> do
+            it (show ecosystem <> ": lists the files a half copy still lacks, as the public release describes them") $
+                listed ecosystem [wheelOne] [wheelOne, wheelTwo] `shouldBe` Just ((1, ["one.whl", "two.whl"]), Nothing)
+            it (show ecosystem <> ": adds a file only the private registry holds to a copied release") $
+                listed ecosystem [wheelOne, wheelOwn] [wheelOne, wheelTwo] `shouldBe` Just ((1, ["one.whl", "two.whl"]), Just (0, ["own.whl"]))
+            it (show ecosystem <> ": keeps a private release that shares no file with its public namesake") $
+                listed ecosystem [wheelOwn] [wheelOne, wheelTwo] `shouldBe` Just ((0, ["own.whl"]), Nothing)
+            it (show ecosystem <> ": keeps a private release whose shared file differs from the public one, though another matches") $
+                listed ecosystem [wheelOne, ("two.whl", [sha256 "other"])] [wheelOne, wheelTwo] `shouldBe` Just ((0, ["one.whl", "two.whl"]), Nothing)
+            it (show ecosystem <> ": keeps a private release that gives no digest to compare") $
+                listed ecosystem [("one.whl", [])] [wheelOne, wheelTwo] `shouldBe` Just ((0, ["one.whl"]), Nothing)
+            it (show ecosystem <> ": does not take a SHA-1 match for a copy") $ do
+                listed ecosystem [("one.whl", [sha1 "one"])] [("one.whl", [sha1 "one"]), wheelTwo] `shouldBe` Just ((0, ["one.whl"]), Nothing)
+                listed ecosystem [("one.whl", [sha1 "one"])] [("one.whl", [sha1 "one"])] `shouldBe` Just ((0, ["one.whl"]), Nothing)
+        it "npm: keeps the private document, which is the one the author published" $
+            listed Npm [wheelOne] [wheelOne] `shouldBe` Just ((0, ["one.whl"]), Nothing)
+        it "lists the same files whichever source comes first" $ do
+            let held = release PyPI [wheelOne, wheelOwn]
+                offered = release PyPI [wheelOne, wheelTwo]
+                files plan = sort (foldMap (toList . fmap admittedFilename) (mpArtifacts plan) <> foldMap (toList . fmap admittedFilename . snd) (mpAdditions plan))
+            (files <$> mergePackuments [(GatedSource, offered), (TrustedSource, held)]) `shouldBe` Just ["one.whl", "own.whl", "two.whl"]
 
     describe "divergent private versions retain their listing entries" $ do
         let trusted =
@@ -730,7 +777,8 @@ spec = do
                                     `shouldBe` [wire]
                             let plan = mergePackuments [(TrustedSource, trusted), (GatedSource, public)]
                             (mpDivergences <$> plan) `shouldBe` Just Set.empty
-                            (mpSurvivors <$> plan) `shouldBe` Just (Map.singleton "1.2.3" 0)
+                            -- The trusted file is a copy of the public one, so the public row describes it.
+                            (mpSurvivors <$> plan) `shouldBe` Just (Map.singleton "1.2.3" 1)
                         other -> expectationFailure ("expected both PyPI projections, got " <> show other)
 
                 it ("agrees across hex case and SRI for " <> show alg) $

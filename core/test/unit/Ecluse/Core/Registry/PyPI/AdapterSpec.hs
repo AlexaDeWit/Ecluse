@@ -15,13 +15,11 @@ import Ecluse.Core.Registry.Adapter (
 import Ecluse.Core.Registry.Adapter.Capability (
     AdapterArtifact (artifactHosts, artifactPrivateAddressing),
     AdapterMaintenance (maintenanceListing, maintenanceVersionDelete),
-    AdapterPublish (publishIdentity, publishMirrorRequirements, publishUploadEndpoint),
-    MirrorRequirements (mirrorStateRequirement, mirrorWorkerRead),
+    AdapterPublish (publishIdentity, publishUploadEndpoint, publishWorkerRead),
     PrivateArtifactAddressing (..),
     UploadEndpointRequirement (..),
     UploadIdentityRequirement (..),
     WorkerMetadataRead (..),
-    durableMirrorDocuments,
  )
 
 spec :: Spec
@@ -45,19 +43,17 @@ spec = describe "the PyPI adapter" $ do
     it "carries the native upload capability for a configured publication target" $
         fmap (isJust . adapterPublish) (adapterFor PyPI) `shouldBe` Just True
 
-    it "declares PyPI's charged read, durable state, explicit endpoint, and named identity" $ do
+    it "declares PyPI's charged read, explicit endpoint, and named identity" $ do
         let selected = adapterFor PyPI >>= adapterPublish
-        fmap (isJust . durableMirrorDocuments . mirrorStateRequirement . publishMirrorRequirements) selected `shouldBe` Just True
         fmap publishUploadEndpoint selected `shouldBe` Just ExplicitUploadEndpoint
         fmap publishIdentity selected `shouldBe` Just NamedIdentity
-        fmap (charged . mirrorWorkerRead . publishMirrorRequirements) selected `shouldBe` Just True
+        fmap (charged . publishWorkerRead) selected `shouldBe` Just True
 
-    it "declares npm's cached read, native state, root endpoint, and token identity" $ do
+    it "declares npm's cached read, root endpoint, and token identity" $ do
         let selected = adapterFor Npm >>= adapterPublish
-        fmap (isJust . durableMirrorDocuments . mirrorStateRequirement . publishMirrorRequirements) selected `shouldBe` Just False
         fmap publishUploadEndpoint selected `shouldBe` Just ReadRootUpload
         fmap publishIdentity selected `shouldBe` Just TokenIdentity
-        fmap (charged . mirrorWorkerRead . publishMirrorRequirements) selected `shouldBe` Just False
+        fmap (charged . publishWorkerRead) selected `shouldBe` Just False
 
     it "spells neither store-maintenance verb, so a Dredger against such a store refuses" $ do
         -- PyPI has no public wire endpoint for listing a store's projects or deleting a

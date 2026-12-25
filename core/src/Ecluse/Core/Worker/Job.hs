@@ -8,6 +8,7 @@ The lease controller owns the receipt, and "Ecluse.Core.Worker.Realise" applies 
 module Ecluse.Core.Worker.Job (
     JobOutcome (..),
     RetryLeg (..),
+    holdsAnotherRelease,
     mirrorLatest,
     outcomeOfAdmission,
     outcomeOfFetchFault,
@@ -17,15 +18,15 @@ module Ecluse.Core.Worker.Job (
 import Control.Monad (foldM)
 import Control.Monad.Except (throwError)
 import Data.Aeson (object, (.=))
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
-import Data.Traversable (for)
-import Katip (Severity (DebugS, ErrorS, InfoS), SimpleLogPayload, katipAddContext, katipAddNamespace, logFM, ls, sl)
+import Data.Set qualified as Set
+import Data.Text qualified as T
+import Katip (Severity (DebugS, ErrorS, InfoS, WarningS), SimpleLogPayload, katipAddContext, katipAddNamespace, logFM, ls, sl)
 import UnliftIO (withRunInIO)
 
 import Ecluse.Core.Ecosystem (ecosystemName)
 import Ecluse.Core.Fault (tfCause)
-import Ecluse.Core.Mirror.State
-import Ecluse.Core.Mirror.State.Format (MirrorStateFormat (msfCompanions))
 import Ecluse.Core.Package (Artifact (artFilename, artHashes, artSize, artUrl), Hash, PackageDetails (pkgArtifacts, pkgVersion), PackageInfo (..), hashAlg, hashValue, pkgEcosystem, renderHashAlg, renderPackageName)
 import Ecluse.Core.Package.Admission (
     ArtifactAdmission (
@@ -48,7 +49,6 @@ import Ecluse.Core.Registry (
     renderUrlFormationError,
  )
 import Ecluse.Core.Registry.Adapter.Capability (AdapterArtifact (artifactByUrl))
-import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.Metadata (
     MetadataError (..),
     VersionDoc (vdDetails),
@@ -57,8 +57,7 @@ import Ecluse.Core.Registry.Metadata (
  )
 import Ecluse.Core.Registry.MirrorUpload
 import Ecluse.Core.Registry.Publish (
-    MirrorCompanion (..),
-    MirrorPublish (mpMirrorCompanion, mpNativeComplete, mpPrepareVersion, mpProbeInventory),
+    MirrorPublish (mpBuildsFromSource, mpNativeComplete, mpPrepareVersion, mpProbeInventory),
     PreparedMirrorUpload,
     PreparedMirrorVersion,
     PublishPlan (PublishPlan),
@@ -66,23 +65,21 @@ import Ecluse.Core.Registry.Publish (
     pmvPrepareUpload,
     publishPrepared,
  )
-import Ecluse.Core.Registry.Request (sidecarUrl)
 import Ecluse.Core.Rules.Outage (logSkippedCheckEvidence)
 import Ecluse.Core.Rules.Render (renderDecision, renderReason)
 import Ecluse.Core.Rules.Types (Decision (Admitted, Blocked, BlockedByDefault, Undecidable), Transience (WillResolve, WontResolve), identityEvidence, mkEvalContext, skippedChecks)
-import Ecluse.Core.Security (Limits (maxMetadataBytes, maxMirrorArtifactBytes), authorityLabel, hostPortAddress)
+import Ecluse.Core.Security (Limits (maxMirrorArtifactBytes), authorityLabel, hostPortAddress)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Server.Path (Filename, mkFilename, unFilename)
 import Ecluse.Core.Telemetry.Record (WorkerMetricsPort (..), timedSeconds)
 import Ecluse.Core.Telemetry.Span (JobSpanOutcome (JobSpanOutcome), WorkerTracingPort (..))
-import Ecluse.Core.Version (Version, renderVersion, selectLatest)
+import Ecluse.Core.Version (Version, releaseIdentity, renderVersion, selectLatest)
 import Ecluse.Core.Worker.Fetch (fetchArtifactBytesCharged)
-import Ecluse.Core.Worker.Managed
 import Ecluse.Core.Worker.Types
 
 -- | A mirror outcome determines acknowledgement, redelivery, or dead-letter handling.
 data JobOutcome
-    = -- | Completion proof covers every expected file and companion, including idempotent redelivery.
+    = -- | The target lists every expected file under a matching digest, including on an idempotent redelivery.
       Succeeded
     | -- | A non-retryable rejection. The worker alarms and acknowledges the message.
       Dropped Text
@@ -134,15 +131,15 @@ reevaluateThenMirror job = do
             -- An operator can declare the namespace after the enqueue, so the privilege is read
             -- ahead of the mirror probe: the public leg is never entered for a name it owns.
             | wpFirstParty policy (jobPackage job) -> pure (Dropped (firstPartyReason job))
-            | otherwise -> withMirrorBudget policy (\charge -> mirrorUnlessPresent charge policy job)
+            | otherwise -> withMirrorBudget policy (\budget -> mirrorUnlessPresent budget policy job)
 
-withMirrorBudget :: WorkerPolicy -> (WorkerStateBudget -> WorkerM JobOutcome) -> WorkerM JobOutcome
-withMirrorBudget policy action = case wpMirrorState policy of
-    Nothing -> action (WorkerStateBudget ignore ignore ignore ignore ignore ignore ignore)
+withMirrorBudget :: WorkerPolicy -> (WorkerBudget -> WorkerM JobOutcome) -> WorkerM JobOutcome
+withMirrorBudget policy action = case wpAdmission policy of
+    Nothing -> action (WorkerBudget ignore ignore ignore ignore)
       where
         ignore = const (pure ())
-    Just binding -> withRunInIO $ \run ->
-        fromMaybe (Retried BeforePublish "worker memory admission refused managed mirror job") <$> wmsWithinBudget binding (run . action)
+    Just admission -> withRunInIO $ \run ->
+        fromMaybe (Retried BeforePublish "worker memory admission refused the mirror job") <$> withinWorkerBudget admission (run . action)
 
 noPolicyReason :: MirrorJob -> Text
 noPolicyReason job =
@@ -157,88 +154,64 @@ firstPartyReason job =
         <> renderJob job
         <> "; refusing to mirror public content under a first-party name"
 
-mirrorUnlessPresent :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> WorkerM JobOutcome
-mirrorUnlessPresent charge policy job = do
+mirrorUnlessPresent :: WorkerBudget -> WorkerPolicy -> MirrorJob -> WorkerM JobOutcome
+mirrorUnlessPresent budget policy job = do
     result <- runExceptT $ do
-        target <- ExceptT (probeInventory charge policy job)
-        if isNothing (wpMirrorState policy) && triggerPresent (\name -> any ((== name) . artFilename) (targetFiles job target)) && mpNativeComplete (wpPublish policy) (jobPackage job) (jobVersion job) target
+        target <- ExceptT (probeInventory budget policy job)
+        if triggerPresent target && mpNativeComplete (wpPublish policy) (jobPackage job) (jobVersion job) target
             then pure DebugS
-            else do
-                previous <- readRecord charge policy job Nothing
-                case previous >>= recordVersion (jobVersion job) of
-                    Just version
-                        | triggerPresent (`Map.member` versionFiles version)
-                        , checkMirrorCompletion version (targetFiles job target) == MirrorComplete ->
-                            DebugS <$ verifyRecordedCompanions charge policy version
-                    _ -> InfoS <$ completePass charge policy job 3 target previous
+            else completePass budget policy job target
     case result of
         Left failure -> pure failure
         Right severity -> Succeeded <$ logFM severity (ls ("mirror version complete: " <> renderJob job))
   where
-    triggerPresent contains = maybe True (contains . unFilename) (jobTriggerFilename job)
+    triggerPresent target = maybe True (\trigger -> any ((== unFilename trigger) . artFilename) (targetFiles job target)) (jobTriggerFilename job)
 
--- A pass rereads native inventory before state, so concurrent additions cannot hide behind an old proof.
-completePass :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> Int -> PackageInfo -> Maybe ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ()
-completePass charge policy job attempts target previous = do
-    admitted <- ExceptT (reevaluatePolicy charge policy job)
-    record <- stateAction (persistInventory charge (wpMirrorFormat policy) (wpArtifactLimits policy) (wpMirrorState policy) (pmvInventory (raPrepared admitted)) previous)
-    copied <- copyRecorded charge policy job target admitted record
-    finalTarget <- ExceptT (probeInventory charge policy job)
-    latest <- readRecord charge policy job (Just copied)
-    current <- maybe (throwError (Retried AfterPublish "mirror record disappeared before completion")) pure latest
-    version <- requiredVersion job current
-    let copiedNames = maybe mempty versionFiles (recordVersion (jobVersion job) record)
-    case checkMirrorCompletion version (targetFiles job finalTarget) of
-        MirrorComplete -> verifyRecordedCompanions charge policy version
-        MirrorIncomplete faults
-            | any conflicting faults -> throwError (Dropped ("mirror target identity conflicts: " <> show faults))
-            | attempts > 1 && any (newlyRequired copiedNames) faults -> completePass charge policy job (attempts - 1) finalTarget (Just current)
-            | otherwise -> throwError (Retried AfterPublish ("mirror remains incomplete: " <> show faults))
-  where
-    conflicting (ConflictingMirrorFile _) = True
-    conflicting _ = False
-    newlyRequired known (MissingMirrorFile name) = Map.notMember name known
-    newlyRequired known (PendingMirrorCompanion name) = Map.notMember name known
-    newlyRequired _ _ = False
+{- | Copy what the target lacks of the release the public registry offers now, and prove the result from the target's
+own inventory. The expected files come from a current public read each time, so a job waits while that registry is out.
+-}
+completePass :: WorkerBudget -> WorkerPolicy -> MirrorJob -> PackageInfo -> ExceptT JobOutcome WorkerM Severity
+completePass budget policy job target = do
+    admitted <- ExceptT (reevaluatePolicy budget policy job)
+    let expected = map fst (toList (raLocations admitted))
+    -- A target that contradicts the public release can be another project's, so it takes no file.
+    traverse_ (refuseConflict job target mempty) expected
+    when (holdsAnotherRelease job (Set.fromList (map expectedName expected)) target) $
+        throwError (Dropped ("the mirror target holds another release of " <> renderJob job))
+    if all (heldAsExpected job target mempty) expected
+        then pure DebugS
+        else do
+            digests <- copyMissing budget policy job target admitted
+            final <- ExceptT (probeInventory budget policy job)
+            traverse_ (refuseConflict job final digests) expected
+            case filter (not . heldAsExpected job final digests) expected of
+                [] -> pure InfoS
+                missing -> throwError (Retried AfterPublish ("mirror remains incomplete: " <> T.intercalate ", " (map expectedName missing)))
 
-readRecord :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> Maybe ProjectMirrorRecord -> ExceptT JobOutcome WorkerM (Maybe ProjectMirrorRecord)
-readRecord charge policy job fallback = case wpMirrorState policy of
-    Nothing -> pure fallback
-    Just binding -> stateAction (readMirrorRecord charge binding (jobPackage job))
+expectedName :: ExpectedMirrorFile -> Text
+expectedName = artFilename . expectedArtifact
 
-verifyRecordedCompanions :: WorkerStateBudget -> WorkerPolicy -> MirrorVersion -> ExceptT JobOutcome WorkerM ()
-verifyRecordedCompanions charge policy version = ExceptT $ withRunInIO $ \run ->
-    first stateOutcome <$> verifyCompanions charge (run recordWorkerProgress) (wpMirrorState policy) version
+-- | Digests of the bytes this job verified, by filename. They bridge a source and a target that publish different algorithms.
+type VerifiedDigests = Map Text [Hash]
 
-stateAction :: IO (Either MirrorStateFault a) -> ExceptT JobOutcome WorkerM a
-stateAction action = ExceptT (fmap (first stateOutcome) (liftIO action))
+-- Whether the target lists this file, with no copy of it lacking a digest that matches the public release.
+heldAsExpected :: MirrorJob -> PackageInfo -> VerifiedDigests -> ExpectedMirrorFile -> Bool
+heldAsExpected job target digests file = case heldUnder job target (expectedName file) of
+    [] -> False
+    held -> all (expectedTargetMatchesWith file (Map.findWithDefault [] (expectedName file) digests)) held
 
-stateOutcome :: MirrorStateFault -> JobOutcome
-stateOutcome fault = case fault of
-    StateBound _ -> DeadLettered detail
-    StateInvalid _ -> DeadLettered detail
-    StateIdentityMismatch -> DeadLettered detail
-    StateFileConflict _ -> Dropped detail
-    StateCompanionConflict _ -> Dropped detail
-    StateTransport _ -> Retried BeforePublish detail
-    StateRevisionMismatch -> Retried BeforePublish detail
-    StateMissingCompanion -> Retried BeforePublish detail
-    StateRetryExhausted -> Retried BeforePublish detail
-  where
-    detail = "mirror state unavailable: " <> show fault
-
-requiredVersion :: MirrorJob -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM MirrorVersion
-requiredVersion job = maybe (throwError (Retried BeforePublish "missing recorded mirror version")) pure . recordVersion (jobVersion job)
+heldUnder :: MirrorJob -> PackageInfo -> Text -> [Artifact]
+heldUnder job target name = filter ((== name) . artFilename) (targetFiles job target)
 
 targetFiles :: MirrorJob -> PackageInfo -> [Artifact]
 targetFiles job target = maybe [] (toList . pkgArtifacts) (Map.lookup (renderVersion (jobVersion job)) (infoVersions target))
 
 {- An unreadable answer is not an empty store, so it reports a fault rather than let the write
 declare a tag chosen without the inventory. A 404 is a store holding this package not at all. -}
-probeInventory :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> WorkerM (Either JobOutcome PackageInfo)
-probeInventory charge policy job = do
-    -- Only a managed binding holds a memory meter, so an unmanaged probe counts versions instead.
-    probed <- liftIO (mpProbeInventory (wpPublish policy) (wsbTargets charge <$ wpMirrorState policy) (jobPackage job))
+probeInventory :: WorkerBudget -> WorkerPolicy -> MirrorJob -> WorkerM (Either JobOutcome PackageInfo)
+probeInventory budget policy job = do
+    -- A probe outside the memory admission counts versions instead.
+    probed <- liftIO (mpProbeInventory (wpPublish policy) (wbTargets budget <$ wpAdmission policy) (jobPackage job))
     pure $ case probed of
         Right inventory -> Right inventory
         Left MetadataAbsent -> Right (PackageInfo (jobPackage job) mempty mempty [])
@@ -281,9 +254,9 @@ data Readmitted = Readmitted
     , raDecision :: Decision
     }
 
-reevaluatePolicy :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> WorkerM (Either JobOutcome Readmitted)
-reevaluatePolicy charge policy job =
-    liftIO (wpResolveVersion policy (wsbSource charge) (jobPackage job) (jobVersion job)) >>= admitEvaluation policy job
+reevaluatePolicy :: WorkerBudget -> WorkerPolicy -> MirrorJob -> WorkerM (Either JobOutcome Readmitted)
+reevaluatePolicy budget policy job =
+    liftIO (wpResolveVersion policy (wbSource budget) (jobPackage job) (jobVersion job)) >>= admitEvaluation policy job
 
 admitEvaluation :: WorkerPolicy -> MirrorJob -> VersionEvaluation -> WorkerM (Either JobOutcome Readmitted)
 admitEvaluation policy job evaluation = case evaluation of
@@ -416,134 +389,136 @@ mirrorLatest upstreamLatest inventory published =
 
 -- Keep fixed inputs lazy so inspecting the context does not force the plan or target inventory.
 data CopyPass = CopyPass
-    { cpCharge :: ~WorkerStateBudget
+    { cpBudget :: ~WorkerBudget
     , cpPolicy :: ~WorkerPolicy
     , cpJob :: ~MirrorJob
     , cpPlan :: ~PublishPlan
-    , cpTargetFiles :: ~[Artifact]
-    , cpLatest :: ~Readmitted
+    , cpTarget :: ~PackageInfo
+    , cpAdmitted :: ~Readmitted
     }
 
--- Each fragment requires current admission before the pass traverses all its admitted locations.
-copyRecorded :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> PackageInfo -> Readmitted -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-copyRecorded charge policy job target latest record = do
-    version <- requiredVersion job record
-    foldM (copyFragment context) record (toList (versionFragments version))
+{- A file that cannot be fetched or published does not hold back the others, so one unmirrorable file cannot keep
+the rest of its version out. Retryable failures one after another look like an outage, so the pass stops there. The
+file whose download queued the job goes first, so no other prebuilt file can keep it out. Bytes or a target that
+contradict the public release end the pass at once, because the target may hold another project's release. The files a
+client builds from go last, even when one of them queued the job, and only once every other file is held: offline, a
+client that finds no prebuilt file for its platform would otherwise build from source without a word.
+-}
+copyMissing :: WorkerBudget -> WorkerPolicy -> MirrorJob -> PackageInfo -> Readmitted -> ExceptT JobOutcome WorkerM VerifiedDigests
+copyMissing budget policy job target admitted = copyEach unproven mempty >>= copyEach (asked <> others) >>= copyEach built
   where
+    located = toList (raLocations admitted)
+    (proven, copies) = partition (heldAsExpected job target mempty . fst) located
+    -- With no held file proven by its digest, the held ones are checked by their bytes before anything is added.
+    (unproven, missing)
+        | null proven = partition (not . null . heldUnder job target . expectedName . fst) copies
+        | otherwise = ([], copies)
+    (built, prebuilt) = partition (buildsFromSource . fst) missing
+    (asked, others) = partition ((== fmap unFilename (jobTriggerFilename job)) . Just . expectedName . fst) prebuilt
+    copyEach files digests = do
+        run <- foldM attempt (CopyRun digests [] 0 0) files
+        when (crLeft run > 0) $
+            lift (logFM WarningS (ls ("mirror files left for a later delivery of " <> renderJob job <> ": " <> show (crLeft run))))
+        maybe (pure (crDigests run)) (throwError . passOutcome) (nonEmpty (reverse (crFailures run)))
+    attempt run source
+        | crInARow run >= failuresInARow = pure run{crLeft = crLeft run + 1}
+        | oversize (fst source) = failed run source (DeadLettered "its published size exceeds the mirror's artifact bound")
+        | otherwise = do
+            result <- lift (runExceptT (copyFile context source))
+            lift recordWorkerProgress
+            case result of
+                Right computed -> pure run{crDigests = Map.insert (expectedName (fst source)) computed (crDigests run), crInARow = 0}
+                Left contradicted@(Dropped _) -> throwError contradicted
+                Left failure -> failed run source failure
+    -- The pass reports one outcome, so each file's own cause is logged here.
+    failed run (file, _) failure = do
+        lift (logFM WarningS (ls ("mirror file not copied: " <> renderJob job <> " " <> expectedName file <> ": " <> outcomeReason failure)))
+        pure run{crFailures = failure : crFailures run, crInARow = crInARow run + if retryable failure then 1 else 0}
+    -- A refusal of one file's own content or size says nothing of the registry.
+    retryable = \case
+        Retried _ _ -> True
+        _ -> False
+    -- Only PyPI publishes sizes. Another ecosystem's oversize file is refused once its download passes the bound.
+    oversize file = maybe False (> maxMirrorArtifactBytes (wpArtifactLimits policy)) (artSize (expectedArtifact file))
+    buildsFromSource = mpBuildsFromSource (wpPublish policy) (jobPackage job) (jobVersion job) . expectedName
     context =
         CopyPass
-            { cpCharge = charge
+            { cpBudget = budget
             , cpPolicy = policy
             , cpJob = job
-            , cpPlan = PublishPlan (mirrorLatest (raUpstreamLatest latest) (map pkgVersion (Map.elems (infoVersions target))) (jobVersion job))
-            , cpTargetFiles = targetFiles job target
-            , cpLatest = latest
+            , cpPlan = PublishPlan (mirrorLatest (raUpstreamLatest admitted) (map pkgVersion (Map.elems (infoVersions target))) (jobVersion job))
+            , cpTarget = target
+            , cpAdmitted = admitted
             }
 
-copyFragment :: CopyPass -> ProjectMirrorRecord -> StoredMirrorFragment -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-copyFragment context current fragment = do
-    version <- requiredVersion job current
-    let files = filter (needsCopy (cpTargetFiles context) version) (toList (pkgArtifacts (fragmentDetails fragment)))
-    if null files
-        then pure current
-        else do
-            admitted <- ExceptT (admitEvaluation (cpPolicy context) job{jobTriggerFilename = Nothing} (VersionPresent (fragmentDocument fragment) (raUpstreamLatest (cpLatest context))))
-            foldM (copyFile context admitted) current (toList (raLocations admitted))
+-- What a pass has done so far: the digests it verified, the failures newest first, and the files it did not try.
+data CopyRun = CopyRun
+    { crDigests :: VerifiedDigests
+    , crFailures :: [JobOutcome]
+    , crInARow :: Int
+    , crLeft :: Int
+    }
+
+-- Retryable failures one after another before a pass leaves the rest for a later delivery.
+failuresInARow :: Int
+failuresInARow = 3
+
+{- | Whether the target holds this version from another release. One that shares no filename with the public release
+proves nothing, so it takes no file, as in the listing. Neither does a version the registry treats as the same one
+under another spelling, such as a Cargo version that differs in build metadata.
+-}
+holdsAnotherRelease :: MirrorJob -> Set Text -> PackageInfo -> Bool
+holdsAnotherRelease job known target = disjoint || any respelled (Map.elems (infoVersions target))
   where
-    job = cpJob context
+    held = Set.fromList (map artFilename (targetFiles job target))
+    disjoint = not (Set.null held) && Set.disjoint held known
+    respelled details =
+        releaseIdentity (pkgVersion details) == releaseIdentity (jobVersion job) && renderVersion (pkgVersion details) /= renderVersion (jobVersion job)
 
-needsCopy :: [Artifact] -> MirrorVersion -> Artifact -> Bool
-needsCopy currentFiles version artifact =
-    let name = artFilename artifact
-        matches = filter ((== name) . artFilename) currentFiles
-        verified = Map.lookup name (versionVerifiedIdentities version)
-     in Map.lookup name (versionCompanions version) == Just CompanionPending
-            || null matches
-            || maybe True (\file -> not (all (expectedTargetMatchesWith file verified) matches)) (Map.lookup name (versionFiles version))
-
-copyFile :: CopyPass -> Readmitted -> ProjectMirrorRecord -> (ExpectedMirrorFile, RegistryUrl) -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-copyFile context admitted current (file, location) = do
-    version <- requiredVersion job current
-    let name = artFilename (expectedArtifact file)
-        matches = filter ((== name) . artFilename) (cpTargetFiles context)
-        verified = Map.lookup name (versionVerifiedIdentities version)
-        locations = location :| [candidate | (incoming, candidate) <- toList (raLocations (cpLatest context)), expectedIdentityMatches file incoming, candidate /= location]
-    when (any (targetIdentityConflict file verified) matches) $
+refuseConflict :: MirrorJob -> PackageInfo -> VerifiedDigests -> ExpectedMirrorFile -> ExceptT JobOutcome WorkerM ()
+refuseConflict job target digests file =
+    when (any (targetIdentityConflict file (Map.findWithDefault [] name digests)) (heldUnder job target name)) $
         throwError (Dropped ("mirror target identity conflicts: " <> name))
-    let targetProven = all (expectedTargetMatchesWith file verified) matches
-        needsNativeMetadata = isJust (mpMirrorCompanion (wpPublish policy)) && Map.lookup name (versionCompanions version) == Just CompanionPending
-    uploaded <- case matches of
-        [] -> mirrorArtifact charge policy job (cpPlan context) admitted file locations current
-        _ | targetProven && not needsNativeMetadata -> pure current
-        _ -> verifyExistingTarget context admitted file locations matches current
-    retained <- retainPending charge policy job (pmvInventory (raPrepared admitted)) file locations uploaded
-    lift recordWorkerProgress
-    pure retained
   where
-    charge = cpCharge context
+    name = expectedName file
+
+outcomeReason :: JobOutcome -> Text
+outcomeReason outcome = fromMaybe label reason
+  where
+    JobSpanOutcome label reason = jobSpanOutcome outcome
+
+-- A failure that a later delivery can clear keeps the job, and one before publication keeps its lease.
+passOutcome :: NonEmpty JobOutcome -> JobOutcome
+passOutcome failures@(earliest :| _) = fromMaybe earliest (find (isRetried BeforePublish) failures <|> find (isRetried AfterPublish) failures)
+  where
+    isRetried leg = \case
+        Retried failed _ -> failed == leg
+        _ -> False
+
+-- Upload a file the target lacks, or check the bytes behind one it lists under no digest the public release confirms.
+copyFile :: CopyPass -> (ExpectedMirrorFile, RegistryUrl) -> ExceptT JobOutcome WorkerM [Hash]
+copyFile context (file, location) = do
+    bytes <- lift (fetchArtifactBytesCharged (wbArtifacts budget) (wpArtifactLimits policy) (artifactByUrl (wpArtifact policy)) location) >>= either (throwError . outcomeOfFetchFault BeforePublish (artifactFetchReason location)) pure
+    verified <- publishAction job (pure (verifyMirrorBytes file bytes))
+    let name = expectedName file
+        computed = verifiedDigests verified
+        held = heldUnder job (cpTarget context) name
+    if null held
+        then do
+            ready <- publishAction job (liftIO (pmvPrepareUpload (raPrepared admitted) (wbArchive budget) file verified))
+            lift (katipAddContext (mirrorAdmissionPayload job (raDecision admitted) file (verifiedTargetHash verified)) (publishVerified job (cpPlan context) ready)) >>= \case
+                Succeeded -> pass
+                failure -> throwError failure
+        else do
+            refuseConflict job (cpTarget context) (Map.singleton name computed) file
+            unless (all (expectedTargetMatchesWith file computed) held) $
+                throwError (Retried BeforePublish ("mirror file lacks compatible current identity: " <> name))
+    pure computed
+  where
+    budget = cpBudget context
     policy = cpPolicy context
     job = cpJob context
-
-verifyExistingTarget :: CopyPass -> Readmitted -> ExpectedMirrorFile -> NonEmpty RegistryUrl -> [Artifact] -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-verifyExistingTarget context admitted file locations matches current = do
-    (bytes, retained) <- fetchVerified (cpCharge context) (cpPolicy context) (cpJob context) file locations current
-    for_ (mpMirrorCompanion (wpPublish (cpPolicy context))) $ \_ ->
-        void (publishAction (cpJob context) (liftIO (pmvPrepareUpload (raPrepared admitted) (wsbArchive (cpCharge context)) file bytes)))
-    let proof = Just (verifiedTargetHash bytes)
-    when (any (targetIdentityConflict file proof) matches) $
-        throwError (Dropped ("mirror target identity conflicts: " <> name))
-    unless (all (expectedTargetMatchesWith file proof) matches) $
-        throwError (Retried BeforePublish ("mirror file lacks compatible current identity: " <> name))
-    pure retained
-  where
-    name = artFilename (expectedArtifact file)
-
-retainPending :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> MirrorInventory -> ExpectedMirrorFile -> NonEmpty RegistryUrl -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-retainPending charge policy job inventory file locations record = do
-    version <- requiredVersion job record
-    case Map.lookup (artFilename (expectedArtifact file)) (versionCompanions version) of
-        Just CompanionPending -> case wpMirrorState policy of
-            Nothing -> throwError (Retried BeforePublish "declared companion requires durable mirror state")
-            Just binding -> do
-                let native = mpMirrorCompanion (wpPublish policy)
-                candidates <- for locations $ \location -> do
-                    url <- case native of
-                        Nothing -> pure (sidecarUrl (registryUrlText location))
-                        Just companion -> publishAction job (pure (mcLocation companion file (registryUrlText location)))
-                    either throwError pure (sourceLocation policy (expectedArtifact file){artUrl = url})
-                let limits = (wmsLimits binding){maxMirrorArtifactBytes = maxMetadataBytes (wmsLimits binding)}
-                bytes <- fetchLocations (wsbCompanions charge) limits policy candidates
-                deadlines <- asks (ecDeadlines . wrClient)
-                checked <- case native of
-                    Nothing -> pure bytes
-                    Just companion -> publishAction job (liftIO (mcValidate companion deadlines limits (wsbCompanions charge) inventory file bytes))
-                verified <- either (throwError . stateOutcome) pure (verifySourceCompanionBytes (wmsLimits binding) (msfCompanions (wpMirrorFormat policy)) file checked)
-                stateAction (retainCompanion charge binding (jobVersion job) verified record)
-        _ -> pure record
-
-mirrorArtifact :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> PublishPlan -> Readmitted -> ExpectedMirrorFile -> NonEmpty RegistryUrl -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM ProjectMirrorRecord
-mirrorArtifact charge policy job plan admitted file locations record = do
-    (verified, retained) <- fetchVerified charge policy job file locations record
-    ready <- publishAction job (liftIO (pmvPrepareUpload (raPrepared admitted) (wsbArchive charge) file verified))
-    outcome <- lift (katipAddContext (mirrorAdmissionPayload job (raDecision admitted) file (verifiedTargetHash verified)) (publishVerified job plan ready))
-    case outcome of
-        Succeeded -> pure retained
-        failure -> throwError failure
-
-fetchVerified :: WorkerStateBudget -> WorkerPolicy -> MirrorJob -> ExpectedMirrorFile -> NonEmpty RegistryUrl -> ProjectMirrorRecord -> ExceptT JobOutcome WorkerM (VerifiedArtifactBytes, ProjectMirrorRecord)
-fetchVerified charge policy job file locations record = do
-    bytes <- fetchLocations (wsbArtifacts charge) (wpArtifactLimits policy) policy locations
-    verified <- publishAction job (pure (verifyMirrorBytes file bytes))
-    retained <- stateAction (persistVerified charge (wpMirrorState policy) (jobVersion job) verified record)
-    pure (verified, retained)
-
-fetchLocations :: StateCharge -> Limits -> WorkerPolicy -> NonEmpty RegistryUrl -> ExceptT JobOutcome WorkerM ByteString
-fetchLocations charge limits policy (location :| alternatives) = do
-    result <- lift (fetchArtifactBytesCharged charge limits (artifactByUrl (wpArtifact policy)) location)
-    case (result, nonEmpty alternatives) of
-        (Right bytes, _) -> pure bytes
-        (Left (FetchTransport _), Just remaining) -> fetchLocations charge limits policy remaining
-        (Left fault, _) -> throwError (outcomeOfFetchFault BeforePublish (artifactFetchReason location) fault)
+    admitted = cpAdmitted context
 
 publishAction :: MirrorJob -> WorkerM (Either PublishFault a) -> ExceptT JobOutcome WorkerM a
 publishAction job action =

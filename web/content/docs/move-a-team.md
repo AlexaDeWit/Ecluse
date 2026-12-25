@@ -137,7 +137,7 @@ Once the trial repository has merged, move the others, and then the places that 
 - **Addresses in image builds:** many Dockerfiles copy only the manifest and the lockfile before they install, such as `COPY package*.json ./`. The client then never sees the project's registry address, and unless the lockfile records Écluse's address, it downloads from the public registry without a warning. Copy `.npmrc`, `.yarnrc.yml` or `.cargo/config.toml` in that step too, and set the [Bundler mirror](@/docs/connect.md#rubygems) inside the image. If you set pip's address in the CI job, set it in the image build as well.
 - **Credentials in image builds:** mount the user-level settings files as build secrets. A build argument stays in the image history.
 - **Dependency update bots:** a bot needs a network path to Écluse and a credential it can renew. Check both before you rely on it.
-- **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. Écluse supports Bundler but not `gem install`. List the ones you use.
+- **Tools that fetch for themselves:** Corepack, git dependencies and direct download addresses do not follow a registry setting. List the ones you use.
 
 When every repository has moved, [block direct access](@/docs/deployment.md#locking-down-ci-egress) from CI to the public registries. Until you do, Écluse is a convention that any client setting can undo. The same is true of laptops for as long as they can reach those registries.
 

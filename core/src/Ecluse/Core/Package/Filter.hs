@@ -15,6 +15,8 @@ module Ecluse.Core.Package.Filter (
     -- * Served-location enforcement
     enforceArtifactLocations,
     enforceArtifactLocationsOf,
+    enforceLocationsFrom,
+    enforceLocationsFromOf,
 ) where
 
 import Data.Map.Strict qualified as Map
@@ -78,10 +80,13 @@ restrictToSurvivors survivors info =
 Retain drop records for operator reporting.
 -}
 enforceArtifactLocations :: AllowedHostPorts -> Text -> PackageInfo -> PackageInfo
-enforceArtifactLocations ecosystemHosts upstreamBaseUrl info =
+enforceArtifactLocations ecosystemHosts upstreamBaseUrl = enforceLocationsFrom (artifactOrigin ecosystemHosts upstreamBaseUrl)
+
+-- | 'enforceArtifactLocations' for an origin the caller derived.
+enforceLocationsFrom :: ArtifactOrigin -> PackageInfo -> PackageInfo
+enforceLocationsFrom origin info =
     info{infoVersions = kept, infoInvalidEntries = strictElements (infoInvalidEntries info <> drops)}
   where
-    origin = artifactOrigin ecosystemHosts upstreamBaseUrl
     Located kept drops _ = Map.foldrWithKey' step (Located Map.empty [] noAuthorityVerdict) (infoVersions info)
 
     step rawVersion details (Located keptAcc dropAcc previous) =
@@ -96,9 +101,13 @@ data Located = Located (Map Text PackageDetails) [InvalidEntry] AuthorityVerdict
 'Nothing' means no artifact of the version survived, so the version drops.
 -}
 enforceArtifactLocationsOf :: AllowedHostPorts -> Text -> PackageDetails -> Maybe PackageDetails
-enforceArtifactLocationsOf ecosystemHosts upstreamBaseUrl details = located
+enforceArtifactLocationsOf ecosystemHosts upstreamBaseUrl = enforceLocationsFromOf (artifactOrigin ecosystemHosts upstreamBaseUrl)
+
+-- | 'enforceArtifactLocationsOf' for an origin the caller derived.
+enforceLocationsFromOf :: ArtifactOrigin -> PackageDetails -> Maybe PackageDetails
+enforceLocationsFromOf origin details = located
   where
-    (_, located, _) = locatedVersion (artifactOrigin ecosystemHosts upstreamBaseUrl) noAuthorityVerdict (renderVersion (pkgVersion details)) details
+    (_, located, _) = locatedVersion origin noAuthorityVerdict (renderVersion (pkgVersion details)) details
 
 -- A version with only its located artifacts, 'Nothing' when it has none, beside its drop records and the verdict its last URL left.
 locatedVersion :: ArtifactOrigin -> AuthorityVerdict -> Text -> PackageDetails -> (AuthorityVerdict, Maybe PackageDetails, [InvalidEntry])
