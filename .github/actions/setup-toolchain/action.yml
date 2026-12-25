@@ -8,8 +8,8 @@ description: >-
   architecture. A PR restores main's entries through GitHub's base-branch fallback and
   never saves. That rule is what holds the repo under the 15 GiB Actions-cache quota.
 
-  The release image builds never use this action, because a Nix store restored from the
-  unsigned Actions cache would undermine their provenance attestation. See
+  No job of release.yml or release-build.yml uses this action, because a Nix store restored
+  from the unsigned Actions cache would undermine the provenance attestation. See
   docs/architecture/release-supply-chain.md.
 
 inputs:

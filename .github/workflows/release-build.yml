@@ -46,10 +46,16 @@ jobs:
           persist-credentials: false
 
       # Cold on purpose: no Actions-cache restore, because a store out of that unsigned
-      # cache skips substituter signature checks. See docs/architecture/release-supply-chain.md.
+      # cache skips substituter signature checks, and the installer action would take the
+      # installer itself from there. See docs/architecture/release-supply-chain.md.
+      - name: Fetch the pinned Nix installer
+        id: installer
+        run: bash scripts/fetch-nix-installer.sh "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
+
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
+          source-binary: ${{ steps.installer.outputs.path }}
           # Determinate Nix offers the job's OIDC token to FlakeHub, which this project
           # has no account with. The empty endpoint turns installer diagnostics off too.
           determinate: false

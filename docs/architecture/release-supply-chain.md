@@ -112,12 +112,16 @@ and stops before the push.
 
 The publish job reads the index and platform digests from the image it assembled, before it pushes.
 It then requires the pushed tag to resolve to that index, and attests nothing when it does not. A
-wrong answer from the registry can therefore stop a release but never get another image signed.
+wrong answer from the registry can therefore stop a release but never get another image signed. The
+job enters `.#release`, a shell of the three tools it needs, so nothing is compiled beside the
+signing token.
 
 **The release workflow takes no cache.** Its version check, both image builds and the publish job
-install Nix with the plain installer and restore nothing from the GitHub Actions cache, unlike the
-rest of CI, which sets up through
-[`setup-toolchain`](../../.github/actions/setup-toolchain/action.yml). The Actions cache is
+install Nix cold and restore nothing from the GitHub Actions cache, unlike the rest of CI, which
+sets up through [`setup-toolchain`](../../.github/actions/setup-toolchain/action.yml). Left alone,
+the installer action would restore its own installer binary from that cache and check nothing, so
+these jobs hand it one that [`fetch-nix-installer.sh`](../../scripts/fetch-nix-installer.sh) has
+downloaded and checked against a digest in this repository. No bot bumps that pin. The Actions cache is
 repository-scoped, writable by any run with `main` scope, and carries no signature over its
 contents. A Nix store restored from it arrives already realised, which bypasses the substituter
 signature check that would otherwise reject a tampered store path, so a poisoned cache entry ships a
@@ -144,8 +148,8 @@ platform's digest rather than the index.
 - **Provenance** (`actions/attest-build-provenance`). SLSA provenance from the run context: source
   repo and commit, the release workflow, and the run. The "who built it" guarantee is the keyless
   signing identity, the release workflow's OIDC cert. `gh attestation verify --repo` alone accepts
-  that signature from any workflow in the repository, so each published command also passes
-  `--cert-identity` with `release.yml` at the version's tag.
+  that signature from any workflow in the repository, so the README, the runbook and the notes that
+  `release.yml` writes also pass `--cert-identity` with `release.yml` at the version's tag.
 - **SBOM** (`actions/attest-sbom`, content from `task sbom`).
   [`sbomnix`](https://github.com/tiiuae/sbomnix) generates it from the Nix closure of the exact
   binary the image ships (`.#ecluse-bin`), never from a scan of the image. Such a scan could not see

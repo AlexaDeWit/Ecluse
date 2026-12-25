@@ -5,7 +5,7 @@
 # The two platform images land as digest-addressed blobs the index references, not as
 # named tags.
 #
-# Run by release.yml's publish job. Needs skopeo, regctl, and jq (the `.#ci` shell), plus
+# Run by release.yml's publish job. Needs skopeo, regctl, and jq (the `.#release` shell), plus
 # an active ghcr.io login in ~/.docker/config.json, which regctl reads. See
 # docs/architecture/release-supply-chain.md, "Multi-architecture image".
 #

@@ -145,6 +145,7 @@ the usable retraction path.
 | Build fails before publish | Nothing published. Fix on `main`; cut the next patch version. The tag stays where it is. |
 | Wrong commit tagged, not pushed | `git tag -d`, re-tag. This is why step 2 verifies first. |
 | Wrong commit tagged and pushed | Ship the next patch version, or deliberately edit the ruleset. |
+| `publish` stops because the tag resolves to another index | Nothing was signed, and the image tag is used up. Find out what the registry served under it, then ship the next patch version. |
 | Published image is broken | The image tag is immutable too. Ship the next patch version; delete or mark the Release. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 

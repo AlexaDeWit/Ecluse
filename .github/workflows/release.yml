@@ -33,11 +33,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # Cold like the image builds: `publish` releases under this job's outputs, so no
-      # restore from the unsigned Actions cache may reach them.
+      # Cold like the image builds: `publish` releases under this job's outputs, so nothing
+      # from the unsigned Actions cache may reach them.
+      - name: Fetch the pinned Nix installer
+        id: installer
+        run: bash scripts/fetch-nix-installer.sh "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
+
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
+          source-binary: ${{ steps.installer.outputs.path }}
           determinate: false
           diagnostic-endpoint: ""
 
@@ -73,10 +78,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Fetch the pinned Nix installer
+        id: installer
+        run: bash scripts/fetch-nix-installer.sh "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
+
       # Avoid exposing this job's signing-capable OIDC token to a third-party login.
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
+          source-binary: ${{ steps.installer.outputs.path }}
           determinate: false
           diagnostic-endpoint: ""
 
@@ -93,13 +103,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Publish one immutable tag for both architectures.
+      # Publish one immutable tag for both architectures. `.#release` holds only the three tools
+      # the script runs, all substituted, so the job that signs compiles nothing.
       - name: Assemble & push multi-arch image
         id: push
         env:
           TAG: ${{ needs.verify-version.outputs.image-tag }}
         run: |
-          nix develop .#ci --command \
+          nix develop .#release --command \
             bash scripts/push-multiarch.sh "$IMAGE" "$TAG" \
               artifacts/image-amd64/image-amd64.tar \
               artifacts/image-arm64/image-arm64.tar >> "$GITHUB_OUTPUT"

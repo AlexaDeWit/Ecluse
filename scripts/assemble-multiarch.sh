@@ -8,7 +8,7 @@
 # regctl builds the index from those entries. No container engine and no user namespace,
 # which Ubuntu's AppArmor policy blocks for /nix/store binaries.
 #
-# All output goes to stderr. Needs skopeo, regctl, and jq (the `.#ci` shell).
+# All output goes to stderr. Needs skopeo, regctl, and jq (the `.#release` shell).
 #
 # Usage: scripts/assemble-multiarch.sh <layout-dir> <amd64-archive> <arm64-archive>
 set -euo pipefail
