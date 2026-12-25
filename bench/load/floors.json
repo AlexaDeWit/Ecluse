@@ -12,10 +12,7 @@
     "runs": [
       { "id": 41191783409, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191783409", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" },
       { "id": 41191785301, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191785301", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" },
-      { "id": 41191787032, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191787032", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" },
-      { "id": 50687378817, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/50687378817", "commit": "b18eb4b6b3200fdd2f383c3850746623f24fc35c", "event": "workflow_dispatch" },
-      { "id": 50687386028, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/50687386028", "commit": "b18eb4b6b3200fdd2f383c3850746623f24fc35c", "event": "workflow_dispatch" },
-      { "id": 50687393216, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/50687393216", "commit": "b18eb4b6b3200fdd2f383c3850746623f24fc35c", "event": "workflow_dispatch" }
+      { "id": 41191787032, "url": "https://github.com/AlexaDeWit/Ecluse/actions/runs/41191787032", "commit": "9b5e47246f70cffcf3218707f8bd3466fdf432c5", "event": "workflow_dispatch" }
     ]
   },
   "floors": {

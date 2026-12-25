@@ -483,6 +483,7 @@ tasks:
       - bash scripts/eventlog-summary.test.sh
       - bash scripts/load-sweep.test.sh
       - bash scripts/perf-baseline.test.sh
+      - bash scripts/push-multiarch.test.sh
       - bash scripts/release-assets.test.sh
       - bash scripts/release-version.test.sh
       - bash scripts/source-inventory.test.sh
@@ -634,7 +635,8 @@ tasks:
         mkdir -p web/static/diagrams
         for diagram in registry-topology metadata-admission artifact-downloads \
           first-party-publication mirror-completion pypi-inventory \
-          advisory-publication advisory-distribution revocation-cleanup; do
+          advisory-publication advisory-distribution revocation-cleanup \
+          build-and-release; do
           saer render threat-modelling/ecluse.yaml --format svg --diagram "$diagram" \
             --out "web/static/diagrams/$diagram.svg" || exit 1
         done

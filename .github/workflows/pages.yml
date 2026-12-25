@@ -26,23 +26,18 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-# Least privilege: read the repo, write the Pages artifact and deployment, and mint
-# the OIDC token the deploy step exchanges with the Pages service.
+# The deploy job alone widens this. The build restores caches and runs project code, so it
+# holds neither the Pages deployment nor an OIDC token.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
-  deploy:
-    name: Build & deploy site
+  build:
+    name: Build site
     runs-on: ubuntu-26.04-arm
     # Without this bound the job falls back to GitHub's six-hour default.
     # Observed ~12 min mean, 22 min worst.
     timeout-minutes: 60
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     env:
       # Pin the cabal store to a deterministic, cacheable location (as in ci.yml).
       # Unlike the gate jobs, Pages does NOT restore the CI build job's pristine cabal
@@ -99,8 +94,7 @@ jobs:
       - name: Build the Pages site into ./_site
         run: nix develop .#ci --command task site DOCS_BUILDDIR="$DOCS_BUILDDIR"
 
-      # The saves sit before the deploy steps, so a failed deploy still keeps the
-      # built closure. Keys match the restore keys exactly.
+      # Keys match the restore keys exactly.
       - name: Save doc-variant cabal store (main)
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -115,17 +109,30 @@ jobs:
           path: ${{ env.DOCS_BUILDDIR }}
           key: dist-docs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'cabal.project', 'cabal.project.freeze') }}-v${{ steps.toolchain.outputs.cabal-version }}-${{ github.sha }}
 
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  # Runs only GitHub's Pages actions over the uploaded artifact: no checkout, no cache.
+  deploy:
+    name: Deploy site
+    needs: build
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    permissions:
+      pages: write # configure Pages and create the deployment
+      id-token: write # the OIDC token the deploy step exchanges with the Pages service
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
+    steps:
       # enablement: true turns Pages on via the API on first run, so bootstrapping
       # this needs no manual repo-settings step.
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         with:
           enablement: true
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: _site
 
       # The Pages backend intermittently fails a deployment with "Deployment failed,
       # try again later", even with no cancellation, no incident, and well under the

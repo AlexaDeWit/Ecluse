@@ -5,7 +5,9 @@
 How Écluse is built into a container image, published, attested, and scanned. This document is the
 operational detail behind [`CONTRIBUTING.md`](../../CONTRIBUTING.md), which holds the
 contributor-facing summary and the `task` targets. The consumer-side verify recipe is in the
-[README](../../README.md#verifying-the-image).
+[README](../../README.md#verifying-the-image). The threat model
+[draws this pipeline](https://ecluse-proxy.com/docs/threat-model/#building-and-releasing-ecluse) and
+records its threats, their controls and what stays open.
 
 ## Releases and container image
 
@@ -66,9 +68,9 @@ digest), which is the stronger posture in any case. Each GitHub Release carries 
 
 ### The release environment
 
-The `publish` job runs in the GitHub Environment `release`. That environment, not the workflow file,
-gates a release. To reproduce this publishing posture in a fork or a rebuilt repository, recreate
-three protection rules on it.
+The `publish` job runs in the GitHub Environment `release`, which holds it until its protection
+rules pass. To reproduce this publishing posture in a fork or a rebuilt repository, recreate three
+protection rules on it.
 
 - **A required reviewer, `AlexaDeWit`, with self-review prevented.** A tag push builds and then
   stops. The `publish` job waits for a human approval before it reaches the registry or mints an
@@ -76,10 +78,17 @@ three protection rules on it.
   approve its own deployment. Repository administrators can bypass the protection rules, which
   keeps a single-maintainer release from deadlocking.
 - **A wait timer of 4320 minutes (72 hours).** A publish waits on that timer as well as on the
-  approval. A tag pushed with a stolen credential sits in a long, visible window. An operator can
-  notice it and cancel it before the publish reaches the registry.
+  approval. A tag pushed with a stolen credential on an unedited workflow sits in a long, visible
+  window. The maintainer can notice it and cancel it before the publish reaches the registry.
 - **A deployment branch policy** that admits only the `main` branch and the `v*` tag pattern.
-  Nobody can dispatch a publish from another branch.
+  A dispatch from another branch stops at this job.
+
+These rules hold a job only when the workflow names the environment, and a run uses the workflow file
+of its own commit. Someone who can push a branch or a tag can therefore push a workflow that skips
+them. One control limits that today: verification accepts only `release.yml` at a version tag
+([Supply-chain attestations](#supply-chain-attestations)), which rules out a branch. It does not rule
+out a tag. [#1999](https://github.com/AlexaDeWit/Ecluse/issues/1999) proposes to restrict who may
+create one.
 
 The environment carries no secrets and no variables, and needs none. The only credential a publish
 uses is the ephemeral `GITHUB_TOKEN` that GitHub issues to the job. There is no registry password to
@@ -101,9 +110,19 @@ checks that it lists exactly those two platforms, and the publish job pushes it
 ([`push-multiarch.sh`](../../scripts/push-multiarch.sh)). The release dry-run runs the same assembly
 and stops before the push.
 
-**The image builds take no cache.** Both build jobs install Nix with the plain installer and restore
-nothing from the GitHub Actions cache, unlike the rest of CI, which sets up through
-[`setup-toolchain`](../../.github/actions/setup-toolchain/action.yml). The Actions cache is
+The publish job reads the index and platform digests from the image it assembled, before it pushes.
+It then requires the pushed tag to resolve to that index, and attests nothing when it does not. A
+wrong answer from the registry can therefore stop a release but never get another image signed. The
+job enters `.#release`, a shell of the three tools it needs, so nothing is compiled beside the
+signing token.
+
+**The release workflow takes no cache.** Its version check, both image builds and the publish job
+install Nix cold and restore nothing from the GitHub Actions cache, unlike the rest of CI, which
+sets up through [`setup-toolchain`](../../.github/actions/setup-toolchain/action.yml). Left alone,
+the installer action would restore its own installer binary from that cache and check nothing, so
+these jobs hand it one that [`fetch-nix-installer.sh`](../../scripts/fetch-nix-installer.sh) has
+downloaded and checked against a digest in this repository. No bot bumps that pin. The installer
+then downloads Nix itself from releases.nixos.org over TLS, with no further check. The Actions cache is
 repository-scoped, writable by any run with `main` scope, and carries no signature over its
 contents. A Nix store restored from it arrives already realised, which bypasses the substituter
 signature check that would otherwise reject a tampered store path, so a poisoned cache entry ships a
@@ -116,9 +135,9 @@ which is affordable on a path that runs a few times a year.
 
 Each release attaches keyless attestations (Sigstore / OIDC, no stored key) to the image by digest.
 The public Rekor transparency log records them, and the registry stores them as OCI referrers.
-Verification checks the signature, workflow identity, and subject digest. Altering an attestation
-without its signing identity does not produce a valid signature. These checks do not guarantee
-that a registry will retain the artifact. GitHub's
+Verification checks the signature, the subject digest, and the signing identity it is told to expect.
+Altering an attestation without its signing identity does not produce a valid signature. These checks
+do not guarantee that a registry will retain the artifact. GitHub's
 [attest-actions](https://github.com/actions/attest-build-provenance) produce them in CI.
 
 The image is multi-arch, so the attestations cover each platform plus the index. The release attests
@@ -129,7 +148,9 @@ platform's digest rather than the index.
 
 - **Provenance** (`actions/attest-build-provenance`). SLSA provenance from the run context: source
   repo and commit, the release workflow, and the run. The "who built it" guarantee is the keyless
-  signing identity, the release workflow's OIDC cert.
+  signing identity, the release workflow's OIDC cert. `gh attestation verify --repo` alone accepts
+  that signature from any workflow in the repository, so the README, the runbook and the notes that
+  `release.yml` writes also pass `--cert-identity` with `release.yml` at the version's tag.
 - **SBOM** (`actions/attest-sbom`, content from `task sbom`).
   [`sbomnix`](https://github.com/tiiuae/sbomnix) generates it from the Nix closure of the exact
   binary the image ships (`.#ecluse-bin`), never from a scan of the image. Such a scan could not see
@@ -202,6 +223,10 @@ A version-based update also waits seven days from its publication before Renovat
 pending. A release yanked shortly after it ships therefore never reaches a branch here. A fix PR
 raised from a vulnerability alert skips that wait, because for a known-vulnerable dependency the
 delay is the greater risk.
+
+Renovate cannot start a workflow here. An Actions policy on the repository allows only named actors,
+so every run it triggers ends in `startup_failure` with "Actor is not allowed to trigger Actions
+workflows". Its updates are tested when a maintainer's pull request carries them.
 
 The weekly `flake.lock` refresh is the single dependency-update lever. The flake pins the package set that
 supplies both the image's C-library closure and every Haskell dependency, and `cabal.project.freeze`

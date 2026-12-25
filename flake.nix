@@ -800,6 +800,14 @@
           buildInputs = ciShellInputs;
         });
 
+        # What release.yml's publish job runs beside its signing token: the tools of
+        # scripts/push-multiarch.sh and nothing else. cache.nixos.org has all three, so
+        # that job never builds the CI tier.
+        release = pkgs.mkShell {
+          name = "ecluse-release";
+          packages = [ pkgs.skopeo pkgs.regclient pkgs.jq ];
+        };
+
         # The shell for humans: everything CI has, plus the interactive tooling CI
         # never needs. That difference is the ONLY one, and it is deliberately a
         # strict superset. A human can reproduce any gate job locally, and the IDE

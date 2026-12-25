@@ -29,7 +29,7 @@ repo="$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\
 # Matches IMAGE in .github/workflows/release.yml, which lowercases the repository.
 image="ghcr.io/$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')"
 
-release="$(gh release view "$tag" --repo "$repo" --json body,isDraft,assets)" || die "no GitHub Release for $tag"
+release="$(gh release view "$tag" --repo "$repo" --json body,isDraft,assets,url)" || die "no GitHub Release for $tag"
 [ "$(jq -r .isDraft <<<"$release")" = "false" ] ||
   die "the Release for $tag is still a draft, so no anonymous reader can see it"
 
@@ -67,10 +67,13 @@ for asset in provenance.sigstore.json amd64-provenance.sigstore.json \
 done
 echo "ok   all seven attestation and SBOM assets present"
 
+# Without the identity, an attestation from any workflow in the repository passes. The match is
+# exact and case-sensitive, so the owner and name come from the Release's own URL, not from origin.
 # Defaults to the SLSA provenance predicate and reads GitHub's attestations API, so this
 # reaches neither the SBOM attestations nor the registry's own copy. Both stay manual.
-gh attestation verify "oci://$pinned" --repo "$repo" >/dev/null 2>&1 ||
-  die "provenance verification failed for $pinned"
-echo "ok   provenance verifies"
+identity="$(jq -r .url <<<"$release" | sed 's#/releases/tag/.*##')/.github/workflows/release.yml@refs/tags/$tag"
+gh attestation verify "oci://$pinned" --repo "$repo" --cert-identity "$identity" >/dev/null 2>&1 ||
+  die "provenance verification failed for $pinned signed by $identity"
+echo "ok   provenance verifies, signed by release.yml at $tag"
 
 printf '\n%s verified. The image carries attestations, not a cosign signature, so never announce it as signed.\n' "$tag"

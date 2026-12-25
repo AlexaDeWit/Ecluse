@@ -821,8 +821,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up toolchain
-        uses: $/.github/actions/setup-toolchain
+      # The installer and shell of release.yml's publish job, tried here on arm64 before a release.
+      - name: Fetch the pinned Nix installer
+        id: installer
+        run: bash scripts/fetch-nix-installer.sh "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          source-binary: ${{ steps.installer.outputs.path }}
+          determinate: false
+          diagnostic-endpoint: ""
 
       - name: Download the image archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -832,7 +841,7 @@ jobs:
 
       - name: Assemble the multi-arch index (no push)
         run: >-
-          nix develop .#ci --command bash scripts/assemble-multiarch.sh "$RUNNER_TEMP/layout"
+          nix develop .#release --command bash scripts/assemble-multiarch.sh "$RUNNER_TEMP/layout"
           artifacts/image-amd64/image-amd64.tar
           artifacts/image-arm64/image-arm64.tar
 

@@ -2,7 +2,7 @@ formatVersion: 3
 metadata:
   title: Écluse
   owner: Alexandra de Wit
-  description: STRIDE threat model for Écluse, a supply-chain policy proxy for npm, PyPI, Cargo, and RubyGems. Focused diagrams share the same processes, stores, flows and threat records. They show registry trust, metadata admission, downloads, publication, mirroring, advisory publication and distribution, and Dredger cleanup. The canonical deployment separates first-party publication, the public-derived mirror, and the private read endpoint. Role identities and caller credentials carry distinct authority. Edge access control and storage-layer scanning remain operator responsibilities. This YAML file is the source for the diagrams and threat register in the documentation.
+  description: STRIDE threat model for Écluse, a supply-chain policy proxy for npm, PyPI, Cargo, and RubyGems. Focused diagrams share the same processes, stores, flows and threat records. They show registry trust, metadata admission, downloads, publication, mirroring, advisory publication and distribution, Dredger cleanup, and how Écluse itself is built and released. The canonical deployment separates first-party publication, the public-derived mirror, and the private read endpoint. Role identities and caller credentials carry distinct authority. Edge access control and storage-layer scanning remain operator responsibilities. This YAML file is the source for the diagrams and threat register in the documentation.
   contributors:
     - Alexandra de Wit
 assumptions:
@@ -214,6 +214,14 @@ assumptions:
     status: valid
     threats:
       - df1fed56-04ce-499e-8815-1edb2ec9e196
+    appliesToModel: false
+  - id: as-build-platform-trusted
+    prose: "Écluse trusts the platforms that build and distribute it. GitHub runs the jobs on clean machines, issues honest OIDC tokens, enforces the repository's rules and serves the image from its registry. Sigstore issues certificates only against those tokens and logs them. nixpkgs reviews what it packages, and only its own signing key signs `cache.nixos.org`. The Nix release that releases.nixos.org serves over TLS is genuine. Determinate Systems and Codecov ship honest installers and tools. The repository administrator's account is not compromised. Nothing in this pipeline would detect a failure of one of these."
+    status: unconfirmed
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012a
+      - 0ec10e5e-0000-4000-8000-00000000012b
+      - 0ec10e5e-0000-4000-8000-00000000012c
     appliesToModel: false
 diagrams:
   - id: registry-topology
@@ -990,6 +998,127 @@ diagrams:
           side: right
         target:
           side: top
+  - id: build-and-release
+    title: Building and releasing Écluse
+    placements:
+      - element: build-platform
+        shape:
+          kind: box
+          position:
+            x: 290
+            y: 10
+          size:
+            width: 570
+            height: 600
+      - element: build-contributor
+        position:
+          x: 30
+          y: 70
+        size:
+          width: 160
+          height: 90
+      - element: build-inputs
+        position:
+          x: 30
+          y: 330
+        size:
+          width: 160
+          height: 90
+      - element: build-ci
+        position:
+          x: 330
+          y: 35
+        size:
+          width: 160
+          height: 160
+      - element: build-actions-cache
+        position:
+          x: 640
+          y: 70
+        size:
+          width: 160
+          height: 90
+      - element: build-release-images
+        position:
+          x: 330
+          y: 295
+        size:
+          width: 160
+          height: 160
+      - element: build-publish
+        position:
+          x: 640
+          y: 295
+        size:
+          width: 160
+          height: 160
+      - element: build-image-registry
+        position:
+          x: 940
+          y: 330
+        size:
+          width: 160
+          height: 90
+      - element: build-image-operator
+        position:
+          x: 940
+          y: 70
+        size:
+          width: 160
+          height: 90
+      - element: build-commits
+        waypoints: []
+        source:
+          side: right
+        target:
+          side: left
+      - element: build-tag
+        waypoints:
+          - x: 110
+            y: 245
+          - x: 410
+            y: 245
+        source:
+          side: bottom
+        target:
+          side: top
+      - element: build-pinned-inputs
+        waypoints: []
+        source:
+          side: right
+        target:
+          side: left
+      - element: build-cache-use
+        waypoints: []
+        source:
+          side: right
+        target:
+          side: left
+      - element: build-handoff
+        waypoints: []
+        source:
+          side: right
+        target:
+          side: left
+      - element: build-publication
+        waypoints: []
+        source:
+          side: right
+        target:
+          side: left
+      - element: build-verification
+        waypoints: []
+        source:
+          side: top
+        target:
+          side: bottom
+      - element: note-build-and-release-0
+        position:
+          x: 320
+          y: 485
+        size:
+          width: 500
+          height: 110
 elements:
   - kind: trust-boundary
     id: 0ec10e5e-0000-4000-8000-000000000001
@@ -1769,6 +1898,239 @@ elements:
       Charge the logical deletion cap. Remove C only after B no longer serves the denied copy.
       Re-read for residual copies. Preview cannot delete.
       Older writers and policy rollout can delay convergence.
+  - kind: trust-boundary
+    id: build-platform
+    name: GitHub Actions
+    description: ""
+    outOfScope: false
+    reasonOutOfScope: ""
+    containedElements:
+      - build-ci
+      - build-actions-cache
+      - build-release-images
+      - build-publish
+    crossingFlows:
+      - build-commits
+      - build-tag
+      - build-pinned-inputs
+      - build-publication
+  - kind: actor
+    id: build-contributor
+    name: |-
+      Maintainer, agents
+      and apps
+    description: "Everyone and everything that can push to the repository. The maintainer merges, tags and approves a release. Agent sessions and apps push branches under their own grants."
+    outOfScope: false
+    reasonOutOfScope: ""
+    providesAuthentication: true
+  - kind: actor
+    id: build-inputs
+    name: |-
+      Pinned build inputs
+      (nixpkgs, Hackage, Actions)
+    description: "The third-party code that the pipeline runs or links. The lock file and the generated freeze name every package version, and each GitHub Action is a full commit SHA. Three actions bring a tool of their own: the Nix installer, which the release jobs pin by digest and other jobs do not, the Codecov CLI, which is unpinned, and Scorecard's container image, which goes by tag."
+    outOfScope: false
+    reasonOutOfScope: ""
+    providesAuthentication: false
+  - kind: process
+    id: build-ci
+    name: |-
+      CI and nightly
+      jobs
+    description: "The jobs that run on pull requests, on `main` and on a schedule. They compile and test the code, run the static checks and scans, and build the documentation site. Code from a pull request runs here before review."
+    outOfScope: false
+    reasonOutOfScope: ""
+  - kind: store
+    id: build-actions-cache
+    name: |-
+      Actions cache
+      (unsigned)
+    description: "The Nix store, the Cabal store and build products, saved by runs on `main` and restored by later runs, and the Nix installer binary, which the installer action saves and restores in any run. GitHub keeps no signature over an entry."
+    outOfScope: false
+    reasonOutOfScope: ""
+    isALog: false
+    isEncrypted: false
+    isSigned: false
+    storesCredentials: false
+  - kind: process
+    id: build-release-images
+    name: |-
+      Release image
+      builds
+    description: "`release-build.yml`, once per architecture. Each job builds one image archive and its SBOM from the tagged commit, holds a read-only token and restores nothing from the cache."
+    outOfScope: false
+    reasonOutOfScope: ""
+  - kind: process
+    id: build-publish
+    name: Publish job
+    description: "The one job of `release.yml` that can sign and publish. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
+    outOfScope: false
+    reasonOutOfScope: ""
+  - kind: store
+    id: build-image-registry
+    name: |-
+      GHCR image and
+      attestations
+    description: "The published image index under one immutable tag per version, with its attestations as referrers. The GitHub Release holds copies of the attestations, and the digest to pin."
+    outOfScope: false
+    reasonOutOfScope: ""
+    isALog: false
+    isEncrypted: false
+    isSigned: true
+    storesCredentials: false
+  - kind: actor
+    id: build-image-operator
+    name: |-
+      Operator deploying
+      Écluse
+    description: "The operator who pins an image digest, verifies its provenance and SBOM, and runs it."
+    outOfScope: false
+    reasonOutOfScope: ""
+    providesAuthentication: false
+  - kind: flow
+    id: build-commits
+    name: |-
+      Commits and
+      pull requests
+    description: "Pushed branches and pull requests start CI. A run uses the workflow files of the commit it runs on."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: true
+    trustBoundaryIds:
+      - build-platform
+    source:
+      kind: attached
+      element: build-contributor
+    target:
+      kind: attached
+      element: build-ci
+    bidirectional: false
+  - kind: flow
+    id: build-tag
+    name: Version tag
+    description: "A `v*` tag starts the release workflow as the tagged commit has it."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: true
+    trustBoundaryIds:
+      - build-platform
+    source:
+      kind: attached
+      element: build-contributor
+    target:
+      kind: attached
+      element: build-release-images
+    bidirectional: false
+  - kind: flow
+    id: build-pinned-inputs
+    name: |-
+      Inputs pinned
+      by hash
+    description: "Nix checks each input against the hash in the lock file, and each substituted store path against the `cache.nixos.org` key. CI reads the same inputs."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: true
+    trustBoundaryIds:
+      - build-platform
+    source:
+      kind: attached
+      element: build-inputs
+    target:
+      kind: attached
+      element: build-release-images
+    bidirectional: false
+  - kind: flow
+    id: build-cache-use
+    name: |-
+      Restore, and save
+      on main
+    description: "The jobs that build or check code restore entries. Only runs on `main` save the stores and build products."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: false
+    trustBoundaryIds: []
+    source:
+      kind: attached
+      element: build-ci
+    target:
+      kind: attached
+      element: build-actions-cache
+    bidirectional: true
+  - kind: flow
+    id: build-handoff
+    name: |-
+      Image archives
+      and SBOMs
+    description: "Artifacts of the same workflow run, kept for seven days."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: false
+    trustBoundaryIds: []
+    source:
+      kind: attached
+      element: build-release-images
+    target:
+      kind: attached
+      element: build-publish
+    bidirectional: false
+  - kind: flow
+    id: build-publication
+    name: |-
+      Image, provenance
+      and SBOMs
+    description: "The job signs in to the registry with its own short-lived token and signs with a certificate that names the workflow and the tag."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: true
+    trustBoundaryIds:
+      - build-platform
+    source:
+      kind: attached
+      element: build-publish
+    target:
+      kind: attached
+      element: build-image-registry
+    bidirectional: false
+  - kind: flow
+    id: build-verification
+    name: |-
+      Image by digest,
+      signer identity
+    description: "The operator pulls by digest and checks that the release workflow signed that digest at that version's tag."
+    outOfScope: false
+    reasonOutOfScope: ""
+    protocol: HTTPS
+    isEncrypted: true
+    isPublicNetwork: true
+    trustBoundaryIds: []
+    source:
+      kind: attached
+      element: build-image-registry
+    target:
+      kind: attached
+      element: build-image-operator
+    bidirectional: false
+  - kind: text
+    id: note-build-and-release-0
+    name: Where the approval applies
+    description: ""
+    outOfScope: false
+    reasonOutOfScope: ""
+    text: |-
+      The approval holds a job only when the workflow names the release environment.
+      The signed identity names the workflow file and the tag, so operators check both.
 mitigations:
   - id: mit-secret-redaction
     title: Credentials are redacted and request-scoped
@@ -2276,6 +2638,48 @@ mitigations:
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000129
+  - id: mit-release-approval
+    title: Approval before the release workflow publishes
+    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so a tag on a commit whose `release.yml` drops the name does not wait."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012a
+  - id: mit-release-signer-identity
+    title: Verification names the release workflow and the tag
+    prose: "The README, the runbook and the notes that the release workflow writes pass `--cert-identity` with `release.yml` at the version's tag, and `task verify-release` requires it. The Release pages up to v0.4.0 were written before this and still show the command without it. An attestation from another workflow, branch or tag of this repository fails. GitHub writes that identity into the token, so a job cannot choose it. The control works only for an operator who runs the command."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012a
+  - id: mit-release-tag-creation
+    title: Only an administrator creates a release tag
+    prose: "A tag ruleset would refuse the creation of a `v*` tag by anyone but an administrator, so write access alone could not reach the identity that verification checks. This is a proposed repository setting ([#1999](https://github.com/AlexaDeWit/Ecluse/issues/1999)), and the threat stays open until it is in place."
+    status: proposed
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012a
+  - id: mit-cold-release-builds
+    title: Release jobs restore no cache
+    prose: "No job of the release workflow restores anything from the Actions cache. Each checks the Nix installer against a digest in the repository, installs Nix cold, and takes its inputs from the tagged source and from substituters whose signatures Nix checks. The installer itself downloads Nix from releases.nixos.org over TLS and checks no digest or signature."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012b
+  - id: mit-local-attested-digests
+    title: Attested digests come from the assembled image
+    prose: "The publish job reads the index and platform digests from the image it assembled, before the push. It attests nothing unless the pushed tag then resolves to that index."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012b
+  - id: mit-pinned-build-inputs
+    title: Package inputs are pinned, and most are delayed and scanned
+    prose: "`flake.lock` pins every Nix input by hash, `cabal.project.freeze` mirrors the package set, and each GitHub Action is a full commit SHA. Renovate proposes a versioned update only after seven days, unless it fixes a vulnerability alert. The weekly lock refresh follows a nixpkgs branch and has no such delay. Repository npm runs execute no lifecycle scripts. osv-scanner checks the Haskell pins daily and grype checks each architecture's C closure nightly. Both report to code scanning, and no release step reads them. The registry supplies most of the gating Semgrep rules unpinned ([#1998](https://github.com/AlexaDeWit/Ecluse/issues/1998))."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012c
+  - id: mit-job-permissions
+    title: Each job holds only the permissions it uses
+    prose: "Every workflow starts from a read-only token. Four jobs can mint an OIDC token, and none of them compiles the project or restores its caches: the publish job, the Codecov upload, the Pages deployment and Scorecard. The publish job does run the repository's release scripts. The static checks and the daily advisory scan can run pull-request code while they hold the right to write code-scanning results, so that code could hide or invent an alert. A checkout leaves no credential on disk. zizmor and actionlint gate every workflow change. The repository stores no registry password."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012d
 threats:
   - id: 0ec10e5e-0000-4000-8000-000000000101
     number: 1
@@ -2870,4 +3274,54 @@ threats:
     elements:
       - f66e2ffa-c6bf-4b45-8aad-a23ced3a97ff
       - dredger-public-flags
-lastIssuedThreatNumber: 124
+  - id: 0ec10e5e-0000-4000-8000-00000000012a
+    number: 125
+    title: Push access publishes an image under Écluse's name
+    category:
+      methodology: STRIDE
+      category: spoofing
+    severity: high
+    status: open
+    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions, and publish an image with a valid attestation from this repository. An operator who checks only the repository accepts it. A pushed `v*` tag on a commit with an edited `release.yml` goes further, because its attestation also names the release workflow and the tag. The same access can edit the text of a published Release, where operators read the digest to pin. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
+    elements:
+      - build-publish
+      - build-image-registry
+  - id: 0ec10e5e-0000-4000-8000-00000000012b
+    number: 126
+    title: A signature vouches for an image the release did not build
+    category:
+      methodology: STRIDE
+      category: tampering
+    severity: high
+    status: mitigated
+    description: "The Actions cache is unsigned. A Nix store restored from it skips the check on substituted paths, and an installer restored from it runs as root. A compromised job on `main` could save a poisoned entry that a later release job restores, and the image would ship under honest provenance. The registry is a second way in: a publish job that signs whatever digest the registry reports would sign another image if that answer were wrong."
+    elements:
+      - build-actions-cache
+      - build-release-images
+      - build-publish
+  - id: 0ec10e5e-0000-4000-8000-00000000012c
+    number: 127
+    title: A malicious or vulnerable build input reaches the image
+    category:
+      methodology: STRIDE
+      category: tampering
+    severity: high
+    status: mitigated
+    description: "A compromised nixpkgs change, Haskell package, GitHub Action or build tool runs inside the pipeline, or links into the image. A known vulnerability in a pinned library reaches operators the same way when a release goes out before the pin moves. Pinning fixes which bytes run. It does not show that they are harmless."
+    elements:
+      - build-inputs
+      - build-ci
+      - build-release-images
+  - id: 0ec10e5e-0000-4000-8000-00000000012d
+    number: 128
+    title: Code in a job uses the permissions of that job
+    category:
+      methodology: STRIDE
+      category: elevation-of-privilege
+    severity: medium
+    status: mitigated
+    description: "A pull request, a dependency or a restored cache entry runs code inside a CI job. That code can read the job's token and, where the job may, request an OIDC token as the workflow. A job that both compiles code and holds a write or signing permission lets that code publish, deploy the documentation site or sign as the workflow."
+    elements:
+      - build-ci
+      - build-publish
+lastIssuedThreatNumber: 128
