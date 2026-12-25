@@ -821,7 +821,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The installer and shell of release.yml's publish job, so neither runs there first.
+      # The installer and shell of release.yml's publish job, tried here on arm64 before a release.
       - name: Fetch the pinned Nix installer
         id: installer
         run: bash scripts/fetch-nix-installer.sh "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"

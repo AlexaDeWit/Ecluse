@@ -216,7 +216,7 @@ assumptions:
       - df1fed56-04ce-499e-8815-1edb2ec9e196
     appliesToModel: false
   - id: as-build-platform-trusted
-    prose: "Écluse trusts the platforms that build and distribute it. GitHub runs the jobs on clean machines, issues honest OIDC tokens, enforces the repository's rules and serves the image from its registry. Sigstore issues certificates only against those tokens and logs them. nixpkgs reviews what it packages, and only its own signing key signs `cache.nixos.org`. Determinate Systems and Codecov ship honest installers and tools. The repository administrator's account is not compromised. Nothing in this pipeline would detect a failure of one of these."
+    prose: "Écluse trusts the platforms that build and distribute it. GitHub runs the jobs on clean machines, issues honest OIDC tokens, enforces the repository's rules and serves the image from its registry. Sigstore issues certificates only against those tokens and logs them. nixpkgs reviews what it packages, and only its own signing key signs `cache.nixos.org`. The Nix release that releases.nixos.org serves over TLS is genuine. Determinate Systems and Codecov ship honest installers and tools. The repository administrator's account is not compromised. Nothing in this pipeline would detect a failure of one of these."
     status: unconfirmed
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
@@ -1928,7 +1928,7 @@ elements:
     name: |-
       Pinned build inputs
       (nixpkgs, Hackage, Actions)
-    description: "The third-party code that the pipeline runs or links. The lock file and the generated freeze name every package version, and each GitHub Action is a full commit SHA. Two actions download a tool of their own: the Nix installer, which the release jobs pin by digest and other jobs do not, and the Codecov CLI, which is unpinned."
+    description: "The third-party code that the pipeline runs or links. The lock file and the generated freeze name every package version, and each GitHub Action is a full commit SHA. Three actions bring a tool of their own: the Nix installer, which the release jobs pin by digest and other jobs do not, the Codecov CLI, which is unpinned, and Scorecard's container image, which goes by tag."
     outOfScope: false
     reasonOutOfScope: ""
     providesAuthentication: false
@@ -2113,7 +2113,7 @@ elements:
     reasonOutOfScope: ""
     protocol: HTTPS
     isEncrypted: true
-    isPublicNetwork: false
+    isPublicNetwork: true
     trustBoundaryIds: []
     source:
       kind: attached
@@ -2640,7 +2640,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-000000000129
   - id: mit-release-approval
     title: Approval before the release workflow publishes
-    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset refuses an unsigned tag and blocks moving or deleting one. The approval protects the workflow as it is written. An environment binds only a job that names it, so a tag on a commit whose `release.yml` drops the name does not wait."
+    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so a tag on a commit whose `release.yml` drops the name does not wait."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
@@ -2658,7 +2658,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-cold-release-builds
     title: Release jobs restore no cache
-    prose: "No job of the release workflow restores anything from the Actions cache. Each checks the Nix installer against a digest in the repository, installs Nix cold, and takes its inputs from the tagged source and from substituters whose signatures Nix checks."
+    prose: "No job of the release workflow restores anything from the Actions cache. Each checks the Nix installer against a digest in the repository, installs Nix cold, and takes its inputs from the tagged source and from substituters whose signatures Nix checks. The installer itself downloads Nix from releases.nixos.org over TLS and checks no digest or signature."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012b
@@ -2670,13 +2670,13 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012b
   - id: mit-pinned-build-inputs
     title: Package inputs are pinned, and most are delayed and scanned
-    prose: "`flake.lock` pins every Nix input by hash, `cabal.project.freeze` mirrors the package set, and each GitHub Action is a full commit SHA. Renovate proposes a versioned update only after seven days. The weekly lock refresh follows a nixpkgs branch and has no such delay. Repository npm runs execute no lifecycle scripts. osv-scanner checks the Haskell pins daily and grype checks each architecture's C closure nightly. Both report to code scanning, and no release step reads them. The registry supplies most of the gating Semgrep rules unpinned ([#1998](https://github.com/AlexaDeWit/Ecluse/issues/1998))."
+    prose: "`flake.lock` pins every Nix input by hash, `cabal.project.freeze` mirrors the package set, and each GitHub Action is a full commit SHA. Renovate proposes a versioned update only after seven days, unless it fixes a vulnerability alert. The weekly lock refresh follows a nixpkgs branch and has no such delay. Repository npm runs execute no lifecycle scripts. osv-scanner checks the Haskell pins daily and grype checks each architecture's C closure nightly. Both report to code scanning, and no release step reads them. The registry supplies most of the gating Semgrep rules unpinned ([#1998](https://github.com/AlexaDeWit/Ecluse/issues/1998))."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012c
   - id: mit-job-permissions
     title: Each job holds only the permissions it uses
-    prose: "Every workflow starts from a read-only token. Four jobs can mint an OIDC token, and none of them compiles the project or restores its caches: the publish job, the Codecov upload, the Pages deployment and Scorecard. The publish job does run the repository's release scripts. The static checks run pull-request code while they hold the right to write code-scanning results, so that code could hide or invent an alert. A checkout leaves no credential on disk. zizmor and actionlint gate every workflow change. The repository stores no registry password."
+    prose: "Every workflow starts from a read-only token. Four jobs can mint an OIDC token, and none of them compiles the project or restores its caches: the publish job, the Codecov upload, the Pages deployment and Scorecard. The publish job does run the repository's release scripts. The static checks and the daily advisory scan can run pull-request code while they hold the right to write code-scanning results, so that code could hide or invent an alert. A checkout leaves no credential on disk. zizmor and actionlint gate every workflow change. The repository stores no registry password."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012d

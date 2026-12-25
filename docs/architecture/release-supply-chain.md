@@ -78,17 +78,17 @@ protection rules on it.
   approve its own deployment. Repository administrators can bypass the protection rules, which
   keeps a single-maintainer release from deadlocking.
 - **A wait timer of 4320 minutes (72 hours).** A publish waits on that timer as well as on the
-  approval. A tag pushed with a stolen credential sits in a long, visible window. The maintainer can
-  notice it and cancel it before the publish reaches the registry.
+  approval. A tag pushed with a stolen credential on an unedited workflow sits in a long, visible
+  window. The maintainer can notice it and cancel it before the publish reaches the registry.
 - **A deployment branch policy** that admits only the `main` branch and the `v*` tag pattern.
   A dispatch from another branch stops at this job.
 
 These rules hold a job only when the workflow names the environment, and a run uses the workflow file
 of its own commit. Someone who can push a branch or a tag can therefore push a workflow that skips
-them. Two things limit that. Verification accepts only `release.yml` at a version tag
-([Supply-chain attestations](#supply-chain-attestations)), which rules out a branch. Restricting who
-may create a `v*` tag would rule out the rest, and
-[#1999](https://github.com/AlexaDeWit/Ecluse/issues/1999) proposes it.
+them. One control limits that today: verification accepts only `release.yml` at a version tag
+([Supply-chain attestations](#supply-chain-attestations)), which rules out a branch. It does not rule
+out a tag. [#1999](https://github.com/AlexaDeWit/Ecluse/issues/1999) proposes to restrict who may
+create one.
 
 The environment carries no secrets and no variables, and needs none. The only credential a publish
 uses is the ephemeral `GITHUB_TOKEN` that GitHub issues to the job. There is no registry password to
@@ -121,7 +121,8 @@ install Nix cold and restore nothing from the GitHub Actions cache, unlike the r
 sets up through [`setup-toolchain`](../../.github/actions/setup-toolchain/action.yml). Left alone,
 the installer action would restore its own installer binary from that cache and check nothing, so
 these jobs hand it one that [`fetch-nix-installer.sh`](../../scripts/fetch-nix-installer.sh) has
-downloaded and checked against a digest in this repository. No bot bumps that pin. The Actions cache is
+downloaded and checked against a digest in this repository. No bot bumps that pin. The installer
+then downloads Nix itself from releases.nixos.org over TLS, with no further check. The Actions cache is
 repository-scoped, writable by any run with `main` scope, and carries no signature over its
 contents. A Nix store restored from it arrives already realised, which bypasses the substituter
 signature check that would otherwise reject a tampered store path, so a poisoned cache entry ships a
