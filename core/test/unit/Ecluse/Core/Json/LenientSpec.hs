@@ -6,10 +6,10 @@ module Ecluse.Core.Json.LenientSpec (spec) where
 
 import Data.Aeson (Object, Value (Array, Bool, Null, Number, Object, String), parseJSON)
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, Result (Error, Success), parse, parseMaybe)
+import Data.Aeson.Types (parseMaybe)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
-import Ecluse.Core.Json.Lenient (lenientOptional, lenientOptionalWith, typeMismatchOneOf)
+import Ecluse.Core.Json.Lenient (lenientOptional, lenientOptionalWith, valueKind)
 
 {- | Direct tests for the shared lenient-decode primitives, pinning them in isolation.
 "Ecluse.Core.Registry.Npm.WireSpec" covers the npm consumers end to end.
@@ -17,7 +17,7 @@ import Ecluse.Core.Json.Lenient (lenientOptional, lenientOptionalWith, typeMisma
 spec :: Spec
 spec = do
     lenientOptionalSpec
-    typeMismatchOneOfSpec
+    valueKindSpec
 
 lenientOptionalSpec :: Spec
 lenientOptionalSpec = describe "lenientOptional" $ do
@@ -44,14 +44,14 @@ lenientOptionalSpec = describe "lenientOptional" $ do
         readDoubled (objOf (Number 21)) `shouldBe` Just (Just 42)
         readDoubled (objOf (String "big")) `shouldBe` Just Nothing
 
-typeMismatchOneOfSpec :: Spec
-typeMismatchOneOfSpec = describe "typeMismatchOneOf" $ do
-    it "names an object" $ messageFor (Object KeyMap.empty) `shouldBe` expected "an object"
-    it "names a string" $ messageFor (String "x") `shouldBe` expected "a string"
-    it "names an array" $ messageFor (Array mempty) `shouldBe` expected "an array"
-    it "names a number" $ messageFor (Number 1) `shouldBe` expected "a number"
-    it "names a boolean" $ messageFor (Bool True) `shouldBe` expected "a boolean"
-    it "names null" $ messageFor Null `shouldBe` expected "null"
+valueKindSpec :: Spec
+valueKindSpec = describe "valueKind" $ do
+    it "names an object" $ valueKind (Object KeyMap.empty) `shouldBe` "an object"
+    it "names a string" $ valueKind (String "x") `shouldBe` "a string"
+    it "names an array" $ valueKind (Array mempty) `shouldBe` "an array"
+    it "names a number" $ valueKind (Number 1) `shouldBe` "a number"
+    it "names a boolean" $ valueKind (Bool True) `shouldBe` "a boolean"
+    it "names null" $ valueKind Null `shouldBe` "null"
 
 {- | Run 'lenientOptional' for an 'Int' field @n@, exposing the two-layer 'Maybe'. The outer
 layer is the parser, which always succeeds, and the inner layer is the field's lenient presence.
@@ -62,18 +62,3 @@ readLenientInt = parseMaybe (`lenientOptional` "n")
 -- | A single-field object @{"n": v}@ for the reads above.
 objOf :: Value -> Object
 objOf v = KeyMap.fromList [("n", v)]
-
-{- | The failure message 'typeMismatchOneOf' renders for a value. Run the always-failing
-parser and read back its decode error, discarding the path.
--}
-messageFor :: Value -> String
-messageFor v = case parse (const parser) () of
-    Error msg -> msg
-    Success () -> "unexpectedly succeeded"
-  where
-    parser :: Parser ()
-    parser = typeMismatchOneOf "Widget (object or string)" v
-
--- | The message 'typeMismatchOneOf' renders for a given rendered JSON kind.
-expected :: String -> String
-expected kind = "expected Widget (object or string), but encountered " <> kind

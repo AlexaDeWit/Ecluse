@@ -111,6 +111,7 @@ releaseMembers table depth = named (shapedFields <> [(key, Generic (depth - 3)) 
     shapedFields =
         [ ("_npmUser", personValue ["name", "email", "url"] (depth - 3))
         , ("license", personValue ["type", "url"] (depth - 3))
+        , ("funding", ArrayWith (depth - 3) (fundingEntry (depth - 4)) (fundingEntry (depth - 3)))
         , ("dist", objectValue (depth - 3) distFields)
         , ("peerDependenciesMeta", dependencyMeta)
         , ("dependenciesMeta", dependencyMeta)
@@ -125,6 +126,8 @@ releaseMembers table depth = named (shapedFields <> [(key, Generic (depth - 3)) 
             <> [ (key, Scalar (depth - 3))
                | key <- ["name", "version", "_hasShrinkwrap", "hasInstallScript", "deprecated", "main", "module", "type", "types", "typings", "gypfile", "preferGlobal", "packageManager", "engineStrict"]
                ]
+    -- npm accepts a URL, one entry, or a list of either.
+    fundingEntry = personValue ["type", "url"]
     personValue keys budget = StringOr budget (fixed keys budget)
     objectValue budget members = ObjectWith budget members (Scalar budget)
     arrayValue budget entry = ArrayWith budget entry (Scalar budget)

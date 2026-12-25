@@ -139,6 +139,19 @@ spec = describe "npmFields" $ do
             (_, compact) <- expectRight (projectNpmManifest defaultLimits name bytes)
             (fieldAt "versions" compact >>= fieldAt "1.0.0" >>= fieldAt "bin") `shouldBe` Just bin
 
+    forM_
+        [ ("a URL", String "https://example.test/fund", String "https://example.test/fund")
+        , ("one entry", object ["type" .= ("github" :: Text), "url" .= ("https://example.test/fund" :: Text), "unknown" .= True], object ["type" .= ("github" :: Text), "url" .= ("https://example.test/fund" :: Text)])
+        , ("a list of either", toJSON [String "https://example.test/fund", object ["url" .= ("https://example.test/more" :: Text)]], toJSON [String "https://example.test/fund", object ["url" .= ("https://example.test/more" :: Text)]])
+        , ("a wrong shape", Number 5, Number 5)
+        ]
+        $ \(label, funding, expected) ->
+            it ("serves funding written as " <> label) $ do
+                let bytes = toStrict (encode (object ["name" .= ("thing" :: Text), "versions" .= object ["1.0.0" .= withKeys [("funding", funding)] release]]))
+                (info, compact) <- expectRight (projectNpmManifest defaultLimits name bytes)
+                Map.keys (infoVersions info) `shouldBe` ["1.0.0"]
+                (fieldAt "versions" compact >>= fieldAt "1.0.0" >>= fieldAt "funding") `shouldBe` Just expected
+
     it "holds each typed digest as the served document's own text" $ do
         let dist = object ["tarball" .= ("https://registry.npmjs.org/thing/-/thing-1.0.0.tgz" :: Text), "integrity" .= validSha512Sri, "shasum" .= validSha1]
             bytes = toStrict (encode (object ["name" .= ("thing" :: Text), "versions" .= object ["1.0.0" .= withKeys [("dist", dist)] release]]))
@@ -165,8 +178,6 @@ spec = describe "npmFields" $ do
                 , "scripts" .= Number 0
                 , "deprecated" .= Null
                 , "hasInstallScript" .= Array mempty
-                , "license" .= object []
-                , "_npmUser" .= object []
                 ]
 
     it "preserves array workspaces on the selected path" $ do
@@ -175,18 +186,19 @@ spec = describe "npmFields" $ do
         selected <- expectRight (projectNpmVersion defaultLimits name (mkVersion Npm "1.0.0") bytes)
         (vrVersion selected >>= vdRaw >>= snd npmCached >>= fieldAt "workspaces") `shouldBe` Just workspaces
 
+    -- The publisher and licence are skipped by the version list, so its release event carries neither.
     it "preserves escaped map keys and person strings in each npm read mode" $ do
         let key = "1.0.0-é" :: Text
             person = "person\n\"😀" :: Text
             doc = object ["versions" .= object [Key.fromText key .= object ["license" .= person, "_npmUser" .= person]], "time" .= object [Key.fromText key .= person], "dist-tags" .= object ["clé" .= key]]
             bytes = toStrict (encode doc)
-            releaseEvent = VersionField key (Just (object ["license" .= person, "_npmUser" .= person]))
+            releaseEvent mode = VersionField key (Just (object (if mode == VersionListRead then [] else ["license" .= person, "_npmUser" .= person])))
         forM_ [FullRead, SelectedRead key, VersionListRead] $ \mode ->
             forM_ [1, 7, 32768] $ \size -> do
                 let chunks = sliceChunks size bytes
                 result <- expectRight (parseJsonChunks (MetadataBodyLimit (BS.length bytes)) (npmFields 12 mode) (\events event -> Right (event : events)) [] chunks)
                 events <- expectRight (streamValue result)
-                events `shouldContain` [releaseEvent]
+                events `shouldContain` [releaseEvent mode]
                 when (mode == FullRead) $ do
                     events `shouldContain` [TagField "clé" (String key)]
                     events `shouldContain` [TimeField key (String person)]
@@ -393,6 +405,7 @@ contractFields =
     shapedFields =
         [ ("_npmUser", object ["name" .= ("publisher" :: Text), "email" .= ("publisher@example.test" :: Text), "url" .= ("https://example.test/publisher" :: Text)])
         , ("license", object ["type" .= ("MIT" :: Text), "url" .= ("https://example.test/license" :: Text)])
+        , ("funding", toJSON [String "https://example.test/fund", object ["type" .= ("opencollective" :: Text), "url" .= ("https://opencollective.example.test/thing" :: Text)]])
         , ("directories", object [Key.fromText key .= key | key <- ["lib", "bin", "man", "doc", "example", "test"]])
         ,
             ( "publishConfig"
@@ -521,15 +534,19 @@ inventoryDepthCases =
     , ("dist tarball leaf", 5, object ["dist" .= object ["tarball" .= ("https://registry.npmjs.org/thing/-/thing-1.0.0.tgz" :: Text)]])
     , ("empty scripts", 4, object ["scripts" .= object []])
     , ("script leaf", 5, object ["scripts" .= object ["install" .= ("node install.js" :: Text)]])
-    , ("empty publisher", 4, object ["_npmUser" .= object []])
-    , ("publisher leaf", 5, object ["_npmUser" .= object ["name" .= ("publisher" :: Text)]])
-    , ("empty licence", 4, object ["license" .= object []])
-    , ("licence leaf", 5, object ["license" .= object ["type" .= ("MIT" :: Text)]])
     ]
 
 releaseDepthCases :: [(Text, Int, Value)]
 releaseDepthCases =
-    [ ("empty signatures", 5, object ["dist" .= object ["signatures" .= ([] :: [Value])]])
+    [ ("empty publisher", 4, object ["_npmUser" .= object []])
+    , ("publisher leaf", 5, object ["_npmUser" .= object ["name" .= ("publisher" :: Text)]])
+    , ("empty licence", 4, object ["license" .= object []])
+    , ("licence leaf", 5, object ["license" .= object ["type" .= ("MIT" :: Text)]])
+    , ("empty funding", 4, object ["funding" .= object []])
+    , ("funding leaf", 5, object ["funding" .= object ["url" .= ("https://example.test/fund" :: Text)]])
+    , ("funding list entry", 5, object ["funding" .= [object []]])
+    , ("funding list leaf", 6, object ["funding" .= [object ["url" .= ("https://example.test/fund" :: Text)]]])
+    , ("empty signatures", 5, object ["dist" .= object ["signatures" .= ([] :: [Value])]])
     , ("empty signature", 6, object ["dist" .= object ["signatures" .= [object []]]])
     , ("signature leaf", 7, object ["dist" .= object ["signatures" .= [object ["keyid" .= ("key" :: Text)]]]])
     , ("empty attestations", 5, object ["dist" .= object ["attestations" .= object []]])

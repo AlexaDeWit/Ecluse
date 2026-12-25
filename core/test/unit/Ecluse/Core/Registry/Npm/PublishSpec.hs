@@ -188,7 +188,7 @@ fieldRewriteSpec :: Spec
 fieldRewriteSpec = describe "the field-rewrite contract on the published version object" $ do
     it "keeps what the author wrote: dependencies, executables, policy inputs, and an unknown field" $ do
         manifest <- publishedManifest
-        forM_ ["dependencies", "bin", "scripts", "engines", "license", "gitHead"] $ \field ->
+        forM_ ["dependencies", "bin", "scripts", "engines", "license", "funding", "gitHead"] $ \field ->
             KeyMap.lookup field manifest `shouldBe` KeyMap.lookup field sourceObject
 
     it "keeps a deprecation notice verbatim" $ do
@@ -275,6 +275,7 @@ sourceObject =
         , "scripts" .= object ["test" .= ("jest" :: Text)]
         , "engines" .= object ["node" .= (">=18" :: Text)]
         , "license" .= ("MIT" :: Text)
+        , "funding" .= object ["url" .= ("https://example.test/fund" :: Text)]
         , "deprecated" .= ("use is-even instead" :: Text)
         , "gitHead" .= ("0123456789abcdef0123456789abcdef01234567" :: Text)
         , "_id" .= ("is-odd@1.0.0" :: Text)

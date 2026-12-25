@@ -6,7 +6,7 @@ module Ecluse.Core.Registry.Npm.ProjectSpec (spec) where
 
 import Data.ByteString qualified as BS
 
-import Data.Aeson (Value (Number, Object, String), encode, object, (.=))
+import Data.Aeson (Value (Array, Number, Object, String), encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
@@ -49,7 +49,7 @@ import Ecluse.Core.Registry.Npm.Project (
 import Ecluse.Core.Registry.WireSupport (Projection (NameMismatch, Projected))
 import Ecluse.Core.Security (defaultLimits)
 import Ecluse.Core.Version (Version, mkVersion, renderVersion)
-import Ecluse.Test.Json (genJsonText, genKey, genValue)
+import Ecluse.Test.Json (fieldAt, genJsonText, genKey, genValue)
 import Ecluse.Test.Package (unsafeHash, unscopedNpm)
 import Ecluse.Test.Registry.Npm qualified as NpmFixture
 import Ecluse.Test.Registry.Npm.Metadata (projectNpmFull, projectNpmManifest, projectNpmVersion)
@@ -375,14 +375,17 @@ versionLevelLeniencySpec = describe "version-level graceful degradation (one bro
         info <- projectInfoOf "{\"name\":\"x\",\"versions\":{\"1.0.0\":42}}"
         Map.keys (infoVersions info) `shouldBe` []
 
-    it "drops a version whose publisher or licence has neither npm form, though neither is kept" $ do
+    -- Nothing reads either member and no install selects by it, so a malformed one must not hide the release.
+    it "keeps a version whose publisher or licence has neither npm form, serving the member as a neutral value" $ do
         info <- projectInfoOf unshapedPublisherAndLicencePackument
-        (streamed, _) <- expectRight (projectNpmManifest defaultLimits (unscopedNpm "mix") unshapedPublisherAndLicencePackument)
+        (streamed, served) <- expectRight (projectNpmManifest defaultLimits (unscopedNpm "mix") unshapedPublisherAndLicencePackument)
         for_ [info, streamed] $ \projected -> do
-            Map.keys (infoVersions projected) `shouldBe` ["1.0.0"]
-            map invalidKey (infoInvalidEntries projected) `shouldBe` ["2.0.0", "3.0.0"]
+            Map.keys (infoVersions projected) `shouldBe` ["1.0.0", "2.0.0", "3.0.0"]
+            infoInvalidEntries projected `shouldBe` []
+        let member version field = fieldAt "versions" served >>= fieldAt version >>= fieldAt field
+        (member "2.0.0" "_npmUser", member "3.0.0" "license") `shouldBe` (Just (Number 5), Just (Array mempty))
         fmap (map renderVersion) (parseVersionList (RegistryResponse 200 (BS.length unshapedPublisherAndLicencePackument) unshapedPublisherAndLicencePackument))
-            `shouldBe` Right ["1.0.0"]
+            `shouldBe` Right ["1.0.0", "2.0.0", "3.0.0"]
 
     it "lists only the versions that decode (parseVersionList)" $
         fmap (map renderVersion) (parseVersionList (RegistryResponse 200 (BS.length mixedHealthAndBrokenPackument) mixedHealthAndBrokenPackument))

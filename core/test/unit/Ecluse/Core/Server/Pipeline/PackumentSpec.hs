@@ -15,7 +15,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian, nominalDay)
-import Network.HTTP.Types (Header, Method, hContentType, methodGet, methodHead, status200, status401, status403, status404, statusCode)
+import Network.HTTP.Types (Header, Method, hContentType, methodGet, methodHead, status200, status401, status403, status404, status503, statusCode)
 import Network.HTTP.Types.Header (RequestHeaders, hAcceptEncoding, hAuthorization, hContentEncoding, hContentLength, hETag, hHost, hIfNoneMatch, hVary)
 import Network.Wai (Application, Request (rawPathInfo, requestHeaders, requestMethod), Response, defaultRequest, responseHeaders, responseLBS, responseStatus)
 import Network.Wai.Handler.Warp (testWithApplication)
@@ -576,6 +576,28 @@ distTagSpec = describe "served dist-tags.latest" $ do
         let public = publicAppOver ["1.0.0", "2.0.0"] "1.0.0" id
         withConflictOrigins public (privateAppOver ["1.0.0", "2.0.0"] "2.0.0") $ \rt base _divergences _ -> do
             resp <- captureServe npmPackumentContract rt (mountWith base) (servePackument npmPackumentReplies leftpadName defaultRequest)
+            fields <- servedFields resp
+            KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
+            servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
+
+    for_
+        [ ("a first-party name", \deps -> deps{pdFirstParty = (== leftpadName)}, publicAppOver ["9.0.0"] "9.0.0" id)
+        , ("a name the public registry does not hold", id, \_ respond -> respond (responseLBS status404 [] ""))
+        , ("a public outage", id, \_ respond -> respond (responseLBS status503 [] ""))
+        ]
+        $ \(label, scope, public) ->
+            it ("keeps the private registry's own latest for " <> label) $
+                -- The team published 2.0.0 under `next`, so its own latest still names 1.0.0.
+                withConflictOrigins public (privateAppOver ["1.0.0", "2.0.0"] "1.0.0") $ \rt base _divergences _ -> do
+                    resp <- captureServe npmPackumentContract rt (mountWith (scope base)) (servePackument npmPackumentReplies leftpadName defaultRequest)
+                    fields <- servedFields resp
+                    KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
+                    servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]
+
+    it "keeps the private registry's own latest while the gate admits no public version" $ do
+        denyAll <- prepare inertRuleDeps []
+        withConflictOrigins (publicAppOver ["2.0.0", "3.0.0"] "3.0.0" id) (privateAppOver ["1.0.0", "2.0.0"] "1.0.0") $ \rt base _divergences _ -> do
+            resp <- captureServe npmPackumentContract rt (mountWith base{pdRules = denyAll}) (servePackument npmPackumentReplies leftpadName defaultRequest)
             fields <- servedFields resp
             KeyMap.lookup "dist-tags" fields `shouldBe` Just (object ["latest" .= ("1.0.0" :: Text)])
             servedKeys fields `shouldBe` Just ["1.0.0", "2.0.0"]

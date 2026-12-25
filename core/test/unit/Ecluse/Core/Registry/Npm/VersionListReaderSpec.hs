@@ -43,7 +43,7 @@ spec = describe "npmVersionListWalk" $ do
             fmap (map renderVersion) (parseVersionBytes body) `shouldBe` Right expected
             atEverySplit defaultLimits body
 
-    forM_ ["name", "version", "hasInstallScript", "license", "_npmUser"] $ \field ->
+    forM_ ["name", "version", "hasInstallScript"] $ \field ->
         it ("decodes malformed retained strings in " <> show field) $ do
             let body = packument (release ("\"" <> field <> "\":\"\\x\","))
             parseVersionBytes body `shouldSatisfy` isLeft
@@ -87,7 +87,7 @@ spec = describe "npmVersionListWalk" $ do
         nativeInventory limits [body] `shouldBe` Right (BS.length body, Left True)
         atEverySplit limits body
 
-    it "retains the publisher shape's depth and lexer failure precedence" $ do
+    it "skips the publisher beyond the retained depth and keeps lexer failure precedence" $ do
         forM_ ["{\"name\":null}", "{\"name\":null,\"other\":?}"] $ \publisher -> do
             let limits = defaultLimits{maxNestingDepth = 4}
                 body = packument (release ("\"_npmUser\":" <> publisher <> ","))
@@ -194,8 +194,9 @@ witnessCases =
     , ("keeps null optional fields", "\"scripts\":null,\"license\":null,\"_npmUser\":null,", ["1"])
     , ("rejects a null required field", "\"name\":null,", [])
     , ("keeps the first duplicate required field", "\"name\":false,\"name\":\"thing\",", [])
-    , ("rejects malformed publisher shapes", "\"_npmUser\":false,", [])
-    , ("rejects an invalid publisher member", "\"_npmUser\":{\"email\":false},", [])
+    , ("lists a release with a malformed publisher", "\"_npmUser\":false,", ["1"])
+    , ("lists a release with an invalid publisher member", "\"_npmUser\":{\"email\":false},", ["1"])
+    , ("lists a release with a licence array", "\"license\":[\"MIT\"],", ["1"])
     , ("rejects non-object distribution fields", "\"dist\":false,", [])
     , ("rejects an invalid distribution witness", "\"dist\":{\"tarball\":false},", [])
     , ("rejects a scripts array", "\"scripts\":[],", [])

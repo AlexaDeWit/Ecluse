@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT
 -- The totality properties below are polymorphic in the decoded type @a@, which appears
--- only under a type application at each call site (e.g. @valueDecodeIsTotal \@Person@).
+-- only under a type application at each call site (e.g. @valueDecodeIsTotal \@Dist@).
 -- That is what AllowAmbiguousTypes is for.
 {-# LANGUAGE AllowAmbiguousTypes #-}
 
@@ -11,7 +11,6 @@ module Ecluse.Core.Registry.Npm.WireSpec (spec) where
 import Data.Aeson (
     FromJSON,
     Result (Error, Success),
-    Value (String),
     eitherDecode,
     eitherDecodeStrict,
     fromJSON,
@@ -30,14 +29,13 @@ import Ecluse.Test.Json (genValue)
 import Ecluse.Test.Registry.Npm (VersionSpec (vsExtraPairs), deprecatedForms, versionSpec, versionValue)
 import Ecluse.Test.Support (decodeJsonOrFail)
 
--- | Offline decoding cases pin rule evidence and lenient string-or-object fields.
+-- | Offline decoding cases pin rule evidence and lenient advisory fields.
 spec :: Spec
 spec = do
     versionManifestSpec
     deprecatedSpec
     distSpec
     advisoryFieldLeniencySpec
-    lenientScalarSpec
     jsonListSpec
     totalitySpec
 
@@ -111,63 +109,9 @@ advisoryFieldLeniencySpec =
                 "{\"tarball\":\"https://e.test/x.tgz\",\"unpackedSize\":4096}"
                 (bareDist "https://e.test/x.tgz"){distUnpackedSize = Just 4096}
 
-lenientScalarSpec :: Spec
-lenientScalarSpec = describe "lenient string-or-object scalars" $ do
-    describe "License" $ do
-        it "accepts a bare SPDX string" $
-            decodesTo @License "\"MIT\"" (LicenseSpdx "MIT")
-        it "accepts the legacy object form" $
-            decodesTo @License
-                "{\"type\":\"Apache-2.0\",\"url\":\"https://apache.org/l\"}"
-                (LicenseObject "Apache-2.0" (Just "https://apache.org/l"))
-        it "reads the legacy object license from the request manifest" $ do
-            vm <- decodeFixture @VersionManifest "request.manifest.json"
-            vmLicense vm
-                `shouldBe` Just (LicenseObject "Apache-2.0" (Just "https://www.apache.org/licenses/LICENSE-2.0"))
-
-    describe "Person" $ do
-        it "accepts a packed string and keeps it verbatim in personName" $
-            decodesTo @Person
-                "\"Mikeal Rogers <mikeal.rogers@gmail.com>\""
-                (Person "Mikeal Rogers <mikeal.rogers@gmail.com>" Nothing Nothing)
-        it "accepts the object form" $
-            decodesTo @Person
-                "{\"name\":\"mikeal\",\"email\":\"m@example.com\"}"
-                (Person "mikeal" (Just "m@example.com") Nothing)
-        it "reads name, email, and url from the full object form" $ do
-            -- Exercise each selector directly, beyond the structural equality above.
-            p <-
-                decodeJsonOrFail @Person
-                    "{\"name\":\"Sindre\",\"email\":\"s@example.com\",\"url\":\"https://sindresorhus.com\"}"
-            personName p `shouldBe` "Sindre"
-            personEmail p `shouldBe` Just "s@example.com"
-            personUrl p `shouldBe` Just "https://sindresorhus.com"
-
-    -- The error must name the accepted shapes and the JSON kind found.
-    -- Ecluse.Core.Json.LenientSpec pins every kind's rendering.
-    describe "rejecting the wrong JSON kind" $ do
-        it "rejects a number for License, naming the number kind" $
-            (eitherDecode "42" :: Either String License)
-                `shouldBe` Left "Error in $: expected License (object or string), but encountered a number"
-        it "rejects an array for Person, naming the array kind" $
-            (eitherDecode "[\"a\",\"b\"]" :: Either String Person)
-                `shouldBe` Left "Error in $: expected Person (object or string), but encountered an array"
-
 -- List decoding has its own parseJSONList path, distinct from scalar decoding.
 jsonListSpec :: Spec
 jsonListSpec = describe "decoding JSON arrays of the wire types" $ do
-    it "decodes a list of licenses, mixing string and object forms" $
-        decodesTo @[License]
-            "[\"MIT\", {\"type\":\"BSD-3-Clause\",\"url\":\"https://x/l\"}]"
-            [LicenseSpdx "MIT", LicenseObject "BSD-3-Clause" (Just "https://x/l")]
-
-    it "decodes a list of people, mixing packed-string and object forms" $
-        decodesTo @[Person]
-            "[\"Mikeal Rogers\", {\"name\":\"sindre\",\"email\":\"s@example.com\"}]"
-            [ Person "Mikeal Rogers" Nothing Nothing
-            , Person "sindre" (Just "s@example.com") Nothing
-            ]
-
     it "decodes a list of dist objects" $
         decodesTo @[Dist]
             "[{\"tarball\":\"https://x/a.tgz\"},{\"tarball\":\"https://x/b.tgz\",\"shasum\":\"abc\"}]"
@@ -188,29 +132,14 @@ jsonListSpec = describe "decoding JSON arrays of the wire types" $ do
 totalitySpec :: Spec
 totalitySpec = describe "decoder totality (arbitrary input never bottoms)" $ do
     describe "every wire decoder is total over an arbitrary Value" $ do
-        it "Person" $ hedgehog (valueDecodeIsTotal @Person)
-        it "License" $ hedgehog (valueDecodeIsTotal @License)
         it "Dist" $ hedgehog (valueDecodeIsTotal @Dist)
         it "VersionManifest" $ hedgehog (valueDecodeIsTotal @VersionManifest)
 
     -- The bytes-level entry ('eitherDecodeStrict') must be total over arbitrary
     -- bytes too: garbage decodes to a typed 'Left', never a crash.
     describe "every bytes-level decode is total over arbitrary bytes" $ do
-        it "Person" $ hedgehog (bytesDecodeIsTotal @Person)
         it "Dist" $ hedgehog (bytesDecodeIsTotal @Dist)
         it "VersionManifest" $ hedgehog (bytesDecodeIsTotal @VersionManifest)
-
-    describe "the Value generator reaches both arms of a permissive decoder" $ do
-        it "Person decodes both ways" $ hedgehog (valueDecodeCoversBothArms @Person)
-        it "License decodes both ways" $ hedgehog (valueDecodeCoversBothArms @License)
-
-    -- A generated success must be a genuine round-trip, not a coincidental accept.
-    it "a String that decodes as a Person is captured verbatim in personName" $
-        hedgehog $ do
-            s <- forAll (Gen.text (Range.linear 0 12) Gen.unicode)
-            case fromJSON (String s) :: Result Person of
-                Success p -> personName p H.=== s
-                other -> annotateShow other >> H.failure
 
 -- Force the full Show result to detect bottom inside the decoded structure.
 valueDecodeIsTotal :: forall a. (FromJSON a, Show a) => PropertyT IO ()
@@ -227,25 +156,10 @@ bytesDecodeIsTotal = do
     _ <- H.eval (length (show (eitherDecodeStrict bytes :: Either String a) :: String))
     H.success
 
--- Require both result arms so decoder totality cannot pass on refusals alone.
-valueDecodeCoversBothArms :: forall a. (FromJSON a, Show a) => PropertyT IO ()
-valueDecodeCoversBothArms = do
-    v <- forAll (genValue wireKeys)
-    let decoded = fromJSON v :: Result a
-    annotateShow v
-    _ <- H.eval (resultRendering decoded)
-    H.cover 1 "decodes (Success)" (isSuccess decoded)
-    H.cover 1 "rejects (Error)" (not (isSuccess decoded))
-
 resultRendering :: (Show a) => Result a -> Int
 resultRendering = \case
     Success a -> length (show a :: String)
     Error e -> length e
-
-isSuccess :: Result a -> Bool
-isSuccess = \case
-    Success{} -> True
-    Error{} -> False
 
 -- Without recognised keys, generated objects would rarely reach the success arm.
 wireKeys :: [Text]

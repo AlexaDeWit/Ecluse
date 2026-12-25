@@ -35,7 +35,10 @@ type NpmField = NpmFieldOf Value
 versionFields :: [Text]
 versionFields =
     versionListFields
-        <> [ "dependencies"
+        <> [ "license"
+           , "_npmUser"
+           , "funding"
+           , "dependencies"
            , "dependenciesMeta"
            , "acceptDependencies"
            , "_hasShrinkwrap"
@@ -73,6 +76,8 @@ versionFields =
            , "sideEffects"
            ]
 
--- | VersionEntry's required fields and optional discriminators, excluding installer-only fields.
+{- | The members whose shape can refuse a release, with @deprecated@, which never does. Écluse reads each one,
+or an installing client identifies a release by it. A malformed member outside this list is served as a neutral value.
+-}
 versionListFields :: [Text]
-versionListFields = ["name", "version", "dist", "deprecated", "hasInstallScript", "scripts", "license", "_npmUser"]
+versionListFields = ["name", "version", "dist", "deprecated", "hasInstallScript", "scripts"]

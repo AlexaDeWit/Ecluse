@@ -62,7 +62,6 @@ data FactSlots st = FactSlots
     , slotSize :: MutVar st (Maybe Int)
     , slotUploadTime :: MutVar st (Maybe UTCTime)
     , slotYanked :: MutVar st YankState
-    , slotProvenance :: MutVar st (Maybe Text)
     , slotCoreMetadata :: MutVar st (Maybe CoreMetadata)
     , slotValid :: MutVar st Bool
     }
@@ -79,7 +78,6 @@ newFactSlots =
         <*> newMutVar Nothing
         <*> newMutVar FileOffered
         <*> newMutVar Nothing
-        <*> newMutVar Nothing
         <*> newMutVar False
 
 resetFacts :: FactSlots st -> ST st ()
@@ -91,7 +89,6 @@ resetFacts slots = do
     writeMutVar (slotSize slots) Nothing
     writeMutVar (slotUploadTime slots) Nothing
     writeMutVar (slotYanked slots) FileOffered
-    writeMutVar (slotProvenance slots) Nothing
     writeMutVar (slotCoreMetadata slots) Nothing
     writeMutVar (slotValid slots) True
 
@@ -190,7 +187,6 @@ reduceMember slots key value = case (key, value) of
     ("core-metadata", ScalarValue scalar) -> maybe invalid (setFact (slotCoreMetadata slots) . Just) (parseMaybe parseCoreMetadata scalar)
     ("core-metadata", _) -> invalid
     ("requires-python", _) -> optionalFact (slotRequiresPython slots)
-    ("provenance", _) -> optionalFact (slotProvenance slots)
     ("size", IntegerValue number) -> setFact (slotSize slots) (Just number)
     ("size", _) -> withScalar (setFact (slotSize slots) . force . parseMaybe parseJSON)
     ("upload-time", _) -> withScalar (setFact (slotUploadTime slots) . force . parseMaybe parsePublishTime)
@@ -220,7 +216,6 @@ finishFacts slots = do
             uploadTime <- readMutVar (slotUploadTime slots)
             yanked <- readMutVar (slotYanked slots)
             coreMetadata <- readMutVar (slotCoreMetadata slots)
-            provenance <- readMutVar (slotProvenance slots)
             let !file =
                     IndexFile
                         { ifEntryKey = SingletonEntry
@@ -232,7 +227,6 @@ finishFacts slots = do
                         , ifUploadTime = uploadTime
                         , ifYanked = yanked
                         , ifCoreMetadata = coreMetadata
-                        , ifProvenance = provenance
                         }
             pure (Just file)
         _ -> pure Nothing

@@ -91,8 +91,6 @@ data IndexFile = IndexFile
     -- ^ Whether PEP 592 withdraws this file from resolution.
     , ifCoreMetadata :: Maybe CoreMetadata
     -- ^ The canonical companion declaration, retaining unrecognised digest algorithms.
-    , ifProvenance :: Maybe Text
-    -- ^ The URL of a PEP 740 attestation bundle, if the index names one.
     }
     deriving stock (Eq, Show)
 
@@ -107,7 +105,6 @@ instance FromJSON IndexFile where
             <*> lenientOptionalWith parsePublishTime o "upload-time"
             <*> (yankState <$> o .:? "yanked")
             <*> traverse parseCoreMetadata (KeyMap.lookup "core-metadata" o)
-            <*> o .:? "provenance"
 
 -- | Decode a canonical declaration without interpreting its digest algorithms.
 parseCoreMetadata :: Value -> Parser CoreMetadata

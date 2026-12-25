@@ -30,9 +30,10 @@ import Ecluse.Core.Registry.Request (CredentialMapping)
 import Ecluse.Core.Registry.RubyGems.Credential (rubyReadCredential)
 import Ecluse.Core.Registry.RubyGems.Route (rubyGemsRouter)
 import Ecluse.Core.Rules (prepare)
+import Ecluse.Core.Rules.Types qualified as Rules
 import Ecluse.Core.Security (Limits (maxMetadataBytes), defaultLimits)
 import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
-import Ecluse.Core.Server.Context (MountBinding (bindingRouter), MountRouter, PackumentDeps (pdLimits, pdMountBaseUrl, pdRules), ServeRuntime (srMetadataCache))
+import Ecluse.Core.Server.Context (MountBinding (bindingRouter), MountRouter, PackumentDeps (pdLimits, pdMountBaseUrl, pdRules), ResponseAction (RunPipeline), RouteAction (RouteAction), ServeRuntime (srMetadataCache))
 import Ecluse.Core.Server.Pipeline (servePackument)
 import Ecluse.Core.Server.Pipeline.Shared (hRetryAfter)
 import Ecluse.Core.Server.Pipeline.Support
@@ -45,9 +46,9 @@ import Ecluse.Test.Log (captureJsonLog, lineField, lineMessage)
 import Ecluse.Test.Package (hexSha1Of, leftpadName)
 import Ecluse.Test.Port (noopMetricsPort, recordingDenials, recordingMetricsPort)
 import Ecluse.Test.Registry.Cargo.Fixtures qualified as Cargo
-import Ecluse.Test.Registry.Npm (VersionSpec (vsExtraPairs, vsIntegrity, vsShasum, vsVersion), packumentValue)
-import Ecluse.Test.Registry.PyPI (simpleIndex)
-import Ecluse.Test.Rules (inertRuleDeps)
+import Ecluse.Test.Registry.Npm (VersionSpec (vsExtraPairs, vsHasInstallScript, vsIntegrity, vsShasum, vsVersion), packumentValue)
+import Ecluse.Test.Registry.PyPI (simpleFile, simpleIndex)
+import Ecluse.Test.Rules (atDefaultPrecedence, inertRuleDeps)
 import Ecluse.Test.Server.Cache (newRetainingMetadataCache)
 import Ecluse.Test.Server.Handler (captureServeWithLog, responseBytes, testServeRuntime)
 import Ecluse.Test.Server.Mount (requiredAdapter, serveDepsFor, withPrivateBaseUrl)
@@ -62,6 +63,7 @@ spec = describe "listing and artifact refusals over a ServeRuntime" $ do
     emptyListingSpec
     deniedListingSpec
     integrityDenialLogSpec
+    refusedListingLogSpec
 
 -- Both origins answering 404 settle the name as absent on every ecosystem. A failed public read beside a
 -- private 404 does not, so its own cause answers: 503 with the public delay, or 502 for a reply Écluse cannot use.
@@ -266,6 +268,22 @@ malformedDocument = leftpadDocument $ \case
     Cargo -> "{\"name\":\"leftpad\",\"vers\":\"1.0.0\",\"deps\":[],\"cksum\":\"\",\"features\":{},\"yanked\":false}\n"
     RubyGems -> "---\n1.0.0 |checksum:invalid\n"
 
+-- Each ecosystem's leftpad document of one valid version, which a mount with no allow rule denies.
+deniedDocument :: Ecosystem -> Application
+deniedDocument = \case
+    Npm -> upstreamApp
+    PyPI -> document PyPI (encode (simpleIndex "leftpad" [simpleFile "leftpad-1.0.0.tar.gz"]))
+    Cargo -> document Cargo ("{\"name\":\"leftpad\",\"vers\":\"1.0.0\",\"deps\":[],\"cksum\":\"" <> validDigest <> "\",\"features\":{},\"yanked\":false}\n")
+    RubyGems -> document RubyGems deniedGemInfo
+  where
+    document ecosystem body = leftpadDocument (const body) ecosystem
+
+deniedGemInfo :: LByteString
+deniedGemInfo = "---\n1.0.0 |checksum:" <> validDigest <> "\n"
+
+validDigest :: LByteString
+validDigest = LBS.replicate 64 0x61
+
 -- Each ecosystem's leftpad document with this body, Cargo's discovery, and 404 for any other path.
 leftpadDocument :: (Ecosystem -> LByteString) -> Ecosystem -> Application
 leftpadDocument body ecosystem request respond
@@ -420,6 +438,39 @@ integrityDenialLogSpec = describe "the denied lines of an npm listing an integri
                     statusCode (responseStatus response) `shouldBe` 404
                     [(lineField ["data", "version"] line, lineField ["data", "reason_class"] line) | line <- lines logged, lineMessage line == Just "denied"]
                         `shouldBe` [(Just "1.0.0", Just reasonClass)]
+
+-- A PyPI refusal reaches the client as a bare status, so by default this line is the only record of its rule.
+refusedListingLogSpec :: Spec
+refusedListingLogSpec = describe "the default-level line for a listing policy refused in full" $ do
+    for_ absentNameRoutes $ \(ecosystem, router, credential, (route, path), _) ->
+        it ("names the deciding rule once per request on the " <> toString (ecosystemName ecosystem) <> " " <> route) $
+            refusalOver ecosystem router credential (deniedDocument ecosystem) path
+                `shouldReturn` (404, [(Just "Info", Just "leftpad", "refused the request: no version was admitted. BlockedByDefault: no allow rule matched (rejection entries: 1)")])
+    for_
+        [ ("a listing that still serves a version", publicAppOver ["1.0.0", "2.0.0"] "1.0.0" (\v -> v{vsHasInstallScript = vsVersion v == "2.0.0"}), 200)
+        , ("a public outage", \_ respond -> respond (responseLBS status503 [] ""), 503)
+        , ("a name no registry holds", notFoundOrigin, 404)
+        ]
+        $ \(label, public, expected) ->
+            it ("stays silent for " <> label) $ do
+                partial <- prepare inertRuleDeps (atDefaultPrecedence Rules.DenyInstallTimeExecution : allowPolicy)
+                refusalWith (\deps -> deps{pdRules = partial}) Npm npmRouter npmCredential public ["leftpad"] `shouldReturn` (expected, [])
+    -- The malformed row sends the coordinate lookup down the listing's own refusal path.
+    it "stays silent for a gem archive, which is no listing" $
+        refusalOver RubyGems rubyGemsRouter rubyReadCredential (leftpadDocument (const (deniedGemInfo <> "2.0.0 |checksum:invalid\n")) RubyGems) ["gems", "leftpad-1.0.0.gem"]
+            `shouldReturn` (403, [])
+  where
+    refusalOver = refusalWith id
+    refusalWith change ecosystem router credential public path = do
+        (response, logged) <- captureJsonLog $ \logEnv ->
+            withPublicOrigin ecosystem router credential Nothing public change noopMetricsPort $ \rt binding ->
+                case bindingRouter binding methodGet [] path of
+                    RouteAction contract (RunPipeline _ action) -> captureServeWithLog logEnv contract rt binding (action defaultRequest)
+                    _ -> fail "the listing route ran no pipeline"
+        pure
+            ( statusCode (responseStatus response)
+            , [(lineField ["sev"] line, lineField ["data", "package"] line, message) | line <- lines logged, Just message <- [lineMessage line], "refused the request" `T.isPrefixOf` message]
+            )
 
 -- An origin serving leftpad 1.0.0 with only a SHA-1 digest, below the public and the default trusted floor.
 belowFloorApp :: Application

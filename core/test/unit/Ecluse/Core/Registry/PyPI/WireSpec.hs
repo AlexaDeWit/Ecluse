@@ -69,7 +69,6 @@ fileSpec = describe "IndexFile" $ do
         ifRequiresPython file `shouldBe` Just ">=3.10"
         ifSize file `shouldBe` Just 73075
         ifUploadTime file `shouldBe` Just uploadedAt
-        ifProvenance file `shouldBe` Just "https://pypi.org/integrity/requests/2.34.2/x/provenance"
 
     it "reads an advisory size that is not a whole number as absent" $ do
         file <- shouldDecodeFile (fileEntry ["size" .= (1.5 :: Double)])

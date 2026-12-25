@@ -57,6 +57,7 @@ npmFields depth mode = withinRetainedDepth depth (J.objectKeyValues topField)
     shapedFields =
         [ ("_npmUser", personValue ["name", "email", "url"] (depth - 3))
         , ("license", personValue ["type", "url"] (depth - 3))
+        , ("funding", withinRetainedDepth (depth - 3) (retainedArrayWith (personValue ["type", "url"] (depth - 3)) (personValue ["type", "url"] (depth - 4))))
         , ("dist", objectValue (depth - 3) distFields)
         , ("peerDependenciesMeta", dependencyMeta)
         , ("dependenciesMeta", dependencyMeta)

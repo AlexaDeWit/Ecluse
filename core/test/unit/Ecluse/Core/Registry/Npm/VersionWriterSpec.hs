@@ -6,6 +6,8 @@
 Base: b795016660d171db729bc773a9a8c495e38d3294.
 Wire blob: b3baa16dd234d7b5a6c95366687799d151d0d000.
 Project blob: fd25145e7a9f98aa2b6fcdb59dd05a4827130825.
+The frozen decoder differs from that base in one ruled way: it reads neither @license@ nor @_npmUser@, so the
+parity below also proves that releasing those two moved no other refusal.
 -}
 module Ecluse.Core.Registry.Npm.VersionWriterSpec (spec) where
 
@@ -44,7 +46,7 @@ import Ecluse.Core.Registry.Npm.Project (projectVersionEntryResult, projectVersi
 import Ecluse.Core.Registry.Npm.Reader (PackumentRead (..), npmWalk, releaseUniqueFields)
 import Ecluse.Core.Registry.Npm.Streaming (NpmField, NpmFieldOf (..))
 import Ecluse.Core.Registry.Npm.VersionWriter
-import Ecluse.Core.Registry.Npm.Wire (Dist (..), License (..), VersionManifest (..))
+import Ecluse.Core.Registry.Npm.Wire (Dist (..), VersionManifest (..))
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), LimitError)
 import Ecluse.Core.Snapshot (Snapshot (..))
 import Ecluse.Core.Strict (strictElements)
@@ -187,11 +189,8 @@ genericTree mode chunks = readOutcome (walkJsonChunks (MetadataBodyLimit (sum (m
 
 genericExpected :: Value -> Maybe VersionManifest
 genericExpected raw = do
-    FrozenVersionEntry vm <- parseMaybe parseJSON raw
+    vm <- parseMaybe parseJSON raw
     let dist = frozenVmDist vm
-        licence = \case
-            FrozenLicenseSpdx expression -> LicenseSpdx expression
-            FrozenLicenseObject kind url -> LicenseObject kind url
     pure
         VersionManifest
             { vmName = frozenVmName vm
@@ -200,7 +199,6 @@ genericExpected raw = do
             , vmAvailability = frozenVmAvailability vm
             , vmHasInstallScript = frozenVmHasInstallScript vm
             , vmScripts = Map.map (const "") (Map.filterWithKey (\key _ -> key `elem` frozenInstallHooks) (frozenVmScripts vm))
-            , vmLicense = licence <$> frozenVmLicense vm
             , vmExternalDependency = frozenVmExternal vm
             }
 
@@ -365,10 +363,10 @@ relevantScalarsSpec = describe "relevant scalar parity" $ do
     it "preserves rejection of integers in required and optional non-size fields" $ do
         let releases =
                 [requiredRelease key "17" | key <- ["name", "version", "dist"]]
-                    <> [extended ("\"" <> key <> "\":17") | key <- ["hasInstallScript", "scripts", "license", "_npmUser"]]
+                    <> [extended ("\"" <> key <> "\":17") | key <- ["hasInstallScript", "scripts"]]
                     <> [requiredRelease "dist" "{\"tarball\":17}"]
                     <> [requiredRelease "dist" ("{\"tarball\":\"a.tgz\",\"" <> key <> "\":17}") | key <- ["shasum", "integrity"]]
-                    <> [extended ("\"" <> container <> "\":{\"" <> key <> "\":17}") | (container, keys) <- [("license", ["type", "url"]), ("_npmUser", ["name", "email", "url"]), ("scripts", ["build", "install"])], key <- keys]
+                    <> [extended ("\"" <> container <> "\":{\"" <> key <> "\":17}") | (container, keys) <- [("scripts", ["build", "install"])], key <- keys]
         for_ releases $ \release -> do
             for_ [Share, Keep] $ \mode -> do
                 assertGeneric mode release
@@ -381,6 +379,18 @@ relevantScalarsSpec = describe "relevant scalar parity" $ do
             (facts, _, _, _, _) <- genericSuccess (genericDirect mode (byteChunks release))
             fmap vmAvailability facts `shouldBe` Just Available
             fmap vmHasInstallScript facts `shouldBe` Just (Just False)
+    it "keeps a release whatever shape its unread licence or publisher takes" $ do
+        let unread =
+                [extended ("\"" <> key <> "\":" <> value) | key <- ["license", "_npmUser"], value <- ["17", "false", "[\"MIT\"]", "{\"type\":17}", "{\"name\":[],\"url\":false}"]]
+        for_ unread $ \release -> do
+            for_ [Share, Keep] $ \mode -> do
+                assertGeneric mode release
+                (facts, _, _, _, _) <- genericSuccess (genericDirect mode [release])
+                facts `shouldSatisfy` isJust
+            for_ [True, False] $ \share -> do
+                assertParity 64 share (byteChunks (packument release))
+                observed <- successful (directRead 64 share [packument release])
+                map (fst . snd) (observedFacts observed) `shouldBe` [True]
     it "preserves the first advisory size and ignored script command" $ do
         for_ [("17", "false", Just 17), ("false", "17", Nothing), ("17.5", "17", Nothing), ("17", "17.5", Just 17), ("9223372036854775808", "17", Nothing)] $ \(first', later, expected) -> do
             let release = requiredRelease "dist" ("{\"tarball\":\"a.tgz\",\"unpackedSize\":" <> first' <> ",\"unpackedSize\":" <> later <> "}")
@@ -588,37 +598,6 @@ requiredRelease key value =
     defaults = [("name", "\"thing\""), ("version", "\"opaque\""), ("dist", "{\"tarball\":\"a.tgz\"}")]
 
 -- Frozen base definitions use only shared domain constructors and library decoders.
-data FrozenPerson = FrozenPerson
-    { frozenPersonName :: Text
-    , frozenPersonEmail :: Maybe Text
-    , frozenPersonUrl :: Maybe Text
-    }
-    deriving stock (Eq, Ord, Show)
-
-instance FromJSON FrozenPerson where
-    parseJSON = \case
-        String publisher -> pure (FrozenPerson publisher Nothing Nothing)
-        Object o ->
-            FrozenPerson
-                <$> o .:? "name" .!= ""
-                <*> o .:? "email"
-                <*> o .:? "url"
-        other -> frozenTypeMismatchOneOf "Person (object or string)" other
-
-data FrozenLicense
-    = FrozenLicenseSpdx Text
-    | FrozenLicenseObject Text (Maybe Text)
-    deriving stock (Eq, Ord, Show)
-
-instance FromJSON FrozenLicense where
-    parseJSON = \case
-        String spdx -> pure (FrozenLicenseSpdx spdx)
-        Object o ->
-            FrozenLicenseObject
-                <$> o .:? "type" .!= ""
-                <*> o .:? "url"
-        other -> frozenTypeMismatchOneOf "License (object or string)" other
-
 data FrozenDist = FrozenDist
     { frozenDistTarball :: Text
     , frozenDistShasum :: Maybe Text
@@ -642,7 +621,6 @@ data FrozenVersionManifest = FrozenVersionManifest
     , frozenVmAvailability :: Availability
     , frozenVmHasInstallScript :: Maybe Bool
     , frozenVmScripts :: Map Text Text
-    , frozenVmLicense :: Maybe FrozenLicense
     , frozenVmExternal :: Maybe ExternalDependency
     }
     deriving stock (Eq, Show)
@@ -656,7 +634,6 @@ instance FromJSON FrozenVersionManifest where
             <*> (frozenAvailability <$> o .:? "deprecated")
             <*> o .:? "hasInstallScript"
             <*> o .:? "scripts" .!= mempty
-            <*> o .:? "license"
             <*> pure (externalDependencyOf o)
 
 frozenAvailability :: Maybe Value -> Availability
@@ -666,18 +643,12 @@ frozenAvailability = \case
     Just (Bool True) -> Deprecated
     _ -> Available
 
-newtype FrozenVersionEntry = FrozenVersionEntry FrozenVersionManifest
-
-instance FromJSON FrozenVersionEntry where
-    parseJSON v =
-        withObject "npm version object" (\o -> FrozenVersionEntry <$> parseJSON v <* (o .:? "_npmUser" :: Parser (Maybe FrozenPerson))) v
-
 frozenProjectVersionEntryResult :: PackageName -> Version -> Maybe UTCTime -> Value -> Either String PackageDetails
 frozenProjectVersionEntryResult requested version publishedAt value =
     frozenProjectDetails requested version publishedAt <$> parseEither parseJSON value
 
-frozenProjectDetails :: PackageName -> Version -> Maybe UTCTime -> FrozenVersionEntry -> PackageDetails
-frozenProjectDetails requested version publishedAt (FrozenVersionEntry vm) =
+frozenProjectDetails :: PackageName -> Version -> Maybe UTCTime -> FrozenVersionManifest -> PackageDetails
+frozenProjectDetails requested version publishedAt vm =
     PackageDetails
         { pkgName = requested
         , pkgVersion = version
@@ -732,16 +703,3 @@ frozenLenientOptionalWith decode o k = do
     pure $ case mv >>= parseMaybe decode of
         Just value -> Just $!! value
         Nothing -> Nothing
-
-frozenTypeMismatchOneOf :: String -> Value -> Parser a
-frozenTypeMismatchOneOf expected actual =
-    fail ("expected " <> expected <> ", but encountered " <> frozenValueKind actual)
-
-frozenValueKind :: Value -> String
-frozenValueKind = \case
-    Object{} -> "an object"
-    String{} -> "a string"
-    Array{} -> "an array"
-    Number{} -> "a number"
-    Bool{} -> "a boolean"
-    Null -> "null"

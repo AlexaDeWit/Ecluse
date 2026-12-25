@@ -235,8 +235,10 @@ referenceRenderFields sources =
     admitted (rank, details) = (\digest -> admittedAs digest <$> pkgArtifacts details) <$> Map.lookup rank digests
     admittedAs digest art = AdmittedEntry digest (artEntryKey art) (artFilename art)
     carried = Map.filter ((`Map.member` winners) . renderVersion) (Map.unions (map (infoDistTags . snd) ranked))
-    publicLatest = listToMaybe [v | ((GatedSource, _), info) <- ranked, Just v <- [Map.lookup "latest" (infoDistTags info)]]
-    tags = maybe (Map.delete "latest" carried) (\v -> Map.insert "latest" v carried) (selectLatest publicLatest (map (pkgVersion . snd) (Map.elems winners)))
+    -- The public tag alone once a public source contributes, and the private one only where none did.
+    tagSources = if any ((== GatedSource) . fst) sources then GatedSource else TrustedSource
+    chosenLatest = listToMaybe [v | ((prov, _), info) <- ranked, prov == tagSources, Just v <- [Map.lookup "latest" (infoDistTags info)]]
+    tags = maybe (Map.delete "latest" carried) (\v -> Map.insert "latest" v carried) (selectLatest chosenLatest (map (pkgVersion . snd) (Map.elems winners)))
 
 -- The divergence set from the fingerprint test and then the contradiction test alone, over every
 -- copy of a version. The merge must agree with it whatever it tests first.
@@ -906,7 +908,7 @@ spec = do
 
     describe "latest via the shared selector" $ do
         -- 'Ecluse.Core.Version.selectLatest' resolves latest and has its own exhaustive spec.
-        -- These cases pin the chosen input: the public tag, never the private one.
+        -- These cases pin the chosen input: the public tag, or the private one where no public source contributed.
         it "keeps the public latest when its target survives (no promotion)" $ do
             -- The public source holds latest at the older 1.0.0 on purpose, and that version
             -- survives, so the tag stays there though 2.0.0 is also in the union.
@@ -946,12 +948,19 @@ spec = do
                     )
             (latestKey =<< mergePackuments [trusted, gated]) `shouldBe` Just "3.0.0"
 
-        it "projects over the survivors when no public source contributed" $ do
-            -- A first-party name, or a public outage served from the store. The private tag names
-            -- the surviving 1.0.0 and is still not consulted, so the ordering decides.
+        it "keeps the private latest when no public source contributed" $ do
+            -- A first-party name, or a public outage served from the store. The team published
+            -- 2.0.0 under another tag, so the private tag still names 1.0.0 and it stands.
             let trusted =
                     ( TrustedSource
                     , latestAt "1.0.0" (packument [("1.0.0", sriAaa), ("2.0.0", sriBbb)])
+                    )
+            (latestKey =<< mergePackuments [trusted]) `shouldBe` Just "1.0.0"
+
+        it "projects over the survivors when a lone private latest names no survivor" $ do
+            let trusted =
+                    ( TrustedSource
+                    , latestAt "9.9.9" (packument [("1.0.0", sriAaa), ("2.0.0", sriBbb)])
                     )
             (latestKey =<< mergePackuments [trusted]) `shouldBe` Just "2.0.0"
 

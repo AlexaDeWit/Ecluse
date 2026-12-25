@@ -36,7 +36,7 @@ import Ecluse.Core.Registry.Json.Walk (Steps)
 import Ecluse.Core.Registry.Json.Writer (Frame, Writer, discard, newWriter, sealValue)
 import Ecluse.Core.Registry.Npm.DependencySource (ExternalDependency (ExternalDependency), ExternalSource, InstallableField (..), earlierDependency, externalSource)
 import Ecluse.Core.Registry.Npm.Project (installHooks)
-import Ecluse.Core.Registry.Npm.Wire (Dist, License, Person, VersionManifest (..), availability, distFields, distFromFields, licenseFromFields, personFromFields)
+import Ecluse.Core.Registry.Npm.Wire (Dist, VersionManifest (..), availability, distFields, distFromFields)
 
 -- | One read's packed storage and the role of the next value.
 data VersionWriter st = VersionWriter
@@ -50,8 +50,6 @@ data VersionValue
     = ScalarValue Value
     | IntegerValue Int
     | DistValue (Maybe Dist)
-    | LicenseValue (Maybe License)
-    | PersonValue Bool
     | StringCommand
     | ScriptValue (Maybe (Map Text Text))
     | ReleaseValue (Maybe VersionManifest)
@@ -61,7 +59,7 @@ data VersionValue
     | ExternalMap ExternalDependency
     | Unobserved
 
-data Role = Release | ScalarField | DistObject | LicenseObject | PersonObject | Scripts | Command | DependencyMap InstallableField | DependencySpec | Ignore
+data Role = Release | ScalarField | DistObject | Scripts | Command | DependencyMap InstallableField | DependencySpec | Ignore
 
 data VersionFrame
     = VersionFrame Frame ObservedFields (Set Text)
@@ -70,8 +68,6 @@ data VersionFrame
 data ObservedFields
     = ReleaseFields Manifest
     | DistFields (Maybe Text) (Maybe (Maybe Text)) (Maybe (Maybe Text)) (Maybe Int)
-    | LicenseFields (Maybe (Maybe Text)) (Maybe (Maybe Text))
-    | PersonFields (Maybe (Maybe Text)) (Maybe (Maybe Text)) (Maybe (Maybe Text))
     | ScriptFields (Maybe (Map Text Text))
     | DependencyFields InstallableField (Maybe ExternalDependency)
 
@@ -82,8 +78,6 @@ data Manifest = Manifest
     , manifestAvailability :: Availability
     , manifestInstallScript :: Maybe (Maybe Bool)
     , manifestScripts :: Maybe (Map Text Text)
-    , manifestLicense :: Maybe (Maybe License)
-    , manifestPublisher :: Bool
     , manifestExternal :: Maybe ExternalDependency
     }
 
@@ -153,8 +147,6 @@ instance Build (VersionWriter st) (ST st (Steps (ST st) s)) where
                 case (fields, value, key) of
                     (ReleaseFields{}, Unobserved, _) -> next frame
                     (DistFields{}, Unobserved, _) -> next frame
-                    (LicenseFields{}, Unobserved, _) -> next frame
-                    (PersonFields{}, Unobserved, _) -> next frame
                     -- A spec under a table key changes nothing, and the packed writer already knows the key.
                     (_, NoExternalSpec, SharedKey _) -> next frame
                     _ -> next (VersionFrame packed' (addField (memberText key) value fields) (rememberOwn key value seen))
@@ -209,20 +201,16 @@ rememberOwn key value seen = case (key, value) of
 
 fieldsFor :: Role -> Maybe ObservedFields
 fieldsFor = \case
-    Release -> Just (ReleaseFields (Manifest Nothing Nothing Nothing Available (Just Nothing) (Just mempty) (Just Nothing) True Nothing))
+    Release -> Just (ReleaseFields (Manifest Nothing Nothing Nothing Available (Just Nothing) (Just mempty) Nothing))
     DependencyMap field -> Just (DependencyFields field Nothing)
     Scripts -> Just (ScriptFields (Just mempty))
     DistObject -> Just (DistFields Nothing (Just Nothing) (Just Nothing) Nothing)
-    LicenseObject -> Just (LicenseFields (Just Nothing) (Just Nothing))
-    PersonObject -> Just (PersonFields (Just Nothing) (Just Nothing) (Just Nothing))
     _ -> Nothing
 
 memberRole :: ObservedFields -> Text -> Role
 memberRole fields key = case fields of
     ReleaseFields _ -> case key of
         "dist" -> DistObject
-        "license" -> LicenseObject
-        "_npmUser" -> PersonObject
         "scripts" -> Scripts
         "name" -> ScalarField
         "version" -> ScalarField
@@ -233,8 +221,6 @@ memberRole fields key = case fields of
         "peerDependencies" -> DependencyMap PeerDependencies
         _ -> Ignore
     DistFields{} -> if key `elem` distFields then ScalarField else Ignore
-    LicenseFields{} -> if key == "type" || key == "url" then ScalarField else Ignore
-    PersonFields{} -> if key == "name" || key == "email" || key == "url" then ScalarField else Ignore
     ScriptFields _ -> Command
     DependencyFields{} -> DependencySpec
 
@@ -249,15 +235,6 @@ addField key value observed = case observed of
         ("shasum", ScalarValue scalar) -> DistFields tarball (parseMaybe parseJSON scalar) integrity size
         ("integrity", ScalarValue scalar) -> DistFields tarball shasum (parseMaybe parseJSON scalar) size
         ("unpackedSize", ScalarValue scalar) -> DistFields tarball shasum integrity (force (parseMaybe parseJSON scalar))
-        _ -> fields
-    fields@(LicenseFields kind url) -> case (key, value) of
-        ("type", ScalarValue scalar) -> LicenseFields (parseMaybe parseJSON scalar) url
-        ("url", ScalarValue scalar) -> LicenseFields kind (parseMaybe parseJSON scalar)
-        _ -> fields
-    fields@(PersonFields name email url) -> case (key, value) of
-        ("name", ScalarValue scalar) -> PersonFields (parseMaybe parseJSON scalar) email url
-        ("email", ScalarValue scalar) -> PersonFields name (parseMaybe parseJSON scalar) url
-        ("url", ScalarValue scalar) -> PersonFields name email (parseMaybe parseJSON scalar)
         _ -> fields
     ScriptFields scripts -> ScriptFields $ do
         held <- scripts
@@ -281,8 +258,6 @@ keepHook key scripts
 addManifest :: Text -> VersionValue -> Manifest -> Manifest
 addManifest key value manifest = case (key, value) of
     ("dist", DistValue dist) -> manifest{manifestDist = dist}
-    ("license", LicenseValue licence) -> manifest{manifestLicense = Just <$> licence}
-    ("_npmUser", PersonValue valid) -> manifest{manifestPublisher = valid}
     ("scripts", ScriptValue scripts) -> manifest{manifestScripts = scripts}
     (_, ExternalMap found) ->
         let !chosen = maybe found (`earlierDependency` found) (manifestExternal manifest)
@@ -294,26 +269,21 @@ addManifest key value manifest = case (key, value) of
         "deprecated" -> manifest{manifestAvailability = availability (Just scalar)}
         "hasInstallScript" -> manifest{manifestInstallScript = parseMaybe parseJSON scalar}
         "scripts" -> manifest{manifestScripts = fromMaybe mempty <$> parseMaybe (parseJSON @(Maybe (Map Text Text))) scalar}
-        "license" -> manifest{manifestLicense = parseMaybe parseJSON scalar}
-        "_npmUser" -> manifest{manifestPublisher = isJust (parseMaybe (parseJSON @(Maybe Person)) scalar)}
         _ -> manifest
     _ -> manifest
 
 finishFields :: ObservedFields -> VersionValue
 finishFields = \case
-    ReleaseFields manifest -> ReleaseValue $ do
-        guard (manifestPublisher manifest)
-        VersionManifest
-            <$> manifestName manifest
-            <*> manifestVersion manifest
-            <*> manifestDist manifest
-            <*> pure (manifestAvailability manifest)
-            <*> manifestInstallScript manifest
-            <*> manifestScripts manifest
-            <*> manifestLicense manifest
-            <*> pure (manifestExternal manifest)
+    ReleaseFields manifest ->
+        ReleaseValue $
+            VersionManifest
+                <$> manifestName manifest
+                <*> manifestVersion manifest
+                <*> manifestDist manifest
+                <*> pure (manifestAvailability manifest)
+                <*> manifestInstallScript manifest
+                <*> manifestScripts manifest
+                <*> pure (manifestExternal manifest)
     DistFields tarball shasum integrity size -> DistValue (distFromFields tarball shasum integrity (Just size))
-    LicenseFields kind url -> LicenseValue (licenseFromFields kind url)
-    PersonFields name email url -> PersonValue (isJust (personFromFields name email url))
     ScriptFields scripts -> ScriptValue scripts
     DependencyFields _ held -> maybe NoExternalSpec ExternalMap held
