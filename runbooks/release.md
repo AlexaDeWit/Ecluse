@@ -93,7 +93,8 @@ env -u IN_NIX_SHELL nix develop --command task verify-release VERSION=v<version>
 
 It reads the digest pin out of the release body, checks the pin belongs to this project and that
 the version's own image tag resolves to it, fetches it, checks the index carries both amd64 and
-arm64, checks the Release carries all seven assets, and verifies the provenance.
+arm64, checks the Release carries all seven assets, and verifies that `release.yml` signed the
+provenance at that version's tag.
 
 Authenticated as the owner, a registry read passes even against a private package, which hides
 exactly the failure an anonymous reader would hit. So the registry reads run through `skopeo
@@ -106,12 +107,16 @@ the script never reaches the SBOM attestations. Those are attested per platform,
 platform digest. Verifying against a downloaded bundle is also manual:
 
 ```bash
+signer=https://github.com/AlexaDeWit/Ecluse/.github/workflows/release.yml@refs/tags/v<version>
+
 gh release download v<version> -p 'ecluse-*-provenance.sigstore.json'
 gh attestation verify "oci://ghcr.io/alexadewit/ecluse@sha256:<digest>" \
-  --repo AlexaDeWit/Ecluse --bundle ecluse-<version>-provenance.sigstore.json
+  --repo AlexaDeWit/Ecluse --cert-identity "$signer" \
+  --bundle ecluse-<version>-provenance.sigstore.json
 
 gh attestation verify "oci://ghcr.io/alexadewit/ecluse@sha256:<platform-digest>" \
-  --repo AlexaDeWit/Ecluse --predicate-type https://spdx.dev/Document/v2.3
+  --repo AlexaDeWit/Ecluse --cert-identity "$signer" \
+  --predicate-type https://spdx.dev/Document/v2.3
 ```
 
 Announcement wording: the image carries attestations, verified with `gh attestation verify`.

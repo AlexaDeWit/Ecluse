@@ -14,6 +14,8 @@ image="$2"
 digest="$3"
 repo="${GITHUB_REPOSITORY:-AlexaDeWit/Ecluse}"
 version="${tag#v}"
+# The certificate identity release.yml signs under for this tag.
+identity="https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${tag}"
 
 # Auto changelog (merged PRs since the previous tag). With no earlier tag the body can
 # come back sparse or over-inclusive, so the runbook replaces it after publish.
@@ -35,14 +37,19 @@ public Rekor transparency log. \`verify\` checks one predicate type per run, and
 provenance is its default:
 
 \`\`\`bash
-gh attestation verify "oci://${image}@${digest}" --repo ${repo}
+gh attestation verify "oci://${image}@${digest}" --repo ${repo} \\
+  --cert-identity ${identity}
 \`\`\`
+
+\`--cert-identity\` accepts only an attestation that the release workflow signed at this
+version's tag. Without it, one from any workflow in the repository passes.
 
 The SBOM is attested per platform, never on the index digest above, so name a platform
 digest (\`docker manifest inspect\` lists them) and the SPDX predicate type:
 
 \`\`\`bash
 gh attestation verify "oci://${image}@<platform-digest>" --repo ${repo} \\
+  --cert-identity ${identity} \\
   --predicate-type https://spdx.dev/Document/v2.3
 \`\`\`
 
@@ -67,6 +74,7 @@ Point \`--bundle\` at a downloaded bundle to verify that copy instead of a fetch
 \`\`\`bash
 gh release download ${tag} -p 'ecluse-*-provenance.sigstore.json'
 gh attestation verify "oci://${image}@${digest}" --repo ${repo} \\
+  --cert-identity ${identity} \\
   --bundle ecluse-${version}-provenance.sigstore.json
 \`\`\`
 
