@@ -104,6 +104,7 @@ The version representation retains these supported fields:
 
 Descriptive fields play no part in policy or installation, so an unexpected type in one never hides the version.
 A `license` list serves as an empty list, and a `_npmUser` string is unchanged.
+Whether every mirror store accepts a publish with that empty list is untested. If yours refuses it, the mirror job for the version fails, and the version still installs from the public registry.
 
 The top-level document retains `name`, `versions`, `time` and `dist-tags`.
 Dependency names, script names, engine names, export conditions, import mappings and type mappings
