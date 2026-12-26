@@ -79,6 +79,9 @@ jobs:
     uses: AlexaDeWit/Ecluse/.github/workflows/publish.yml@main
     with:
       image-tag: ${{ needs.verify-version.outputs.image-tag }}
+      checksums: |
+        ${{ needs.build.outputs.checksums-amd64 }}
+        ${{ needs.build.outputs.checksums-arm64 }}
     # Empty here. The `release` environment holds the value, and gives it to the approved job alone.
     secrets:
       GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}

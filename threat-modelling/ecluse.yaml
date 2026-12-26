@@ -2646,7 +2646,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-registry-push-token
     title: Only an approved release can push the image
-    prose: "The package gives the repository the Read role, so GHCR refuses a push or a deletion with the token of any workflow run. `publish.yml` pushes with a classic token that only the `release` environment holds, so a job receives it after the approval. Before the approval is asked for, a check from `main` requires GHCR to refuse the workflow's own token, and stops the release when a changed setting lets it push. The role and the token are settings that the maintainer makes on GitHub, and a rehearsal shows that the refusal holds. A classic token covers every package of the account, so the runbook makes one for each release, with `write:packages` alone, and revokes it afterwards. The maintainer moves it from GitHub's token page to the environment in their own browser, and no agent handles it. An image pushed with a stolen token would still fail verification."
+    prose: "The maintainer sets the package's role for the repository to Read, after which GHCR should refuse a push with the token of any workflow run, and a deletion with it, because both need a higher role. `publish.yml` pushes with a classic token that only the `release` environment holds, so a job receives it after the approval. Before the approval is asked for, a check from `main` requires GHCR to refuse the workflow's own token, and stops the release when a changed setting lets it push. That refusal has not been observed yet, and the runbook asks for a rehearsal that must show it before the next tag. The check tests a push and not a deletion. A classic token covers every package of the account, so the runbook makes one for each release, with `write:packages` alone, and revokes it afterwards. The maintainer moves it from GitHub's token page to the environment in their own browser, and no agent handles it. An image pushed with a stolen token would still fail verification."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
@@ -2671,7 +2671,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012b
   - id: mit-local-attested-digests
     title: Attested digests come from the assembled image
-    prose: "The publish job reads the index and platform digests from the image it assembled, before the push. It attests nothing unless the pushed tag then resolves to that index."
+    prose: "The publish job reads the index and platform digests from the image it assembled, before the push. It attests nothing unless the pushed tag then resolves to that index. It assembles only archives whose SHA-256 matches the one in the build job's outputs, because another job of the run can replace an artifact and not an output."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012b

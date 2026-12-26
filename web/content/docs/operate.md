@@ -57,7 +57,7 @@ A rollback must account for queued messages and advisory data, as well as the co
 
 ## Hear about a bad version {#recalls}
 
-A version that should not be run keeps its [Release page](https://github.com/AlexaDeWit/Ecluse/releases), with a warning at the top that names the version to use instead. A fault that weakens what Écluse protects also gets a [security advisory](https://github.com/AlexaDeWit/Ecluse/security/advisories). To be told, open Watch on the repository, choose Custom, and select Releases and Security alerts. An edited Release page sends nothing, so the advisory or the Release that carries the fix is what reaches you.
+A version that should not be run keeps its [Release page](https://github.com/AlexaDeWit/Ecluse/releases), with a warning at the top that names the version to use instead. A fault that weakens what Écluse protects also gets a [security advisory](https://github.com/AlexaDeWit/Ecluse/security/advisories). To be told of each new Release, the one that carries a fix included, open Watch on the repository, choose Custom, and select Releases. Neither an edited Release page nor an advisory is sure to reach you that way, so look at both pages before you upgrade and when something behaves oddly.
 
 Go back to an older version only when the warning names it. An older version can refuse a newer configuration or misread what a newer one left behind, as [the compatibility changes](#compatibility) say. Without a warning that names one, move forward to the fixed version.
 

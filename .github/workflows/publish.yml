@@ -11,6 +11,10 @@ on:
         description: "Image tag to publish, without the leading v (e.g. 0.1.0)"
         type: string
         required: true
+      checksums:
+        description: "SHA-256 of each image archive and SBOM, from the outputs of release-build.yml"
+        type: string
+        required: true
     secrets:
       # Only the `release` environment holds it, so it is empty until the approval. GitHub still
       # wants the caller to name it.
@@ -88,8 +92,13 @@ jobs:
         with:
           path: artifacts
 
-      # regctl and the attest steps use the Docker login this leaves. The token reaches no other
-      # step, and a missing or expired one stops here, before anything is pushed or signed.
+      - name: Check that they are what the build jobs made
+        env:
+          CHECKSUMS: ${{ inputs.checksums }}
+        run: bash scripts/release-checksums.sh check artifacts
+
+      # regctl and the attest steps use the Docker login this leaves, until the logout below. A
+      # missing or expired token stops here, before anything is pushed or signed.
       - name: Log in to GitHub Container Registry
         env:
           REGISTRY_USER: ${{ github.repository_owner }}
@@ -151,6 +160,11 @@ jobs:
           subject-digest: ${{ steps.push.outputs.arm64-digest }}
           sbom-path: artifacts/sbom-arm64/ecluse.spdx.json
           push-to-registry: true
+
+      # Nothing after this pushes, and the login file holds the token.
+      - name: Log out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io
 
       # Stage bundles on dispatch too, so missing assets fail before a real release.
       # Release assets also make attestations visible to Scorecard's Signed-Releases check.

@@ -494,6 +494,7 @@ tasks:
       - bash scripts/push-multiarch.test.sh
       - bash scripts/registry-access.test.sh
       - bash scripts/release-assets.test.sh
+      - bash scripts/release-checksums.test.sh
       - bash scripts/release-findings.test.sh
       - bash scripts/release-version.test.sh
       - bash scripts/source-inventory.test.sh

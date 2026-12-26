@@ -72,6 +72,7 @@ check "a workflow token that may push fails" refused 1 "role for this repository
 check "a rejected workflow token proves nothing" refused 1 "proves nothing" LOGIN=401
 check "a workflow token that cannot read proves nothing" refused 1 "is unknown" READ=403 PUSH=403
 check "a registry error proves nothing" refused 1 "is unknown" PUSH=500
+check "an unknown path proves nothing" refused 1 "is unknown" PUSH=404
 check "no answer proves nothing" refused 1 "is unknown" PUSH=none
 check "a login error proves nothing" refused 1 "login answered 503" LOGIN=503
 check "an odd session is not used" login 1 "gave no session" 'SESSION={"token":"a\" \n"}'

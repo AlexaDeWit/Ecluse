@@ -44,7 +44,7 @@ request() { # $1 a curl config with the credential, then curl arguments
   local config="$1"
   shift
   printf '%s\n' "$config" | curl --config - --silent --show-error --max-time 60 --output "$work/body" --dump-header "$work/head" \
-    --write-out '%{http_code}' "$@" || echo 000
+    --write-out '%{http_code}' "$@" || true
 }
 
 # $1 the access to ask for. Leaves the session in $work/body.
@@ -60,7 +60,8 @@ bearer() {
 status="$(login pull)"
 if [ "$status" = 401 ] || [ "$status" = 403 ]; then
   [ "$mode" = refused ] ||
-    die "GHCR rejects GHCR_TOKEN. It has expired, was revoked, or was pasted wrongly. Nothing was pushed or signed. $setup"
+    die "GHCR rejects GHCR_TOKEN. It has expired, was revoked, was pasted wrongly, or is not a classic" \
+      "token with write:packages. Nothing was pushed or signed. $setup"
   die "GHCR rejects the workflow's own token, which proves nothing about what it may push"
 fi
 [ "$status" = 200 ] || die "GHCR's login answered $status"

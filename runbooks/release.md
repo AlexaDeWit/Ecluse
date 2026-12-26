@@ -34,10 +34,13 @@ git ls-remote --tags origin
 ```
 
 Every `Release dry-run` job must read `success`. Those jobs run the release's own build definition
-on both architectures, so a red one predicts a failed release. A red `Install through the image` job
-can also mean that a public registry was down, which its log shows. `task init-release` checks the aggregate
-`CI gate` result and refuses unless it succeeds. The dry-run jobs gate that result. So `DRY_RUN=1 task init-release VERSION=vX.Y.Z` rehearses this whole section without
-creating anything.
+on both architectures, so a red one predicts a failed release.
+
+`task init-release` checks the aggregate `CI gate` result and refuses unless it succeeds. The dry-run
+jobs gate that result, except the two named `Install through the image`, so read those here. A red one
+can also mean that a public registry was down, which its log shows.
+`DRY_RUN=1 task init-release VERSION=vX.Y.Z` rehearses the rest of this section without creating
+anything.
 
 The rehearsal also lists what the vulnerability scans hold open against `main`: findings rated high
 or critical, or not rated, that have a fix, and any scan that is missing, that GitHub could not
@@ -76,12 +79,14 @@ change. That confirmation is the last point where stopping costs nothing.
 ## 3. What fires, and where it stops
 
 The tag push runs `verify-version` (tag matches `ecluse.cabal`), then the two native `build` jobs
-from `release-build.yml` (amd64 and arm64, image plus SBOM each). `release-install.yml` then installs
-a package from each live registry through both images. When a registry was down, run the failed jobs
-again: the tag stays good. `publish.yml` then runs `authorize`, which refuses a tag whose commit is
-not on `main`, and refuses to go on while a workflow's own token could push the image. Its `publish` job STOPS at the
-`release` environment gate: a 72-hour wait timer with self-review prevented. That pause is a
-designed control against stolen-credential tag pushes, not a misconfiguration.
+from `release-build.yml` (amd64 and arm64, image plus SBOM each). `release-install.yml` then
+installs a package from each live registry through both images. When a registry was down, run the
+failed jobs again: the tag stays good. When one of the pinned packages is gone for good, fix the
+check on `main` and cut the next patch version. `publish.yml` then runs `authorize`, which refuses a
+tag whose commit is not on `main`, and refuses to go on while a workflow's own token could push the
+image. Its `publish` job STOPS at the `release` environment gate: a 72-hour wait timer with
+self-review prevented. That pause is a designed control against stolen-credential tag pushes, not a
+misconfiguration.
 
 If `publish` ever starts without showing Waiting, cancel the run at once: the environment then does
 not hold the called job, and no release should go out until it does.
@@ -92,6 +97,15 @@ does the admin bypass. A `v*` tag can carry an edited workflow that shows any jo
 - You pushed this tag yourself, minutes or days ago, and the run's commit is the one that
   `task init-release` printed.
 - `git merge-base --is-ancestor <commit> origin/main` succeeds after a fetch.
+- The run called `main`'s copy of `publish.yml`, and no tag of that name:
+
+  ```bash
+  gh api repos/AlexaDeWit/Ecluse/actions/runs/<run-id> \
+    --jq '.referenced_workflows[] | "\(.ref)  \(.sha)  \(.path)"'
+  git ls-remote --tags origin main   # prints nothing
+  ```
+
+  The `publish.yml` line reads `refs/heads/main`, with a commit that is on `main`.
 - `authorize` and both install jobs are green.
 
 Reject any run on the `release` environment that you cannot account for, and find out who pushed its
@@ -112,19 +126,19 @@ bundles and both SPDX documents as assets.
 
 If `publish` stops at "Log in to GitHub Container Registry", nothing was pushed or signed. The
 message says whether `GHCR_TOKEN` is missing, rejected, or not allowed to push. Fix it, then run the
-failed job again.
+failed job again. The environment may ask for its approval again.
 
 **Revoke the token** when `publish` ends, whatever its result.
 
-## 4. The package, on a first push to a namespace
+## 4. The package, in a new namespace
 
-A GHCR package created by a workflow push starts private, and a user namespace cannot preset
-visibility before the first push. So on the first release (or any release that creates a new
-package): once the push step completes, open the package's settings, set visibility to Public,
-confirm the package is linked to the repository, confirm immutable tags is on (the README
-and the architecture document both promise one immutable tag per version), and set the repository's
-role as [Registry access](#registry-access) says. Until the flip,
-every published install and verify command fails for anonymous readers.
+No release creates the package: `authorize` needs one that it can read, and GHCR refuses the
+workflow's own token a push. In a new namespace the maintainer creates it once, before the first
+release, by pushing any small image to it from their own machine. A new package is private, and a user
+namespace cannot preset visibility. So open its settings, connect the repository, set visibility to
+Public, confirm immutable tags is on (the README and the architecture document both promise one
+immutable tag per version), and set the repository's role as [Registry access](#registry-access)
+says. Until it is public, every published install and verify command fails for anonymous readers.
 
 ## 5. Verify
 
@@ -207,6 +221,7 @@ exposes a credential. Do these in order. Nothing here needs a new release to exi
    ```bash
    gh release view v<bad> --json body --jq .body > notes.md
    # First lines: do not run this version, what goes wrong, since which version, and which to use.
+   # Give that version's number and no digest: task verify-release reads the first one it finds.
    gh release edit v<bad> --title "v<bad> (recalled)" --notes-file notes.md
    ```
 
@@ -215,7 +230,9 @@ exposes a credential. Do these in order. Nothing here needs a new release to exi
    New draft security advisory. Give the affected versions, the first good version and what to do
    until then. Ask for a CVE there when others need to track it.
 5. **Ship the fix** as the next patch version. Start its notes with the version it replaces and why.
-   An edited Release notifies nobody, so this and the advisory are what subscribers receive.
+   An edited Release notifies nobody, and an advisory may not either. Only a new Release is sure to
+   reach the people who watch for one. So when a serious fault has no fix yet, revert its
+   cause on `main` and release that instead of waiting.
 
 The warning names a version to use now. That is the newest good one before the fault, unless an
 operator cannot go back to it: read
