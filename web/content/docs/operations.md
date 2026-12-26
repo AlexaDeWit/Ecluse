@@ -505,6 +505,10 @@ one failed read is not an outage. These logs carry the status and upstream autho
 upstream body, credentials, or URL query. A public registry's throttling logs
 `public upstream entered cooldown` instead, with the host and no status.
 
+A file or companion download that fails before any of it is relayed records the same
+`upstream_status`, `timeout` and `connection` causes, and logs the host at `WARN`. An absent file
+records nothing here.
+
 Telemetry stays off until you ask for it. Set `ECLUSE_OBSERVABILITY__TELEMETRY=on`, then give the
 instance its identity: `DD_*` (`DD_SERVICE`, `DD_ENV`, `DD_VERSION`, `DD_AGENT_HOST`) for
 Datadog, or the standard `OTEL_*` variables for any other backend. `DD_*` wins where both are
