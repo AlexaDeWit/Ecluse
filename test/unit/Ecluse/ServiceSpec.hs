@@ -39,9 +39,10 @@ import Ecluse.Core.Worker (
     WorkerHeartbeat,
     newWorkerHeartbeat,
     recordPoll,
+    workerHeartbeatSpread,
     workerHeartbeatStaleAfter,
  )
-import Ecluse.Core.Worker.Liveness (newWorkerHeartbeatWithClock)
+import Ecluse.Core.Worker.Liveness (newWorkerHeartbeatWith)
 import Ecluse.Cve.Sync (CveSyncHandle (csEnv))
 import Ecluse.Runtime.Cve.Sync (SyncEnv (syncSlot))
 import Ecluse.Runtime.Env (envPrivateClient, envPublicClient)
@@ -63,8 +64,11 @@ stalledHeartbeat :: IO WorkerHeartbeat
 stalledHeartbeat = do
     heartbeat <- newWorkerHeartbeat
     now <- getCurrentTime
-    recordPoll heartbeat (addUTCTime (negate (workerHeartbeatStaleAfter + 60)) now)
+    recordPoll heartbeat (addUTCTime (negate (workerHeartbeatStaleAfter + workerHeartbeatSpread + 60)) now)
     pure heartbeat
+
+livenessOf :: Bool -> WorkerHeartbeat -> IO Liveness
+livenessOf runsWorker = join . workerLiveness (const pass) runsWorker
 
 spec :: Spec
 spec = do
@@ -74,11 +78,11 @@ spec = do
     outboundIdentitySpec
     describe "workerLiveness, what /livez answers once the spawn decision is derived" $ do
         it "reports a stalled consume loop as not live where the process runs one" $ do
-            liveness <- stalledHeartbeat >>= workerLiveness True
+            liveness <- stalledHeartbeat >>= livenessOf True
             liveHealthy liveness `shouldBe` False
 
         it "stays live where the process runs no consume loop to stall" $ do
-            liveness <- stalledHeartbeat >>= workerLiveness False
+            liveness <- stalledHeartbeat >>= livenessOf False
             liveHealthy liveness `shouldBe` True
             liveLastPoll liveness `shouldBe` Nothing
 
@@ -86,26 +90,44 @@ spec = do
             heartbeat <- newWorkerHeartbeat
             now <- getCurrentTime
             recordPoll heartbeat now
-            liveness <- workerLiveness True heartbeat
+            liveness <- livenessOf True heartbeat
             liveHealthy liveness `shouldBe` True
             liveLastPoll liveness `shouldBe` Just now
 
         it "is live before the first poll, because a starting worker is not a stalled one" $ do
-            liveness <- newWorkerHeartbeat >>= workerLiveness True
+            liveness <- newWorkerHeartbeat >>= livenessOf True
             liveHealthy liveness `shouldBe` True
             liveLastPoll liveness `shouldBe` Nothing
 
         it "fails expired startup only when the process runs a worker" $ do
             now <- getCurrentTime
             (clock, setClock) <- newTestClock now
-            heartbeat <- newWorkerHeartbeatWithClock clock
+            heartbeat <- newWorkerHeartbeatWith clock 0
             setClock (addUTCTime (workerHeartbeatStaleAfter + 1) now)
-            running <- workerLiveness True heartbeat
+            running <- livenessOf True heartbeat
             liveHealthy running `shouldBe` False
             liveLastPoll running `shouldBe` Nothing
-            absent <- workerLiveness False heartbeat
+            absent <- livenessOf False heartbeat
             liveHealthy absent `shouldBe` True
             liveLastPoll absent `shouldBe` Nothing
+
+        it "says why it fails once for each stall, and not on every probe" $ do
+            now <- getCurrentTime
+            (clock, setClock) <- newTestClock now
+            heartbeat <- newWorkerHeartbeatWith clock 40
+            reported <- newIORef []
+            check <- workerLiveness (\line -> modifyIORef' reported (<> [line])) True heartbeat
+            let stalledAt instant = setClock (addUTCTime (workerHeartbeatStaleAfter + 41) instant) >> replicateM 3 (liveHealthy <$> check)
+                line = "/livez now fails, because the mirror worker has gone 700 seconds with no successful queue poll or finished job. The orchestrator may restart this process"
+            check >>= (`shouldBe` True) . liveHealthy
+            readIORef reported `shouldReturn` []
+            stalledAt now `shouldReturn` [False, False, False]
+            readIORef reported `shouldReturn` [line]
+            recovered <- clock
+            recordPoll heartbeat recovered
+            check >>= (`shouldBe` True) . liveHealthy
+            stalledAt recovered `shouldReturn` [False, False, False]
+            readIORef reported `shouldReturn` [line, line]
 
     describe "mountBindingFor, where the ecosystem drives the binding" $ do
         it "resolves npm to a binding whose prefix is derived from the ecosystem (/npm)" $

@@ -32,10 +32,13 @@ module Ecluse.Core.Worker (
     lastPoll,
     workerJobStepAllowance,
     workerHeartbeatStaleAfter,
+    workerHeartbeatSpread,
+    heartbeatLimit,
     heartbeatHealthy,
     Liveness (..),
     alwaysLive,
     heartbeatLivenessNow,
+    reportingStall,
 ) where
 
 import Ecluse.Core.Worker.Job

@@ -18,7 +18,7 @@ module Ecluse.Service (
     mountBindingFor,
 ) where
 
-import Katip (LogEnv, katipAddNamespace)
+import Katip (LogEnv, Severity (ErrorS, InfoS), katipAddNamespace)
 
 import Ecluse.Boot (BootEnv (beDeadlines, beLogEnv, beTelemetry), logBootWarning)
 import Ecluse.Composition (BootWiring (bwBindings, bwPublishTargets))
@@ -72,11 +72,12 @@ import Ecluse.Core.Supervision (
     backgroundLoopBackoff,
     superviseBackground,
  )
-import Ecluse.Core.Worker (Liveness, WorkerHeartbeat, WorkerPolicies, alwaysLive, heartbeatLivenessNow, runWorkerM, workerLoop)
+import Ecluse.Core.Worker (Liveness, WorkerHeartbeat, WorkerPolicies, alwaysLive, heartbeatLimit, heartbeatLivenessNow, reportingStall, runWorkerM, workerLoop)
 import Ecluse.Cve.Sync (cveSyncReadiness, cveSyncScheduleFor, cveSyncTasks, registerAdvisoryAges)
 import Ecluse.Rts.Cgroup (cgroupMemoryUse)
 import Ecluse.Rts.Sampler (SamplerSettings (..), readCollector, runMemorySampler, samplerPeriodMicros, shareWindowPeriods)
 import Ecluse.Runtime.Env (Env, envDdContext, envLogEnv, envMetrics, envTelemetry, newWorkerHeartbeat, withEnvWithAdmission, workerRuntimeOf)
+import Ecluse.Runtime.Log (moduleLog)
 import Ecluse.Runtime.Server (MountBinding (..))
 import Ecluse.Runtime.Telemetry.Correlation (ddPayloadNow)
 import Ecluse.Runtime.Telemetry.Instruments (registerMemoryMeter, registerOverflowQueue)
@@ -128,6 +129,8 @@ withServiceRuntime bootEnv plan mirror action = do
     (memoryMeter, sampler) <- memoryAdmission deadlines memoryPlan
     heartbeat <- newWorkerHeartbeat
     let runsWorkerHere = spawnsWorker role mirrorRuntime
+    when runsWorkerHere $ moduleLog logEnv serviceModule InfoS (livenessLimitLine heartbeat)
+    checkLive <- workerLiveness (moduleLog logEnv serviceModule ErrorS) runsWorkerHere heartbeat
     (queue, mirrorDrain) <- mirrorHandOff role logEnv deferredMetrics mirrorRuntime (mwQueue mirror)
     let cacheConfig = bpCacheConfig bootPlan
     pool <- newLocalPool (cacheMaxEntries cacheConfig) (cacheMaxBytes cacheConfig)
@@ -161,7 +164,7 @@ withServiceRuntime bootEnv plan mirror action = do
                         cveSyncPlan
                 , svcMemorySampler = superviseBackground "memory-sampler" (envLogEnv builtEnv) sampler
                 , svcCheckReady = cveSyncReadiness cveSyncPlan
-                , svcCheckLive = workerLiveness runsWorkerHere heartbeat
+                , svcCheckLive = checkLive
                 }
 
 -- The metadata memory meter and the sampler that steers it, both sized from the memory plan.
@@ -192,11 +195,25 @@ memoryAdmission deadlines memoryPlan = do
                 }
         )
 
--- | The @\/livez@ arm a process answers from, given whether it runs the worker ('spawnsWorker'): the consume-loop heartbeat where it does, the listener alone where it does not.
-workerLiveness :: Bool -> WorkerHeartbeat -> IO Liveness
-workerLiveness runningWorker heartbeat
-    | runningWorker = heartbeatLivenessNow heartbeat
-    | otherwise = pure alwaysLive
+{- | The @\/livez@ arm a process answers from, given whether it runs the worker ('spawnsWorker'): the
+consume-loop heartbeat where it does, the listener alone where it does not. The report gets one line
+each time the heartbeat starts to fail.
+-}
+workerLiveness :: (Text -> IO ()) -> Bool -> WorkerHeartbeat -> IO (IO Liveness)
+workerLiveness report runningWorker heartbeat
+    | runningWorker = reportingStall (report (livenessFailingLine heartbeat)) (heartbeatLivenessNow heartbeat)
+    | otherwise = pure (pure alwaysLive)
+
+serviceModule :: Text
+serviceModule = "Ecluse.Service"
+
+livenessLimitLine, livenessFailingLine :: WorkerHeartbeat -> Text
+livenessLimitLine heartbeat = "/livez fails once the mirror worker goes " <> limitSeconds heartbeat <> " seconds with no successful queue poll or finished job"
+livenessFailingLine heartbeat =
+    "/livez now fails, because the mirror worker has gone " <> limitSeconds heartbeat <> " seconds with no successful queue poll or finished job. The orchestrator may restart this process"
+
+limitSeconds :: WorkerHeartbeat -> Text
+limitSeconds heartbeat = show (truncate (heartbeatLimit heartbeat) :: Int)
 
 {- Build the role's view of the queue the boot already built, and, for a producing role, its
 drain. A worker-only role takes the backend directly, because nothing in that process enqueues. -}
