@@ -8,8 +8,8 @@ says only what to do and in what order.
 
 The pipeline is `.github/workflows/release.yml`, triggered by a `v*` tag push. Its last step calls
 `main`'s copy of `.github/workflows/publish.yml`, which signs and publishes. The maintainer's manual
-acts are: the pre-flight checks, the tag, one deployment approval, the package-visibility check, and
-the verification.
+acts are: the pre-flight checks, the tag, the registry token, one deployment approval, the
+package-visibility check, and the verification.
 
 ## 1. Pre-flight
 
@@ -34,7 +34,8 @@ git ls-remote --tags origin
 ```
 
 Every `Release dry-run` job must read `success`. Those jobs run the release's own build definition
-on both architectures, so a red one predicts a failed release. `task init-release` checks the aggregate
+on both architectures, so a red one predicts a failed release. A red `Install through the image` job
+can also mean that a public registry was down, which its log shows. `task init-release` checks the aggregate
 `CI gate` result and refuses unless it succeeds. The dry-run jobs gate that result. So `DRY_RUN=1 task init-release VERSION=vX.Y.Z` rehearses this whole section without
 creating anything.
 
@@ -75,13 +76,28 @@ change. That confirmation is the last point where stopping costs nothing.
 ## 3. What fires, and where it stops
 
 The tag push runs `verify-version` (tag matches `ecluse.cabal`), then the two native `build` jobs
-from `release-build.yml` (amd64 and arm64, image plus SBOM each). `publish.yml` then runs
-`authorize`, which refuses a tag whose commit is not on `main`. Its `publish` job STOPS at the
+from `release-build.yml` (amd64 and arm64, image plus SBOM each). `release-install.yml` then installs
+a package from each live registry through both images. When a registry was down, run the failed jobs
+again: the tag stays good. `publish.yml` then runs `authorize`, which refuses a tag whose commit is
+not on `main`, and refuses to go on while a workflow's own token could push the image. Its `publish` job STOPS at the
 `release` environment gate: a 72-hour wait timer with self-review prevented. That pause is a
 designed control against stolen-credential tag pushes, not a misconfiguration.
 
 If `publish` ever starts without showing Waiting, cancel the run at once: the environment then does
 not hold the called job, and no release should go out until it does.
+
+**Before you approve, check what you are approving.** The approval hands the job `GHCR_TOKEN`, and so
+does the admin bypass. A `v*` tag can carry an edited workflow that shows any job names it likes.
+
+- You pushed this tag yourself, minutes or days ago, and the run's commit is the one that
+  `task init-release` printed.
+- `git merge-base --is-ancestor <commit> origin/main` succeeds after a fetch.
+- `authorize` and both install jobs are green.
+
+Reject any run on the `release` environment that you cannot account for, and find out who pushed its
+tag. Leave the environment without a token while no release is due, and such a run gets nothing.
+
+**Then give the environment its token**, as [Registry access](#registry-access) describes.
 
 **Release the gate with the admin bypass on the pending deployment.** Open the run page when
 `publish` shows Waiting; an administrator sees the bypass on the pending deployment. Never zero
@@ -92,16 +108,22 @@ restore is mandatory, or the architecture document's description of the gate bec
 After approval, `publish` runs alone: it assembles and pushes one multi-arch index, attaches
 three provenance attestations (index, amd64, arm64) and two SBOM attestations, and creates the
 GitHub Release with the digest pinned in the body. The Release also carries the five attestation
-bundles and both SPDX documents as assets. The only credential anywhere is the
-ephemeral `GITHUB_TOKEN`.
+bundles and both SPDX documents as assets.
+
+If `publish` stops at "Log in to GitHub Container Registry", nothing was pushed or signed. The
+message says whether `GHCR_TOKEN` is missing, rejected, or not allowed to push. Fix it, then run the
+failed job again.
+
+**Revoke the token** when `publish` ends, whatever its result.
 
 ## 4. The package, on a first push to a namespace
 
 A GHCR package created by a workflow push starts private, and a user namespace cannot preset
 visibility before the first push. So on the first release (or any release that creates a new
 package): once the push step completes, open the package's settings, set visibility to Public,
-confirm the package is linked to the repository, and confirm immutable tags is on (the README
-and the architecture document both promise one immutable tag per version). Until the flip,
+confirm the package is linked to the repository, confirm immutable tags is on (the README
+and the architecture document both promise one immutable tag per version), and set the repository's
+role as [Registry access](#registry-access) says. Until the flip,
 every published install and verify command fails for anonymous readers.
 
 ## 5. Verify
@@ -158,8 +180,7 @@ body, so a replacement that drops it fails verification.
 ## 7. Rollback
 
 The tag is immutable to everyone (the ruleset's bypass list is empty, and rulesets give
-administrators no implicit bypass). The GitHub Release object is separately deletable, which is
-the usable retraction path.
+administrators no implicit bypass).
 
 | Failure | Action |
 | --- | --- |
@@ -169,10 +190,39 @@ the usable retraction path.
 | `publish` stops because the tag resolves to another index | Nothing was signed, and the image tag is used up. Find out what the registry served under it, then ship the next patch version. |
 | `init-release` finds a tag named `main` on origin | The `Tag Integrity` ruleset blocks its deletion. Edit the ruleset, delete the tag, restore the ruleset the same day, and find out who pushed it. |
 | `authorize` refuses the commit | Nothing published. `main` never pointed at the tagged commit. Merge it, then cut the next patch version. |
-| Published image is broken | The image tag is immutable too. Ship the next patch version; delete or mark the Release. |
+| Published image is broken or unsafe | [Recall it](#8-recall-a-version). |
+| `authorize` says a workflow can still push | Nothing published. Set the package's role to Read ([Registry access](#registry-access)), then run the failed job again. |
+| `publish` stops at the registry login | Nothing published. Replace the token, then run the failed job again. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 
-## 8. Rehearsal
+## 8. Recall a version
+
+Recall a version when operators should stop running it: installs fail, a policy does not hold, or it
+exposes a credential. Do these in order. Nothing here needs a new release to exist yet.
+
+1. **Keep the Release and the image.** The Release page is where an operator looks, and a pod that
+   restarts still has to pull the image. Delete an image only when this project did not build it.
+2. **Put a warning at the top of its notes**, above the digest and the asset list, which stay:
+
+   ```bash
+   gh release view v<bad> --json body --jq .body > notes.md
+   # First lines: do not run this version, what goes wrong, since which version, and which to use.
+   gh release edit v<bad> --title "v<bad> (recalled)" --notes-file notes.md
+   ```
+
+3. **Make a good version the latest**, when the bad one is: `gh release edit v<good> --latest`.
+4. **Publish a security advisory** when the fault weakens what Écluse protects: Security, Advisories,
+   New draft security advisory. Give the affected versions, the first good version and what to do
+   until then. Ask for a CVE there when others need to track it.
+5. **Ship the fix** as the next patch version. Start its notes with the version it replaces and why.
+   An edited Release notifies nobody, so this and the advisory are what subscribers receive.
+
+The warning names a version to use now. That is the newest good one before the fault, unless an
+operator cannot go back to it: read
+[Compatibility changes to check](https://ecluse-proxy.com/docs/operate/#compatibility)
+for the versions in between, and say what has to be undone first.
+
+## 9. Rehearsal
 
 `workflow_dispatch` on `release.yml`, from `main` only, runs the whole pipeline except the Release
 creation, which is gated to tag pushes. It exercises the cold builds, the gate, the push, all five
@@ -189,7 +239,38 @@ Use a tag string never pushed before: GHCR's immutable tags refuse reuse. Note t
 `v*-rc.*` tag does cut a prerelease Release; only the dispatch path skips it. A rehearsal's
 attestation names `main` as its source, so the published verify command rejects it.
 
-**Rehearse once after `publish.yml` or the `release` environment changes, before the next tag.** A
-pushed tag cannot be taken back, and only a run shows that the environment holds the called job.
-Dispatch it, wait until `publish` shows Waiting, then cancel the run. Nothing is signed or pushed,
-and the tag string stays free.
+**Rehearse once after `publish.yml`, the `release` environment or the package's access changes,
+before the next tag.** A pushed tag cannot be taken back. Only a run shows that the environment holds
+the called job, and that GHCR refuses the workflow's own token. Dispatch it, wait until `authorize`
+is green and `publish` shows Waiting, then cancel the run. It needs no `GHCR_TOKEN`. Nothing is signed
+or pushed, and the tag string stays free.
+
+## Registry access
+
+Only an approved release can push the image. The
+[architecture document](../docs/architecture/release-supply-chain.md#who-can-push-to-the-registry)
+gives the reasons.
+
+**Only the maintainer handles the token, in their own browser.** It goes from GitHub's token page
+straight into the environment secret. Never put it in a chat, an issue or a file, or in a shell or a
+browser that an agent controls. An agent must not ask for it, and must decline it.
+
+**Once: take the push away from workflows.** On the package's page, open Package settings.
+
+1. Clear "Inherit access from source repository". While it is set, the repository's own permissions
+   decide.
+2. Under "Manage Actions access", give `AlexaDeWit/Ecluse` the role **Read**. Add it first when the
+   list does not have it.
+3. Rehearse as section 9 says. `authorize` is green only when GHCR refuses the push.
+
+**For each release: a token that lives as long as the release.** Make it when `publish` shows
+Waiting and you have checked the run, not before.
+
+1. Open <https://github.com/settings/tokens/new?scopes=write:packages>. This address leaves out the
+   `repo` scope, which the page adds when you tick `write:packages` by hand. Check that `repo` is not
+   ticked. Choose the shortest expiry that covers the release.
+2. In the repository, open Settings, Environments, `release`. Save the token as the environment
+   secret `GHCR_TOKEN`. A repository secret of that name would reach every workflow.
+3. Approve the release.
+4. When `publish` ends, delete the token on <https://github.com/settings/tokens>, and delete the
+   environment secret.

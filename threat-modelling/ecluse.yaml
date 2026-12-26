@@ -1963,7 +1963,7 @@ elements:
   - kind: process
     id: build-publish
     name: Publish job
-    description: "The one job that can sign and publish a release. It lives in `publish.yml`, and `release.yml` calls the copy on `main`. A check before it refuses a commit that `main` never pointed at. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
+    description: "The one job that can sign and publish a release. It lives in `publish.yml`, and `release.yml` calls the copy on `main`. A check before it refuses a commit that `main` never pointed at. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval and then gives it the registry token. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
     outOfScope: false
     reasonOutOfScope: ""
   - kind: store
@@ -2644,6 +2644,13 @@ mitigations:
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
+  - id: mit-registry-push-token
+    title: Only an approved release can push the image
+    prose: "The package gives the repository the Read role, so GHCR refuses a push or a deletion with the token of any workflow run. `publish.yml` pushes with a classic token that only the `release` environment holds, so a job receives it after the approval. Before the approval is asked for, a check from `main` requires GHCR to refuse the workflow's own token, and stops the release when a changed setting lets it push. The role and the token are settings that the maintainer makes on GitHub, and a rehearsal shows that the refusal holds. A classic token covers every package of the account, so the runbook makes one for each release, with `write:packages` alone, and revokes it afterwards. The maintainer moves it from GitHub's token page to the environment in their own browser, and no agent handles it. An image pushed with a stolen token would still fail verification."
+    status: implemented
+    threats:
+      - 0ec10e5e-0000-4000-8000-00000000012a
+      - 0ec10e5e-0000-4000-8000-00000000012d
   - id: mit-release-signer-identity
     title: Verification names the publish workflow on main, and the tag
     prose: "The README, the runbook and the notes of each release pass `--cert-identity` with `publish.yml` on `main` and `--source-ref` with the version's tag, and `task verify-release` requires both. An attestation from another workflow, branch or tag of this repository fails, and so does one from an edited copy of `publish.yml`. Versions up to v0.4.0 were signed by `release.yml` at their own tag, so the README keeps that identity for them. Their Release pages still show the command without it. GitHub writes that identity into the token, so a job cannot choose it. The control works only for an operator who runs the command."
@@ -3282,7 +3289,7 @@ threats:
       category: spoofing
     severity: high
     status: mitigated
-    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions, and publish an image with a valid attestation from this repository. An operator who checks only the repository accepts it. A pushed `v*` tag on a commit with an edited `release.yml` would go further if verification trusted the tagged copy, because its attestation names the workflow and the tag. What remains open to push access carries no accepted signature: it can push an unsigned image under an unused tag, and edit the text of a published Release, where operators read the digest to pin. Only an operator who runs the verify command notices either. An administrator's credential, or an agent session that acts with it, can merge to `main` and approve the publication. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
+    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions. If the registry accepted a push from it, it could publish an image with a valid attestation from this repository, which an operator who checks only the repository accepts, or delete a released one. A pushed `v*` tag on a commit with an edited `release.yml` would go further if verification trusted the tagged copy, because its attestation names the workflow and the tag. What remains open to push access is the text of a published Release, where operators read the digest to pin, and a package under another name in the account. Only an operator who runs the verify command notices an edited digest. A `v*` tag with an edited workflow can also wait on the `release` environment and receive the registry token if somebody approves it without looking. An administrator's credential, or an agent session that acts with it, can merge to `main`, approve the publication and change these settings. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
     elements:
       - build-publish
       - build-image-registry

@@ -67,7 +67,11 @@ your configured derivative.
 Each tag is a single multi-arch image (`linux/amd64` + `linux/arm64`) carrying keyless
 (Sigstore) provenance and SBOM attestations in the public Rekor log. Each
 [GitHub Release](https://github.com/AlexaDeWit/Ecluse/releases) publishes the digest for its
-version and attaches those attestations as assets. Verify with the GitHub CLI:
+version and attaches those attestations as assets.
+
+**`gh attestation verify --repo` alone is not enough.** It accepts an image that any workflow run in
+this repository attested, a run from an edited branch included. Name the release workflow and your
+version's tag, as here:
 
 ```bash
 VERSION=X.Y.Z                              # the version you run
@@ -93,9 +97,8 @@ gh attestation verify "oci://ghcr.io/alexadewit/ecluse@<platform-digest>" \
 ```
 
 The command checks the signature and the Rekor log, and confirms the subject matches your
-digest. Keep `--cert-identity`: it accepts only an attestation that the workflow named in
-`SIGNER` signed, and without it one from any workflow in this repository passes. Keep
-`--source-ref` too: it accepts only that version's tag. Add `--format json` to extract the
+digest. `--cert-identity` accepts only an attestation that the workflow named in `SIGNER` signed,
+and `--source-ref` accepts only that version's tag. Add `--format json` to extract the
 documents.
 
 Both commands read GitHub's attestations API. Each release also attaches the same

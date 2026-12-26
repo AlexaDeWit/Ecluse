@@ -42,6 +42,14 @@ same definition. Every commit on `main`, and every pull request that can change 
 both images, assembles the multi-arch index, and starts each image on its own architecture, without
 a registry login or a push. A release is therefore never the first build of an architecture.
 
+Before a release can be approved, [`release-install.yml`](../../.github/workflows/release-install.yml)
+starts each image on its own architecture and installs one small package from each live registry
+through it, with npm, pip, Cargo and Bundler. The E2E suite installs with the same clients, on arm64
+and against stand-in registries, which can only answer as their authors expected: v0.3.0 shipped
+with a pip install broken because PyPI compresses a file that no stand-in did (#1810). CI runs the
+same check on the dry run without gating on it, because a registry outage is not a fault of the
+change. In a release an outage does stop the run, and running its failed jobs again is enough.
+
 The workflow assembles the two into one multi-arch index and pushes it to GitHub Container Registry
 under a single immutable tag. It attaches keyless provenance and SBOM attestations. It then
 publishes a GitHub Release carrying the image digest, the `gh attestation verify` recipe, the
@@ -99,19 +107,48 @@ commit inside a merged branch, and the workflow files and scripts of any run tha
 through a pull request. The rules on `main` let nobody push to it directly, and ask for an approval
 that an administrator can bypass.
 
-Four limits remain. An administrator's credential passes all of this. GitHub prefers a tag to a
+Four limits remain. An administrator's credential passes all of this, and can change every setting
+on this page. GitHub prefers a tag to a
 branch of the same name, so someone who pushes a tag named `main` can make the call run their own
 copy, without the check or the environment. That copy's certificate should name the tag and fail
-verification, which has not been observed. Write access can still push an unsigned image to the
-registry, or edit the text of a Release, and only an operator who runs the verify command would
-notice. And GitHub documents that a called job may name an environment, and that a job waits for the
+verification, which has not been observed. Write access can still edit the text of a Release, where
+operators read the digest to pin, and only an operator who runs the verify command would notice. And
+GitHub documents that a called job may name an environment, and that a job waits for the
 environment it names, but Écluse has not yet watched the two together. The
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
 that starts without waiting, and to rehearse once before the next tag.
 
-The environment carries no secrets and no variables, and needs none. The only credential a publish
-uses is the ephemeral `GITHUB_TOKEN` that GitHub issues to the job. There is no registry password to
-store and nothing to rotate.
+The environment holds one secret, the registry token below, and no variables.
+
+### Who can push to the registry
+
+Only an approved release can push the image. The package gives this repository the **Read** role, so
+GHCR refuses a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an edited
+workflow asks for. The one credential that can push is `GHCR_TOKEN`, a secret of the `release`
+environment, which GitHub gives to a job only after the approval.
+
+Until December 2026 the job pushed with its own `GITHUB_TOKEN`. That left no secret to leak, but the
+package had to accept a push from every workflow here. Anyone with write access could publish an
+image under the project's name, unsigned or with a real attestation from another workflow, and could
+delete a released one. The owner chose to prevent that instead of finding and removing such images
+afterwards (#2005).
+
+`publish.yml` checks both halves with [`registry-access.sh`](../../scripts/registry-access.sh), which
+asks GHCR to start an upload and cancels it, so nothing is published:
+
+- `authorize` requires GHCR to refuse the workflow's own token, before the approval is asked for. A
+  package setting that drifts back stops the next release.
+- `publish` requires GHCR to accept `GHCR_TOKEN` before it pushes or signs anything. A token that is
+  missing, expired or revoked stops the job there. There is no fallback to `GITHUB_TOKEN`.
+
+The token has a cost. GHCR takes no personal token but the classic kind, and that covers every
+package of the account, from anywhere. So the maintainer makes one for each release, with
+`write:packages` alone and a short life, and revokes it afterwards. An image pushed with a stolen one
+would still fail the verify command. A run from a `v*` tag with an edited workflow can name the
+environment too and would receive the token once approved, and an administrator's bypass is such an
+approval. The [runbook](../../runbooks/release.md#registry-access) says what to check first, and
+that the token never passes through an agent. A workflow can still create a package under another
+name in the account.
 
 The workflow retains both image archives and both SBOMs for seven days from each upload. The
 dry-run keeps its copies for one day.
@@ -201,9 +238,9 @@ own immutable referrer. A separate image signature is unnecessary: the provenanc
 binds the digest to the builder identity. Consumers verify by digest with `gh attestation verify`
 (see the [README](../../README.md#verifying-the-image)).
 
-**Authentication.** A publish holds no long-lived registry credential. It authenticates to GHCR with
-the ephemeral, repository-scoped `GITHUB_TOKEN` (`packages: write`), which lives only for the job's
-duration and reaches no other repository. It signs the attestations through GitHub OIDC
+**Authentication.** A publish pushes the image and its attestations to GHCR with the token that only
+the `release` environment holds ([Who can push to the registry](#who-can-push-to-the-registry)). It
+creates the Release with the job's own `GITHUB_TOKEN`. It signs the attestations through GitHub OIDC
 (`id-token: write` plus `attestations: write`), with no stored key. The full build-push-attest chain
 runs on a `vX.Y.Z` tag or a `workflow_dispatch`, behind
 [the release environment](#the-release-environment).

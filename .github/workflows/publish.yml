@@ -11,6 +11,12 @@ on:
         description: "Image tag to publish, without the leading v (e.g. 0.1.0)"
         type: string
         required: true
+    secrets:
+      # Only the `release` environment holds it, so it is empty until the approval. GitHub still
+      # wants the caller to name it.
+      GHCR_TOKEN:
+        description: "Classic token with write:packages, for the registry push"
+        required: false
 
 permissions:
   contents: read
@@ -23,6 +29,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      packages: write # ask for a push that GHCR must refuse
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +44,14 @@ jobs:
           IMAGE_TAG: ${{ inputs.image-tag }}
         run: bash scripts/publish-guard.sh
 
+      # The package gives this repository the Read role, so no workflow can push with its own token.
+      # An edited workflow then cannot publish. This stops a release when that setting changes.
+      - name: Check that a workflow's own token cannot push
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash scripts/registry-access.sh refused ghcr.io/alexadewit/ecluse
+
   publish:
     name: Assemble multi-arch image, attest & release
     needs: authorize
@@ -47,7 +62,6 @@ jobs:
       contents: write # create the GitHub Release (digest pin + verify recipe + notes)
       id-token: write # OIDC: keyless signing of the attestations (Fulcio/Rekor)
       attestations: write # record the provenance/SBOM attestations
-      packages: write # authenticate to GHCR with the ephemeral token
     env:
       IMAGE: ghcr.io/alexadewit/ecluse
     steps:
@@ -74,13 +88,13 @@ jobs:
         with:
           path: artifacts
 
-      # regctl and skopeo use the Docker credentials written by this action.
+      # regctl and the attest steps use the Docker login this leaves. The token reaches no other
+      # step, and a missing or expired one stops here, before anything is pushed or signed.
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: bash scripts/registry-access.sh login "$IMAGE"
 
       # Publish one immutable tag for both architectures. `.#release` holds only the three tools
       # the script runs, all substituted, so the job that signs compiles nothing.

@@ -880,6 +880,15 @@ jobs:
           tag="$(bash scripts/docker-load.sh "artifacts/image-${ARCH}.tar")"
           docker run --rm --network none "$tag" --version
 
+  # The check that release.yml waits for, so it never runs for the first time during a release. It
+  # reads the live registries, so it is not in the gate: their outage is not a fault of the change.
+  release-dry-run-install:
+    name: Release dry-run
+    needs: release-dry-run
+    permissions:
+      contents: read
+    uses: $/.github/workflows/release-install.yml
+
   # A second build of the same commit off pull requests, on separate runners that share no store
   # with the first. The prefix keeps its archive out of the `image-*` reads above.
   release-rebuild:
@@ -979,8 +988,9 @@ jobs:
 
   gate:
     name: CI gate
-    # Add a gating job to `needs` and scripts/ci-gate-verdict.sh. smoke and grype never gate. It always
-    # runs, so it rejects jobs a cancelled run skipped. Required contexts: .agents/orchestration-strategy.md.
+    # Add a gating job to `needs` and scripts/ci-gate-verdict.sh. smoke, grype and
+    # release-dry-run-install never gate. It always runs, so it rejects jobs a cancelled run
+    # skipped. Required contexts: .agents/orchestration-strategy.md.
     needs:
       - changes
       - build

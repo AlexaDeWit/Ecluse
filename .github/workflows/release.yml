@@ -59,16 +59,26 @@ jobs:
       contents: read
     uses: $/.github/workflows/release-build.yml
 
+  # A registry outage fails this too. Run the failed jobs again: the tag stays good.
+  install:
+    needs: build
+    permissions:
+      contents: read
+    uses: $/.github/workflows/release-install.yml
+
   publish:
     name: Publish
-    needs: [verify-version, build]
+    needs: [verify-version, build, install]
     permissions:
       contents: write # create the GitHub Release (digest pin + verify recipe + notes)
       id-token: write # OIDC: keyless signing of the attestations (Fulcio/Rekor)
       attestations: write # record the provenance/SBOM attestations
-      packages: write # authenticate to GHCR with the ephemeral token
+      packages: write # let publish.yml check that GHCR refuses this token a push
     # `main`'s copy on purpose, never `$/`: the signature names the file and branch that ran, and
     # verification accepts only this one. A tag cannot supply its own copy and still verify.
     uses: AlexaDeWit/Ecluse/.github/workflows/publish.yml@main
     with:
       image-tag: ${{ needs.verify-version.outputs.image-tag }}
+    # Empty here. The `release` environment holds the value, and gives it to the approved job alone.
+    secrets:
+      GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
