@@ -76,6 +76,15 @@ case "$ls_remote_rc" in
   *) die "could not check origin for $tag (git exit $ls_remote_rc). Refusing rather than assuming it is free" ;;
 esac
 
+# Findings arrive with disclosure, not with a change, so they never gate CI. This is the one
+# place a release looks at them. Exit 3 means there is something to decide.
+findings_rc=0
+findings="$(bash "$here/release-findings.sh" "$repo")" || findings_rc=$?
+case "$findings_rc" in
+  0 | 3) ;;
+  *) die "could not read the vulnerability scans. Refusing rather than assuming they are clean" ;;
+esac
+
 cat <<PLAN
 
   tag      $tag
@@ -83,6 +92,8 @@ cat <<PLAN
   subject  $(git log -1 --format=%s "$head_sha")
   cabal    $cabal_version
   CI gate  $gate
+
+$findings
 
 PLAN
 
@@ -93,6 +104,13 @@ fi
 
 # Checked before the tag exists, so a headless run leaves nothing behind.
 [ -t 0 ] || die "refusing to run without a terminal to confirm the push on. Use DRY_RUN=1 to rehearse"
+
+if [ "$findings_rc" = 3 ]; then
+  printf 'Release with the scans as listed above? Type yes to go on: '
+  reply=""
+  read -r reply || true
+  [ "$reply" = yes ] || die "stopped at the scan findings. Nothing was created"
+fi
 
 task tag RELEASE_TAG="$tag" RELEASE_COMMIT="$head_sha"
 tag_created="$tag"

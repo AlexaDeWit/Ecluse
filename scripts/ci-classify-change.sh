@@ -23,8 +23,8 @@ tool_scripts=(
   artifact-invalidate artifact-lock ci-gate-verdict ci-runner-policy coverage coverage-tix
   docker-image-config docker-prepull docs-open gen-bench-corpus gen-version-fixtures init-release
   load-cgroup load-sweep metadata-ticks new-worktree perf-baseline process-capture process-group
-  process-status prune-caches reap-hls-caches rm-worktree sarif-locations source-inventory
-  test-containers verify-release
+  process-status prune-caches reap-hls-caches release-findings rm-worktree sarif-locations
+  source-inventory test-containers verify-release
 )
 tool_path="$(printf '%s|' "${tool_scripts[@]}")"
 source_path="$source_path"'|^scripts/[a-z0-9-]+\.test\.sh$'
