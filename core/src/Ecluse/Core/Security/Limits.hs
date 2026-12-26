@@ -27,6 +27,7 @@ module Ecluse.Core.Security.Limits (
     floorMinBytes,
     floorServeCapMicros,
     requestTimeoutSeconds,
+    downloadTimeoutSeconds,
     serveCapMarginSeconds,
     serveCapSeconds,
 ) where
@@ -130,10 +131,17 @@ withinCeiling breach cap count
     | otherwise = Right ()
 
 {- | The front door's per-request timeout, in seconds. Generous enough for a large packument
-fetch, bounded so a stuck upstream cannot pin a handler indefinitely.
+fetch, bounded so a stuck upstream cannot pin a handler indefinitely. Once a file starts to
+stream, 'downloadTimeoutSeconds' bounds its request instead.
 -}
 requestTimeoutSeconds :: Int
 requestTimeoutSeconds = 60
+
+{- | How long a request that streams a file may run, in seconds from its start. It is absolute,
+because a client that reads slowly on purpose would otherwise hold its connection for good.
+-}
+downloadTimeoutSeconds :: Int
+downloadTimeoutSeconds = 300
 
 -- | Seconds the serve-path cap leaves under the request timeout for admission waits and the work around an exchange.
 serveCapMarginSeconds :: Int

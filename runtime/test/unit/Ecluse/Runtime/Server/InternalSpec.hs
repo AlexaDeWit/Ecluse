@@ -13,12 +13,13 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Char (toLower)
 import Data.List (lookup)
 import Network.HPACK qualified as HPACK
+import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Semantics (tokenFoldedKey)
 import Network.HTTP.Types (HeaderName, Method, ResponseHeaders, hContentLength, methodGet, methodHead, status200)
 import Network.HTTP2.Client qualified as H2
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
-import Network.Wai (Application, remoteHost, responseLBS, responseStream)
+import Network.Wai (Application, defaultRequest, rawPathInfo, remoteHost, responseLBS, responseStream)
 import Test.Hspec
 import UnliftIO (timeout)
 import UnliftIO.Async (link, withAsync)
@@ -29,10 +30,15 @@ import Ecluse.Core.Server.Admission (newServeAdmissionTuned, withOverflow, withS
 import Ecluse.Core.Server.Admission.Overflow (newOverflowTuned)
 import Ecluse.Core.Server.Context (ServeRuntime)
 import Ecluse.Core.Server.Pipeline.Shared (shedMessage, shedStatus, withMetadataAdmission)
-import Ecluse.Runtime.Server.Internal (mkServerConfig, serverMiddleware)
+import Ecluse.Runtime.Server.Internal (logOverrun, mkServerConfig, serverMiddleware)
+import Ecluse.Runtime.Server.Middleware (Overrun (Overrun))
+import Ecluse.Runtime.Telemetry (telemetryDisabled)
 import Ecluse.Runtime.Test.Server (withProductionListener)
+import Ecluse.Runtime.Test.Support (newTestEnvLogging)
 import Ecluse.Test.Deadline (withSweeper)
+import Ecluse.Test.Log (captureJsonLog, lineField, lineMessage)
 import Ecluse.Test.Port (noopMetricsPort)
+import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Server.Handler (testServeRuntimeWith)
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 
@@ -91,13 +97,29 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
             withSweeper $ \deadlines -> do
                 let echoPeer request respond = respond (responseLBS status200 [] (show (remoteHost request)))
                 wire <-
-                    withRealWarp (serverMiddleware deadlines echoPeer) $ \port ->
+                    withRealWarp (serverMiddleware deadlines (\_ _ -> pass) echoPeer) $ \port ->
                         withLoopbackSocket port $ \client -> do
                             sendAll client "GET / HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: 203.0.113.7\r\nX-Real-IP: 203.0.113.7\r\nConnection: close\r\n\r\n"
                             receiveAll client
                 let body = BS.drop 4 (snd (BS.breakSubstring "\r\n\r\n" wire))
                 body `shouldSatisfy` BS.isInfixOf "127.0.0.1:"
                 body `shouldSatisfy` (not . BS.isInfixOf "203.0.113.7")
+
+    it "names the limit, the path and what the client got when a limit ends a request" $ do
+        (_, logged) <- captureJsonLog $ \logEnv ->
+            withSweeper $ \deadlines -> do
+                queue <- newTestMemoryQueue
+                manager <- newManager defaultManagerSettings
+                env <- newTestEnvLogging deadlines logEnv queue (manager, manager) telemetryDisabled
+                for_ [Overrun 60 False, Overrun 300 True] $
+                    logOverrun env defaultRequest{rawPathInfo = "/npm/left-pad/-/left-pad-1.3.0.tgz"}
+        [(lineMessage line, lineField ["sev"] line, lineField ["data", "module"] line, lineField ["data", "path"] line) | line <- lines logged]
+            `shouldBe` [ (Just message, Just "Warning", Just "Ecluse.Runtime.Server", Just "/npm/left-pad/-/left-pad-1.3.0.tgz")
+                       | message <-
+                            [ "a request reached the 60-second limit, so it got an empty 503"
+                            , "a request reached the 300-second limit, so its response was cut short"
+                            ]
+                       ]
 
     it "enforces decoded header bounds and reuses the HTTP/2 connection after a refusal" $ do
         entered <- newIORef (0 :: Int)

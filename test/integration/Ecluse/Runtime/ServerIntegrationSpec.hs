@@ -85,7 +85,7 @@ spec = describe "graceful shutdown -- drain in-flight work" $ do
 withListener :: Application -> (Port -> Async () -> IO a) -> IO a
 withListener app action =
     withSweeper $ \deadlines ->
-        withProductionListener proxyListener cfg (const (pure (serverMiddleware deadlines app))) action
+        withProductionListener proxyListener cfg (const (pure (serverMiddleware deadlines (\_ _ -> pass) app))) action
   where
     cfg = (mkServerConfig []){scDrainTimeout = ShutdownDrainTimeout 30}
 

@@ -20,6 +20,7 @@ module Ecluse.Core.Deadline (
     withEndableDeadline,
     withDeadlineFlag,
     timeout,
+    endableTimeout,
     inspectionDeadline,
 ) where
 
@@ -132,8 +133,12 @@ raiseFrom limit flag now = Nothing <$ when (now >= limit) (atomically (readTVar 
 about a tick late. A negative bound never fires, and zero fires at once.
 -}
 timeout :: Deadlines -> Int -> IO a -> IO (Maybe a)
-timeout deadlines micros action
-    | micros < 0 = Just <$> action
+timeout deadlines micros = endableTimeout deadlines micros . const
+
+-- | 'timeout' whose action can lift the bound early. Once that returns, the bound never fires.
+endableTimeout :: Deadlines -> Int -> (IO () -> IO a) -> IO (Maybe a)
+endableTimeout deadlines micros action
+    | micros < 0 = Just <$> action pass
     | micros == 0 = pure Nothing
     | otherwise = do
         expiry <- Expired <$> newIORef ()
@@ -141,7 +146,7 @@ timeout deadlines micros action
         let due now = pure (if now >= limit then Just (toException expiry) else Nothing)
         -- Base 'handleJust', because the unliftio one never catches an asynchronous exception.
         handleJust (\caught -> if caught == expiry then Just () else Nothing) (\() -> pure Nothing) $
-            Just <$> withDeadline deadlines due action
+            Just <$> withEndableDeadline deadlines due action
 
 -- | Return the refusal once an archive or metadata inspection outlives the request timeout, on the sweeper.
 inspectionDeadline :: Deadlines -> e -> IO (Either e a) -> IO (Either e a)
