@@ -2,8 +2,9 @@
 #
 # Decide whether publish.yml may sign for the run that called it. The caller's workflow file comes
 # from the tagged commit, and any repository can call a public one, so nothing the caller says is
-# taken on trust. A run passes when this repository's `main` holds its commit, because a commit
-# reaches `main` only through a pull request.
+# taken on trust. A run passes when its commit is one that `main` itself has pointed at, because
+# `main` moves only by merging a pull request. A merge commit also brings in the commits of its
+# branch, which nobody reviewed one by one, so those are refused.
 #
 # Run by publish.yml from a full checkout of `main`. Reads GitHub's own variables, which describe
 # the calling run, and IMAGE_TAG.
@@ -26,10 +27,16 @@ case "${GITHUB_EVENT_NAME:?}" in
 esac
 [ "${GITHUB_REF:?}" = "$want" ] || die "the run is for $GITHUB_REF, not $want"
 
+on_main() {
+  local commit
+  commit="$(git rev-parse --quiet --verify "$1^{commit}")" || return 1
+  git rev-list --first-parent HEAD | grep -xF "$commit" >/dev/null
+}
+
 # The commit that is built, and the one the calling workflow file came from.
 for sha in "${GITHUB_SHA:?}" "${GITHUB_WORKFLOW_SHA:?}"; do
-  git merge-base --is-ancestor "$sha" HEAD 2>/dev/null ||
-    die "main does not hold commit $sha. Merge it first, then tag the merged commit"
+  on_main "$sha" ||
+    die "main never pointed at commit $sha. Merge it first, then tag the merged commit"
 done
 
-printf 'publish-guard: main holds %s, called for %s\n' "$GITHUB_SHA" "$GITHUB_REF"
+printf 'publish-guard: main pointed at %s, called for %s\n' "$GITHUB_SHA" "$GITHUB_REF"

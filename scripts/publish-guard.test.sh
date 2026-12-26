@@ -19,6 +19,11 @@ git checkout --quiet -b side
 unmerged="$(commit "test: unmerged")"
 git checkout --quiet main
 commit "test: later" >/dev/null
+git checkout --quiet -b merged
+inside="$(commit "test: inside a merged branch")"
+git checkout --quiet main
+git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false \
+  merge --quiet --no-ff -m "test: merge" merged
 
 fail=0
 # $1 name, $2 expected exit, $3 expected output, then overrides of a good tag push.
@@ -36,14 +41,16 @@ check() {
   fi
 }
 
-check "a tag on a commit main holds passes" 0 "main holds $released"
-check "a dispatch from main passes" 0 "main holds $released" \
+check "a tag on an earlier commit of main passes" 0 "main pointed at $released"
+check "a dispatch from main passes" 0 "main pointed at $released" \
   GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main IMAGE_TAG=9.9.9-rc.1
-check "a tag on an unmerged commit is refused" 1 "main does not hold commit $unmerged" \
+check "a tag on an unmerged commit is refused" 1 "main never pointed at commit $unmerged" \
   GITHUB_SHA="$unmerged" GITHUB_WORKFLOW_SHA="$unmerged"
-check "a workflow file from an unmerged commit is refused" 1 "main does not hold commit $unmerged" \
+check "a tag on a commit inside a merged branch is refused" 1 "main never pointed at commit $inside" \
+  GITHUB_SHA="$inside" GITHUB_WORKFLOW_SHA="$inside"
+check "a workflow file from an unmerged commit is refused" 1 "main never pointed at commit $unmerged" \
   GITHUB_WORKFLOW_SHA="$unmerged"
-check "a commit the checkout does not know is refused" 1 "main does not hold commit" \
+check "a commit the checkout does not know is refused" 1 "main never pointed at commit" \
   GITHUB_SHA=0123456789012345678901234567890123456789
 check "an image tag that differs from the git tag is refused" 1 "not refs/tags/v9.9.8" IMAGE_TAG=9.9.8
 check "a branch push is refused" 1 "not refs/tags/v9.9.9" GITHUB_REF=refs/heads/v9.9.9

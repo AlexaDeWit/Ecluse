@@ -1963,7 +1963,7 @@ elements:
   - kind: process
     id: build-publish
     name: Publish job
-    description: "The one job that can sign and publish a release. It lives in `publish.yml`, and `release.yml` calls the copy on `main`. A check before it refuses a commit that `main` does not hold. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
+    description: "The one job that can sign and publish a release. It lives in `publish.yml`, and `release.yml` calls the copy on `main`. A check before it refuses a commit that `main` never pointed at. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
     outOfScope: false
     reasonOutOfScope: ""
   - kind: store
@@ -2640,7 +2640,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-000000000129
   - id: mit-release-approval
     title: Approval before the release workflow publishes
-    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so the job lives in `main`'s copy of `publish.yml`, where a tag cannot edit the name out. GitHub documents that a called job may name an environment and that a job waits for the one it names. No release has shown the two together yet, so the runbook says to cancel a publish job that starts without waiting."
+    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so the job lives in `main`'s copy of `publish.yml`, where a tag cannot edit the name out. GitHub documents that a called job may name an environment and that a job waits for the one it names. No release has shown the two together yet, so the runbook asks for one rehearsal before the next tag, and says to cancel a publish job that starts without waiting."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
@@ -2652,7 +2652,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-release-commit-on-main
     title: Only a commit on main can be signed for
-    prose: "Before the approval, `publish.yml` runs a check from `main` that refuses a run whose commit `main` does not hold, whose tag differs from the image tag, or that another repository started. The rules on `main` admit a commit only through a pull request that passed its checks, and ask for an approval that an administrator can bypass. So write access alone, with any tag, never reaches the identity that verification checks. `task init-release` also refuses while the repository has a tag named `main`, which could stand in for the branch in the call."
+    prose: "Before the approval, `publish.yml` runs a check from `main` that refuses a run whose commit `main` never pointed at, a commit inside a merged branch included, whose tag differs from the image tag, or that another repository started. `main` moves only by merging a pull request, and its rules ask for an approval that an administrator can bypass. So write access alone, with any tag, never reaches the identity that verification checks. `task init-release` also refuses while the repository has a tag named `main`, which could stand in for the branch in the call."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a

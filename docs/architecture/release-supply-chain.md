@@ -93,17 +93,18 @@ edited copy on a branch or a tag signs under another name and fails.
 
 Before the environment is asked, `publish.yml` checks who called it.
 [`publish-guard.sh`](../../scripts/publish-guard.sh), run from `main`, refuses a run unless `main`
-already holds the tagged commit, the tag matches the image tag, and the run belongs to this
-repository. So a tag on a commit that nobody merged never reaches the approval, and the workflow
-files and scripts of any run that does have been through a pull request. The rules on `main` let
-nobody push to it directly, and ask for an approval that an administrator can bypass.
+has pointed at the tagged commit, the tag matches the image tag, and the run belongs to this
+repository. So a tag on a commit that nobody merged never reaches the approval, nor does one on a
+commit inside a merged branch, and the workflow files and scripts of any run that does have been
+through a pull request. The rules on `main` let nobody push to it directly, and ask for an approval
+that an administrator can bypass.
 
 Three limits remain. An administrator's credential passes all of this. Write access can still push
 an unsigned image to the registry, or edit the text of a Release, and only an operator who runs the
 verify command would notice. And GitHub documents that a called job may name an environment, and
 that a job waits for the environment it names, but Écluse has not yet watched the two together. The
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
-that starts without waiting.
+that starts without waiting, and to rehearse once before the next tag.
 
 The environment carries no secrets and no variables, and needs none. The only credential a publish
 uses is the ephemeral `GITHUB_TOKEN` that GitHub issues to the job. There is no registry password to

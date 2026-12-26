@@ -79,9 +79,8 @@ from `release-build.yml` (amd64 and arm64, image plus SBOM each). `publish.yml` 
 `release` environment gate: a 72-hour wait timer with self-review prevented. That pause is a
 designed control against stolen-credential tag pushes, not a misconfiguration.
 
-**On the first release since `publish.yml` became a file of its own, watch for that stop.** If
-`publish` starts without showing Waiting, cancel the run at once: the environment then does not hold
-a called job, and the split must be undone before a release.
+If `publish` ever starts without showing Waiting, cancel the run at once: the environment then does
+not hold the called job, and no release should go out until it does.
 
 **Release the gate with the admin bypass on the pending deployment.** Open the run page when
 `publish` shows Waiting; an administrator sees the bypass on the pending deployment. Never zero
@@ -167,7 +166,8 @@ the usable retraction path.
 | Wrong commit tagged, not pushed | `git tag -d`, re-tag. This is why step 2 verifies first. |
 | Wrong commit tagged and pushed | Ship the next patch version, or deliberately edit the ruleset. |
 | `publish` stops because the tag resolves to another index | Nothing was signed, and the image tag is used up. Find out what the registry served under it, then ship the next patch version. |
-| `authorize` refuses the commit | Nothing published. The tag is on a commit that `main` does not hold. Merge it, then cut the next patch version. |
+| `init-release` finds a tag named `main` on origin | The `Tag Integrity` ruleset blocks its deletion. Edit the ruleset, delete the tag, restore the ruleset the same day, and find out who pushed it. |
+| `authorize` refuses the commit | Nothing published. `main` never pointed at the tagged commit. Merge it, then cut the next patch version. |
 | Published image is broken | The image tag is immutable too. Ship the next patch version; delete or mark the Release. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 
@@ -185,3 +185,8 @@ gh workflow run release.yml -f tag=<never-pushed-rc-tag>
 Use a tag string never pushed before: GHCR's immutable tags refuse reuse. Note that a PUSHED
 `v*-rc.*` tag does cut a prerelease Release; only the dispatch path skips it. A rehearsal's
 attestation names `main` as its source, so the published verify command rejects it.
+
+**Rehearse once after `publish.yml` or the `release` environment changes, before the next tag.** A
+pushed tag cannot be taken back, and only a run shows that the environment holds the called job.
+Dispatch it, wait until `publish` shows Waiting, then cancel the run. Nothing is signed or pushed,
+and the tag string stays free.

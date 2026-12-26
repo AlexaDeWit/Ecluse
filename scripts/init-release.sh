@@ -83,7 +83,7 @@ fi
 # release.yml calls publish.yml@main. A tag of that name could be taken for the branch, and the
 # release would then run and sign with whatever the tag holds.
 if on_origin main; then
-  die "origin has a tag named 'main', which can stand in for the branch in release.yml. Remove it first"
+  die "origin has a tag named 'main', which can stand in for the branch in release.yml. See runbooks/release.md step 7"
 fi
 
 # Findings arrive with disclosure, not with a change, so they never gate CI. This is the one

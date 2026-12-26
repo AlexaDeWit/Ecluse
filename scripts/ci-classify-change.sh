@@ -18,7 +18,7 @@ source_path='^(src|core|runtime|app|gen|manifest|site|test|bench|acceptance|conf
 source_path="$source_path"'|^(\.hlint\.yaml|\.stan\.toml|fourmolu\.yaml|weeder\.toml|codecov\.yml)$'
 
 # Script tests, and scripts that release.yml, release-build.yml, the dry-run jobs, and the
-# Taskfiles' top-level vars never run. A new script runs the dry-run until it is listed here.
+# Taskfiles' top-level vars never run. publish-guard runs only on a release. A new script runs the dry-run until it is listed here.
 tool_scripts=(
   artifact-invalidate artifact-lock ci-gate-verdict ci-runner-policy coverage coverage-tix
   docker-image-config docker-prepull docs-open gen-bench-corpus gen-version-fixtures init-release

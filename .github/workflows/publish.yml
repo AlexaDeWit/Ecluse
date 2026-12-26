@@ -18,7 +18,7 @@ permissions:
 jobs:
   # The caller is not trusted yet, so this runs the guard from `main` and nothing from the tag.
   authorize:
-    name: Check that main holds the release commit
+    name: Check that the release commit is on main
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:

@@ -171,5 +171,13 @@
       matchManagers: ["github-actions"],
       semanticCommitType: "ci",
     },
+
+    // release.yml calls publish.yml at `main` on purpose: verification accepts that
+    // branch name in the signature. A pin to a commit would make every release fail it.
+    {
+      matchManagers: ["github-actions"],
+      matchDepNames: ["AlexaDeWit/Ecluse"],
+      enabled: false,
+    },
   ],
 }
