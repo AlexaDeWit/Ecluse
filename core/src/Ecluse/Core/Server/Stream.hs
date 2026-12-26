@@ -29,10 +29,10 @@ import Network.HTTP.Types (ResponseHeaders, Status, statusCode, statusIsSuccessf
 import Network.Wai (StreamingBody)
 import UnliftIO.Exception (finally, mask, throwIO, try, tryAny)
 
-import Ecluse.Core.Fault (RetryAfter, TransportFault, renderTransportFault)
-import Ecluse.Core.Fault.Http (classifyTransport)
+import Ecluse.Core.Fault (RetryAfter, TransportCause (TransportProtocol), TransportFault, renderTransportFault, transportFault)
+import Ecluse.Core.Fault.Http (classifyTransport, displayFaultT)
 import Ecluse.Core.Fault.RetryAfter (responseRetryAfter)
-import Ecluse.Core.Registry (FetchFault (FetchCooldown))
+import Ecluse.Core.Registry (FetchFault (FetchCooldown, FetchTransport))
 import Ecluse.Core.Registry.Exchange (drainUnread)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreUnreachable), storeClient, storeFailed, storeHeaders, storeRead)
@@ -66,8 +66,10 @@ data UpstreamResult a
       UpstreamRejected Status (Maybe RetryAfter)
     | -- | The registry sent the read to its file store, which answered a status the caller did not accept. It settles neither access nor absence.
       UpstreamStoreRejected Status (Maybe RetryAfter)
+    | -- | The registry sent the read to its file store, which could not be reached. The store's own report names it.
+      UpstreamStoreUnreachable TransportFault
     | -- | The upstream connection failed before a response was available.
-      UpstreamTransportFailure
+      UpstreamTransportFailure TransportFault
     | -- | Public admission refused the exchange before opening a connection.
       UpstreamCooling RetryAfter
     deriving stock (Eq, Show)
@@ -82,7 +84,7 @@ instance Exception UpstreamBodyFailed where
 -- | Relay accepted responses under the read's public admission, preserving pre-commit misses and propagating failures after the commit.
 withUpstreamResultUsing :: ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (UpstreamResult (verdict, response))
 withUpstreamResultUsing control client progress request body accept relay respond =
-    either absurd id <$> exchange (\_ _ -> pure Nothing) (const pass) control client progress request body accept relay respond
+    either absurd id <$> exchange (\_ _ -> pure Nothing) control client progress request body accept relay respond
 
 {- | 'withUpstreamResultUsing' for a private read, following one redirect to the registry's file store. The first response is closed
 before the store is asked, and the store's own redirect is a rejection.
@@ -98,22 +100,21 @@ withStoredResult ::
     RelayResponder response ->
     IO (UpstreamResult (verdict, response))
 withStoredResult store client progress request body accept relay respond =
-    exchange (storeRead store) (const pass) Uncontrolled client progress request body accept relay respond >>= \case
+    exchange (storeRead store) Uncontrolled client progress request body accept relay respond >>= \case
         Right result -> pure result
         Left stored -> do
-            let unreachable = storeFailed store stored . StoreUnreachable
-            answered <- exchange (\_ _ -> pure Nothing) unreachable Uncontrolled (storeClient client) progress stored body served (\status -> relay status . storeHeaders) respond
+            answered <- exchange (\_ _ -> pure Nothing) Uncontrolled (storeClient client) progress stored body served (\status -> relay status . storeHeaders) respond
             settled stored (either absurd id answered)
   where
     served status = statusIsSuccessful status || isNotModified status
     settled stored = \case
         UpstreamRejected status retry -> UpstreamStoreRejected status retry <$ storeFailed store stored (StoreAnswered (statusCode status))
+        UpstreamTransportFailure fault -> UpstreamStoreUnreachable fault <$ storeFailed store stored (StoreUnreachable fault)
         result -> pure result
 
--- One exchange, or the diversion its status and headers ask for, decided before any response is committed. The second
--- callback hears why no response was opened. A diverted answer is drained, so its connection serves the next read.
-exchange :: (Status -> ResponseHeaders -> IO (Maybe diverted)) -> (TransportFault -> IO ()) -> ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (Either diverted (UpstreamResult (verdict, response)))
-exchange divert unopened control client progress request body accept relay respond = do
+-- One exchange, or the diversion its status and headers ask for, decided before any response is committed. A diverted answer is drained, so its connection serves the next read.
+exchange :: (Status -> ResponseHeaders -> IO (Maybe diverted)) -> ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (Either diverted (UpstreamResult (verdict, response)))
+exchange divert control client progress request body accept relay respond = do
     opened <- newIORef False
     result <- tryAny $ withReadControl control request $ \observed recordHeaders ->
         mask $ \restore -> do
@@ -121,9 +122,10 @@ exchange divert unopened control client progress request body accept relay respo
             writeIORef opened True
             restore (recordHeaders (responseStatus upstream) (responseHeaders upstream) >> answerOrDivert upstream) `finally` responseClose upstream
     case result of
-        Left fault -> readIORef opened >>= \hasResponse -> if hasResponse then throwIO fault else Right UpstreamTransportFailure <$ traverse_ (unopened . classifyTransport) (fromException fault)
+        Left fault -> readIORef opened >>= \hasResponse -> if hasResponse then throwIO fault else pure (Right (UpstreamTransportFailure (unopenedFault fault)))
         Right (Left (FetchCooldown retry)) -> pure (Right (UpstreamCooling retry))
-        Right (Left _) -> pure (Right UpstreamTransportFailure)
+        Right (Left (FetchTransport fault)) -> pure (Right (UpstreamTransportFailure fault))
+        Right (Left _) -> pure (Right (UpstreamTransportFailure (transportFault TransportProtocol "the address names no host and port to dial")))
         Right (Right received) -> pure received
   where
     answerOrDivert upstream =
@@ -146,6 +148,10 @@ exchange divert unopened control client progress request body accept relay respo
         pump write flush =
             try (watchedRaising (ecDeadlines client) progress (\watch -> pumpBody (meteredReader watch (brRead (HTTP.responseBody upstream))) write flush))
                 >>= either (throwIO . UpstreamBodyFailed . classifyTransport) pure
+
+-- A client failure keeps its typed cause. Anything else raised before a response opened is named by its own text.
+unopenedFault :: SomeException -> TransportFault
+unopenedFault fault = maybe (transportFault TransportProtocol (displayFaultT fault)) classifyTransport (fromException fault)
 
 -- | Pump chunks with one opening flush. An empty chunk marks the end of the body.
 pumpBody :: BodyReader -> (Builder -> IO ()) -> IO () -> IO ()

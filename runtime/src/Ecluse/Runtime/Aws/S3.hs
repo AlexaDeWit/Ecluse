@@ -16,10 +16,11 @@ import Amazonka qualified as AWS
 import Amazonka.S3 qualified as S3
 
 import Ecluse.Runtime.Aws.Env (AwsEndpoint, newAwsEnv)
+import Ecluse.Runtime.Aws.Identity (RefreshReport)
 
 -- | Build an env for S3 under an optional endpoint override. 'Nothing' keeps @amazonka@'s default endpoint resolution.
-buildS3Env :: Maybe AwsEndpoint -> IO AWS.Env
-buildS3Env mEndpoint = newAwsEnv Nothing mEndpoint pathAddressedS3
+buildS3Env :: RefreshReport -> Maybe AwsEndpoint -> IO AWS.Env
+buildS3Env report mEndpoint = newAwsEnv report Nothing mEndpoint pathAddressedS3
 
 -- Path-addressing style, which only takes effect under an override: an emulator or VPC
 -- endpoint has no virtual-host DNS for the bucket.

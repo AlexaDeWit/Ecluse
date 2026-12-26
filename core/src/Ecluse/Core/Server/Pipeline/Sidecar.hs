@@ -33,7 +33,7 @@ import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadUna
 import Ecluse.Core.Server.Pipeline.Shared
 import Ecluse.Core.Server.Pipeline.Tarball.Private (privateMetadataMiss, privateReadFailure)
 import Ecluse.Core.Server.Pipeline.Tarball.Refusal (artifactError, privateMissRefusal, privateReadRefusal, publicReadRefusal, upstreamUnavailable, versionAbsent)
-import Ecluse.Core.Server.Pipeline.Tarball.Relay (ArtifactServe (..), privateArtifactResponder, relayPrivateResult, relayPublicResult, relayUnjudged, withMethod, withValidators)
+import Ecluse.Core.Server.Pipeline.Tarball.Relay (ArtifactServe (..), observeRelayFailure, privateArtifactResponder, relayPrivateResult, relayPublicResult, relayUnjudged, withMethod, withValidators)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballReplies (..), relayResponder)
 import Ecluse.Core.Server.Response (ServeDecision, mkRefusal)
 import Ecluse.Core.Server.Route (isHead)
@@ -154,7 +154,8 @@ servePrivate ctx = \case
                 | status == status404 -> fromCopiedRelease copy
                 | otherwise -> readFailed (statusReadFailure (statusCode status) retry)
             UpstreamStoreRejected status retry -> readFailed (statusReadFailure (statusCode status) retry)
-            UpstreamTransportFailure -> readFailed (ReadUnavailable Nothing)
+            UpstreamStoreUnreachable _ -> readFailed (ReadUnavailable Nothing)
+            UpstreamTransportFailure _ -> readFailed (ReadUnavailable Nothing)
             UpstreamCooling retry -> answerError ctx (upstreamCooling retry)
   where
     -- Only the release these files were copied from may answer for a private one.
@@ -185,16 +186,22 @@ servePublic ctx = \case
 -- A private authorisation failure is a denial. Any other relayed answer admits the companion.
 relayPrivate :: ArtifactRequest response -> HTTP.Request -> Handler (UpstreamResult ((), (Metric.Decision, ResponseReceived)))
 relayPrivate ctx request =
-    relayPrivateResult (arDeps ctx) (arValidators ctx) (arMode ctx) (srPrivateClient (arRuntime ctx)) request $
+    observingFailure ctx Metric.Private request . relayPrivateResult (arDeps ctx) (arValidators ctx) (arMode ctx) (srPrivateClient (arRuntime ctx)) request $
         privateArtifactResponder (const ((Metric.Deny,) <$> arRespond ctx (privateRefusal ctx))) (Metric.Admit,) (relayResponder (arReplies ctx) (arRespond ctx))
 
 relayPublic :: ArtifactRequest response -> HTTP.Request -> Handler (UpstreamResult ((), (Metric.Decision, ResponseReceived)))
 relayPublic ctx request =
-    liftIO $
+    observingFailure ctx Metric.Public request . liftIO $
         relayPublicResult (srPublicControl (arRuntime ctx)) PublicRead.Companion (arMode ctx) (srPublicClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) shaped (const True) relayUnjudged $
             relayResponder (arReplies ctx) (fmap (Metric.Admit,) . arRespond ctx)
   where
     shaped = withValidators (arValidators ctx) (withMethod (arMode ctx) request)
+
+-- A companion read that relays nothing is reported as its artifact's would be.
+observingFailure :: ArtifactRequest response -> Metric.Upstream -> HTTP.Request -> Handler (UpstreamResult a) -> Handler (UpstreamResult a)
+observingFailure ctx upstream request relay = do
+    result <- relay
+    result <$ observeRelayFailure (srMetrics (arRuntime ctx)) upstream (arPackage ctx) (arVersion ctx) request result
 
 recordRelayed :: ArtifactRequest response -> (Metric.Decision, ResponseReceived) -> Handler ResponseReceived
 recordRelayed ctx (decision, received) = do

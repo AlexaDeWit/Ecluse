@@ -244,7 +244,7 @@ withServicePlan role environment logEnv telemetry use = withSweeper $ \deadlines
             deadlines
             mountBindingFor
             (\_ _ _ -> pure noMirrorQueue)
-            initTargetCredentialProviders
+            (initTargetCredentialProviders (const pass))
             StoreBuilds
                 { sbDeleting = \_ _ _ -> fakeMaintenance <$> newFakeStore defaultFakeStoreConfig
                 , sbObserving = \_ _ _ -> fakeObservation <$> newFakeStore defaultFakeStoreConfig

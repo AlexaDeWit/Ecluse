@@ -27,14 +27,18 @@ module Ecluse.Core.Server.Pipeline.Tarball.Relay (
     RelayVerdict (..),
     relayVerdict,
     observeRelayAnomaly,
+
+    -- * A read that relayed nothing
+    observeRelayFailure,
 ) where
 
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (RequestHeaders, ResponseHeaders, Status, hContentType, methodHead, statusCode, statusIsSuccessful)
+import Network.HTTP.Types (RequestHeaders, ResponseHeaders, Status, hContentType, methodHead, status404, statusCode, statusIsSuccessful)
 
 import Data.ByteString qualified as BS
 import Data.Text qualified as T
-import Ecluse.Core.Fault (renderTransportFault)
+import Ecluse.Core.Fault (TransportFault (tfCause, tfDetail), renderTransportFault)
+import Ecluse.Core.Fault.Http (hostPortLabel)
 import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Registry (isAuthorisationFailure)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
@@ -43,13 +47,14 @@ import Ecluse.Core.Registry.Public (PublicControl, ReadControl (Controlled))
 import Ecluse.Core.Security (AllowedHostPorts, HostPort (HostPort), Limits (progressFloor), ProgressFloor, thgPrivateHostPort)
 import Ecluse.Core.Server.Conditional (isNotModified)
 import Ecluse.Core.Server.Context (Handler, PackumentDeps (pdEgressUrl, pdLimits), pdPrivateFileStore, pdTarballHostGate)
+import Ecluse.Core.Server.Metadata (transportErrorCause)
 import Ecluse.Core.Server.Pipeline.Internal (pipelineModule)
-import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamBody (NoBody, StreamBody), UpstreamResult, withStoredResult, withUpstreamResultUsing)
+import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamBody (NoBody, StreamBody), UpstreamResult (..), withStoredResult, withUpstreamResultUsing)
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
-import Ecluse.Core.Telemetry.Record (MetricsPort (mpPublicRelayAnomaly))
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpPublicRelayAnomaly, mpUpstreamFetchError))
 import Ecluse.Core.Telemetry.Upstream (PublicReadKind)
 import Ecluse.Core.Version (Version, renderVersion)
-import Katip (KatipContext, Severity (WarningS), katipAddContext, logFM, ls, sl)
+import Katip (KatipContext, Severity (WarningS), SimpleLogPayload, katipAddContext, logFM, ls, sl)
 import UnliftIO (withRunInIO)
 
 -- | The artifact method and whether a public admit enqueues a mirror job.
@@ -185,3 +190,33 @@ observeRelayAnomaly metrics name version = \case
         sl "module" pipelineModule
             <> sl "package" (renderPackageName name)
             <> sl "version" (renderVersion version)
+
+{- | Count a file read that relayed no answer, and warn with the host it went to. The caller answers the client. A 404 is
+an absence, and a cooling host has already been reported. The file store's own failures warn where they are seen.
+-}
+observeRelayFailure :: forall m a. (KatipContext m) => MetricsPort -> Metric.Upstream -> PackageName -> Version -> HTTP.Request -> UpstreamResult a -> m ()
+observeRelayFailure metrics upstream name version request = \case
+    UpstreamRelayed _ -> pass
+    UpstreamCooling _ -> pass
+    UpstreamRejected status _
+        | status == status404 -> pass
+        | otherwise -> do
+            count Metric.UpstreamStatus
+            warn (sl "status" (statusCode status)) "the upstream refused a file read, so the download failed"
+    UpstreamTransportFailure fault -> do
+        count (transportErrorCause (tfCause fault))
+        warn
+            (sl "transportCause" (show (tfCause fault) :: Text) <> sl "transportDetail" (tfDetail fault))
+            "a file read could not reach the upstream, so the download failed"
+    UpstreamStoreRejected _ _ -> count Metric.UpstreamStatus
+    UpstreamStoreUnreachable fault -> count (transportErrorCause (tfCause fault))
+  where
+    count :: Metric.Cause -> m ()
+    count = liftIO . mpUpstreamFetchError metrics upstream
+    warn :: SimpleLogPayload -> Text -> m ()
+    warn detail message = katipAddContext (payload <> detail) (logFM WarningS (ls message))
+    payload =
+        sl "module" pipelineModule
+            <> sl "package" (renderPackageName name)
+            <> sl "version" (renderVersion version)
+            <> sl "upstream" (hostPortLabel (decodeUtf8 (HTTP.host request)) (HTTP.port request))

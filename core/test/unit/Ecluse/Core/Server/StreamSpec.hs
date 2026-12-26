@@ -224,7 +224,7 @@ spec = do
             withStoreAt deadPort $ \reported askAt ->
                 testWithApplication (pure (redirecting deadPort)) $ \registryPort -> do
                     resp <- askAt registryPort
-                    responseBody resp `shouldBe` "TRANSPORT-FAILURE"
+                    responseBody resp `shouldBe` "STORE-UNREACHABLE"
                     readIORef reported >>= \case
                         [(host, StoreUnreachable fault)] -> do
                             (host, tfCause fault) `shouldBe` ("localhost:" <> show deadPort, TransportUnreachable)
@@ -355,7 +355,8 @@ answerOutcome respond = \case
     UpstreamRelayed (_, received) -> pure received
     UpstreamRejected status _ -> respond (responseLBS status [] "REJECTED")
     UpstreamStoreRejected status _ -> respond (responseLBS status [] "STORE-REJECTED")
-    UpstreamTransportFailure -> respond (responseLBS status502 [] "TRANSPORT-FAILURE")
+    UpstreamTransportFailure _ -> respond (responseLBS status502 [] "TRANSPORT-FAILURE")
+    UpstreamStoreUnreachable _ -> respond (responseLBS status502 [] "STORE-UNREACHABLE")
     UpstreamCooling (RetryAfter seconds) -> respond (responseLBS status503 [("Retry-After", show seconds)] "COOLDOWN")
 
 writeChunks :: (Builder -> IO ()) -> IO () -> [ByteString] -> IO ()

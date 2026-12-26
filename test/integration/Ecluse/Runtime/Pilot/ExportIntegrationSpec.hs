@@ -270,7 +270,7 @@ beforeEachRequest observe env =
 
 consumerFor :: Store -> Ecosystem -> FilePath -> IO SyncEnv
 consumerFor store eco dir = do
-    source <- newS3CveSource (Just (stEndpoint store))
+    source <- newS3CveSource (const pass) (Just (stEndpoint store))
     slot <- newCveSlot
     pure (SyncEnv (s3CveFetchFor source (bucketOf store) (stKey store) (512 * 1024 * 1024)) eco EpssRequired (dir </> "consumer.db") slot ("s3://" <> bucketOf store))
 
@@ -294,7 +294,7 @@ withS3AdvisoryDriver use container =
         mkDbWithWrongEpoch badPath
         bytes <- readFileBS goodPath
         slot <- newCveSlot
-        source <- newS3CveSource (Just (stEndpoint store))
+        source <- newS3CveSource (const pass) (Just (stEndpoint store))
         let env =
                 SyncEnv
                     { syncFetch = s3CveFetchFor source (bucketOf contract) (stKey contract) (512 * 1024 * 1024)
@@ -317,7 +317,7 @@ createdBucket container url = do
     -- The override is the ambient AWS_ENDPOINT_URL a released image carries, resolved
     -- through the same parser the boot uses.
     endpoint <- either (const (fail ("ExportIntegrationSpec: unparseable endpoint for " <> toString host))) pure (parseEndpointUrl endpointUrl)
-    base <- buildS3Env (Just endpoint)
+    base <- buildS3Env (const pass) (Just endpoint)
     let regioned = base{AWS.region = AWS.Region' "us-east-1"}
     -- The readiness wait only proves the port accepts connections, so the S3 gateway may
     -- still be warming when the first CreateBucket lands.

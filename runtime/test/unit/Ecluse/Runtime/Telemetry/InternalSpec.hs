@@ -6,6 +6,7 @@
 module Ecluse.Runtime.Telemetry.InternalSpec (spec) where
 
 import Control.Exception qualified as Exception
+import Katip (Severity (WarningS), closeScribes)
 import OpenTelemetry.Attributes (emptyAttributes)
 import OpenTelemetry.Exporter.InMemory.Metric (inMemoryMetricExporter)
 import OpenTelemetry.Exporter.Metric (MetricExporter (..))
@@ -19,17 +20,42 @@ import OpenTelemetry.SDK (OTelSignals (otelLoggerProvider, otelShutdown, otelTra
 import OpenTelemetry.Trace (forceFlushTracerProvider, getGlobalTracerProvider, setGlobalTracerProvider)
 import System.Timeout qualified as Timeout
 import Test.Hspec
+import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (bracket, finally, throwIO, tryAny)
 import UnliftIO.MVar (isEmptyMVar)
 
 import Ecluse.Runtime.Telemetry.Batched (batchMeterProvider)
-import Ecluse.Runtime.Telemetry.Internal (initializeMeterWorkers, initializeObservedOpenTelemetryWith)
+import Ecluse.Runtime.Telemetry.Internal (initializeMeterWorkers, initializeObservedOpenTelemetryWith, shutdownWithin)
 import Ecluse.Runtime.Test.Telemetry (sumPointsIn)
 import Ecluse.Test.Env (withEnvVars)
-import Ecluse.Test.Log (newTestLogEnv)
+import Ecluse.Test.Log (memorySeverityLogEnv, newTestLogEnv)
 
 spec :: Spec
-spec = describe "provider acquisition" $ do
+spec = do
+    shutdownSpec
+    acquisitionSpec
+
+-- | The bracket's release cannot be interrupted, so the bound has to hold from inside one.
+shutdownSpec :: Spec
+shutdownSpec = describe "shutdownWithin" $ do
+    it "abandons a shutdown that never returns, with a warning, from an uninterruptible release" $ do
+        (logEnv, readLines) <- memorySeverityLogEnv
+        blocked <- newEmptyMVar
+        Timeout.timeout 5_000_000 (Exception.uninterruptibleMask_ (shutdownWithin logEnv 100_000 (takeMVar blocked))) `shouldReturn` Just ()
+        putMVar blocked ()
+        void (closeScribes logEnv)
+        map fst <$> readLines `shouldReturn` [WarningS]
+
+    it "waits for a shutdown that finishes in time, and says nothing" $ do
+        (logEnv, readLines) <- memorySeverityLogEnv
+        finished <- newIORef False
+        shutdownWithin logEnv 5_000_000 (threadDelay 50_000 >> writeIORef finished True)
+        readIORef finished `shouldReturn` True
+        void (closeScribes logEnv)
+        readLines `shouldReturn` []
+
+acquisitionSpec :: Spec
+acquisitionSpec = describe "provider acquisition" $ do
     it "shuts down an acquired batched meter and restores globals after logger failure" $
         bracket getGlobalTextMapPropagator setGlobalTextMapPropagator $ \_ -> do
             setGlobalTextMapPropagator mempty{propagatorFields = ["ecluse-test-propagator"]}

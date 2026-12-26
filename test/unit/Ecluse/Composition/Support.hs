@@ -325,13 +325,13 @@ expectValidated config =
 expectProviders :: Config -> IO CredentialProviders
 expectProviders config = do
     plan <- expectValidated config
-    initCredentialProviders initTargetCredentialProviders (const (const noCredentialReporters)) (map vmMount (vpMounts plan))
+    initCredentialProviders (initTargetCredentialProviders (const pass)) (const (const noCredentialReporters)) (map vmMount (vpMounts plan))
         >>= either (\errs -> fail ("provider init failed: " <> show errs)) pure
 
 -- | Mints each slot a static token that spells the slot, so a store's ports show which credential reached it.
 slotCredentials :: BuildCredentials
 slotCredentials reportersFor targets =
-    initTargetCredentialProviders reportersFor [(slot, BackendRegistry (mkSecret (show slot))) | (slot, _) <- targets]
+    initTargetCredentialProviders (const pass) reportersFor [(slot, BackendRegistry (mkSecret (show slot))) | (slot, _) <- targets]
 
 -- | Build a 'Config' from an env and an optional document, failing the test on a policy error.
 expectConfig :: [(String, String)] -> Maybe ByteString -> IO Config

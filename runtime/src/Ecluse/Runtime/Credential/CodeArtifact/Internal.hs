@@ -32,6 +32,7 @@ import Ecluse.Core.Credential.Refresh (
  )
 import Ecluse.Runtime.Aws.Env (newAwsEnv)
 import Ecluse.Runtime.Aws.Fault (retypeAmazonkaEscapes, sendRaising)
+import Ecluse.Runtime.Aws.Identity (RefreshReport)
 
 -- @GetAuthorizationToken@ answered without a token.
 data CodeArtifactMintError = AuthorizationTokenMissing
@@ -53,11 +54,11 @@ data CodeArtifactConfig = CodeArtifactConfig
     deriving stock (Eq, Ord, Show)
 
 -- | A refreshing provider over CodeArtifact @GetAuthorizationToken@. It mints once at construction, so a misconfiguration fails there, not on the first mirror write.
-newCodeArtifactProvider :: CredentialReporters -> CodeArtifactConfig -> IO CredentialProvider
-newCodeArtifactProvider reporters cfg =
+newCodeArtifactProvider :: RefreshReport -> CredentialReporters -> CodeArtifactConfig -> IO CredentialProvider
+newCodeArtifactProvider report reporters cfg =
     -- No region here: 'providerForEnv' scopes the env it is handed, so a test can supply
     -- its own env and get the same scoping.
-    newAwsEnv Nothing Nothing CAT.defaultService >>= \env -> providerForEnv reporters env cfg
+    newAwsEnv report Nothing Nothing CAT.defaultService >>= \env -> providerForEnv reporters env cfg
 
 -- | 'newCodeArtifactProvider' over a caller's @amazonka@ env, so a test can drive the mint against a stub endpoint.
 providerForEnv :: CredentialReporters -> AWS.Env -> CodeArtifactConfig -> IO CredentialProvider

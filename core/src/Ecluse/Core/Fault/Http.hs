@@ -6,7 +6,7 @@
 Client exceptions become "Ecluse.Core.Fault" values at the adapter boundary. Neither a value nor
 its rendering carries the request or the response: a header, a query a redirect reached, or a
 cookie can carry a credential. Every manager the roles build starts from 'typedTlsManagerSettings',
-so a failed body read raises a client exception too.
+or from the floored settings over it, so a failed body read raises a client exception too.
 -}
 module Ecluse.Core.Fault.Http (
     classifyTransport,

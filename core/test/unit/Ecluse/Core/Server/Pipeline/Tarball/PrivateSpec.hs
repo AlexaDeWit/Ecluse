@@ -33,6 +33,7 @@ import Ecluse.Core.Server.Pipeline.Tarball.Private (privateMetadataMiss)
 import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit, NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics (Decision (Deny, Unavailable))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpUpstreamFetchError))
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Package (leftpadName, npmVersion, requestsName, unsafeFilename)
 import Ecluse.Test.Port (noopMetricsPort, recordingDenials, recordingMetricsPort)
@@ -163,6 +164,17 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
                         statusCode (simpleStatus response) `shouldBe` expectedStatus
             decisions `shouldReturn` [decision, decision]
             denials `shouldReturn` counted <> counted
+
+    it "counts a failed private artifact and companion read as upstream errors, and an absent one as none" $ withSweeper $ \deadlines -> do
+        failures <- newIORef []
+        rt <- testServeRuntime deadlines noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' failures (<> [(upstream, cause)])}
+        testWithApplication (pure (pypiPublicAppWith True status200)) $ \publicPort -> do
+            let fetched app file = testWithApplication (pure app) $ \privatePort ->
+                    void (fetchPypiPath rt (pypiPrivateDeps privatePort publicPort) methodGet file [])
+            fetched (pypiPrivateApp status500) "requests-1.0.0.tar.gz"
+            fetched (pypiPrivateCompanionApp status500) "requests-1.0.0.tar.gz.metadata"
+            fetched (pypiPrivateCompanionApp status404) "requests-1.0.0.tar.gz.metadata"
+        readIORef failures `shouldReturn` replicate 2 (Metric.Private, Metric.UpstreamStatus)
 
     for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Absent, absent)] $ \(file, expectedStatus, decision, counted) ->
         it ("records one decision per request for the public companion " <> toString file) $ withSweeper $ \deadlines -> do

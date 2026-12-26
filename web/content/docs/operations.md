@@ -111,8 +111,9 @@ inside a part gets `400` too. Mirror, Pilot, and Dredger expose their health pro
 
 ## Graceful shutdown and pod drain
 
-On `SIGTERM`/`SIGINT` Écluse drains in-flight work rather than dropping it. Every role drains the
-same way, Mirror, Pilot, and the Dredger included:
+On `SIGTERM`/`SIGINT` Écluse drains in-flight HTTP requests rather than dropping them, in every
+role. Background work stops at once: SQS delivers an unfinished mirror job again when its lease
+ends, and the Dredger's next cycle covers what a stopped one left.
 
 1. Écluse closes its listening socket, so every new connection is refused. That includes the health
    probes: `/readyz` and `/livez` fail by refusal, not by a `503`.
@@ -123,6 +124,7 @@ same way, Mirror, Pilot, and the Dredger included:
 
 `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT` bounds the drain at 30 seconds by default. **Set the
 platform's termination grace period above it**, so the orchestrator does not `SIGKILL` mid-drain.
+Leave 5 more seconds with telemetry on, the longest the last export may take.
 On Kubernetes that is `terminationGracePeriodSeconds`. A second signal of the same kind (`SIGTERM`
 after `SIGTERM`, or `SIGINT` after `SIGINT`) hard-stops the process wherever it runs: each signal's
 handler fires once, and the runtime default takes its next delivery. `Ctrl+D` forces the same immediate halt, and that path is armed only when standard

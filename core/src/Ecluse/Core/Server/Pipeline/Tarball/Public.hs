@@ -11,6 +11,7 @@ module Ecluse.Core.Server.Pipeline.Tarball.Public (
     publicArtifactGate,
 ) where
 
+import Network.HTTP.Client qualified as HTTP
 import Network.Wai (ResponseReceived)
 import UnliftIO (withRunInIO)
 
@@ -77,6 +78,7 @@ import Ecluse.Core.Server.Pipeline.Tarball.Relay (
     ArtifactServe (ServeFull, ServeHead),
     RelayVerdict (RelayedArtifact, RelayedNonSuccess, RelayedOddShape),
     observeRelayAnomaly,
+    observeRelayFailure,
     relayJudged,
     relayPublicResult,
     withMethod,
@@ -118,7 +120,11 @@ serveAdmitted ctx advisoryEtag artifact skipped = do
     liftIO (mpServeDecision metrics Metric.Admit)
     logSkippedChecksOnce (pdNoteAdmission (arDeps ctx)) (arPackage ctx) (renderVersion (arVersion ctx)) advisoryEtag skipped
     withRunInIO $ \runInIO ->
-        streamPublicArtifact ctx artifact (runInIO . observeRelayAnomaly metrics (arPackage ctx) (arVersion ctx))
+        streamPublicArtifact
+            ctx
+            artifact
+            (runInIO . observeRelayAnomaly metrics (arPackage ctx) (arVersion ctx))
+            (\request -> runInIO . observeRelayFailure metrics Metric.Public (arPackage ctx) (arVersion ctx) request)
 
 refusePublic :: ArtifactRequest response -> Maybe DbEtag -> ServeDecision -> Handler ResponseReceived
 refusePublic ctx advisoryEtag decision = do
@@ -189,13 +195,17 @@ streamPublicArtifact ::
     Artifact ->
     -- | Observe the relay verdict (the anomaly log line and metric).
     (RelayVerdict -> IO ()) ->
+    -- | Observe a read that relayed nothing (its log line and metric).
+    (HTTP.Request -> UpstreamResult (RelayVerdict, ResponseReceived) -> IO ()) ->
     IO ResponseReceived
-streamPublicArtifact ctx artifact observeVerdict
+streamPublicArtifact ctx artifact observeVerdict observeFailure
     | not hostHonoured = respond (crossHostRefused replies)
     | otherwise = case publicRequest of
         Left _ -> respond (internalArtifactError replies)
-        Right req ->
-            relayPublicResult (srPublicControl (arRuntime ctx)) PublicRead.Artifact (arMode ctx) (srPublicClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) req (const True) relayJudged (relayResponder replies respond) >>= \case
+        Right req -> do
+            result <- relayPublicResult (srPublicControl (arRuntime ctx)) PublicRead.Artifact (arMode ctx) (srPublicClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) req (const True) relayJudged (relayResponder replies respond)
+            observeFailure req result
+            case result of
                 UpstreamRelayed (verdict, received) -> do
                     observeVerdict verdict
                     mirrorOnAdmit ctx artifact verdict

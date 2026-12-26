@@ -35,6 +35,7 @@ import Ecluse.Internal (ProcessOutcome (ServiceExited, ShutdownRequested), exitC
 import Ecluse.Mirror
 import Ecluse.Pilot
 import Ecluse.Proxy
+import Ecluse.Runtime.Aws.Identity (logRefreshFaults)
 import Ecluse.Runtime.Telemetry.Tracing (tracingPortOf)
 import Ecluse.Service
 
@@ -78,7 +79,7 @@ startPlannedRole resolveAdapter dredgerOptions bootEnv = do
             (beDeadlines bootEnv)
             resolveAdapter
             buildMirrorQueue
-            initTargetCredentialProviders
+            (initTargetCredentialProviders (logRefreshFaults (beLogEnv bootEnv)))
             storeBuilds
             (beBootPlan bootEnv)
     -- A finding about a configuration that will not start is still one its operator must act on,

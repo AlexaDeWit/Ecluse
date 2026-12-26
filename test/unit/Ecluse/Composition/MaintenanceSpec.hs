@@ -284,6 +284,7 @@ anonymousPorts deadlines =
         , spDeadlines = deadlines
         , spCredential = Nothing
         , spBudget = unpacedBudget
+        , spReportRefresh = const pass
         }
 
 unpacedBudget :: BudgetPorts
@@ -311,6 +312,7 @@ planSpec = describe "planStoreMaintenance" $ do
             outcome <-
                 planStoreMaintenance
                     (\_ _ _ -> fakeMaintenance <$> newFakeStore defaultFakeStoreConfig)
+                    (const pass)
                     passthroughTracingPort
                     deadlines
                     userAgent
@@ -327,6 +329,7 @@ planSpec = describe "planStoreMaintenance" $ do
             outcome <-
                 planStoreMaintenance
                     (\_ _ _ -> throwIO NoCredentials)
+                    (const pass)
                     passthroughTracingPort
                     deadlines
                     userAgent

@@ -87,7 +87,7 @@ withProxyRuntime logEnv port handles use = do
     config <- expectConfig vars Nothing
     bootPlan <- expectPlanFor (BootMirrorPipeline ServeOnly) vars Nothing config noCeiling
     withSweeper $ \deadlines -> do
-        (_, outcome) <- planExecutable logEnv passthroughTracingPort deadlines mountBindingFor (\_ _ _ -> pure noMirrorQueue) initTargetCredentialProviders unusedStores bootPlan
+        (_, outcome) <- planExecutable logEnv passthroughTracingPort deadlines mountBindingFor (\_ _ _ -> pure noMirrorQueue) (initTargetCredentialProviders (const pass)) unusedStores bootPlan
         case outcome of
             Right plan
                 | MirrorPipelineWiring mirror <- epRoleWiring plan ->

@@ -85,6 +85,7 @@ import Ecluse.Core.Telemetry.Metrics (BreakerSource (CredentialMint, EffectfulRu
 import Ecluse.Core.Telemetry.Span (TracingPort)
 import Ecluse.Cve.Sync (AdvisoryNeed (AdvisoryNeed, anDatabase, anEcosystem, anEpss, anMaxAge), CveSyncHandle, cveRuleDepsFor, katipOutageReporter, planCveSync)
 import Ecluse.Pilot.Plan (ExportLoopPlan, ExportTarget (ExportTarget, etEcosystem, etEpss), exportLoopPlan)
+import Ecluse.Runtime.Aws.Identity (logRefreshFaults)
 import Ecluse.Runtime.Log (logLine, moduleField)
 import Ecluse.Runtime.Telemetry.Reporters (
     DeferredMetrics,
@@ -234,6 +235,7 @@ planPrunerWiring logEnv tracing deadlines buildCredentials buildStore bootPlan =
     stores <-
         planStoreMaintenance
             buildStore
+            (logRefreshFaults logEnv)
             tracing
             deadlines
             renderedAgent
@@ -245,6 +247,7 @@ planPrunerWiring logEnv tracing deadlines buildCredentials buildStore bootPlan =
         planStoreMaintenanceFor
             PrivateCacheCredential
             buildStore
+            (logRefreshFaults logEnv)
             tracing
             deadlines
             renderedAgent

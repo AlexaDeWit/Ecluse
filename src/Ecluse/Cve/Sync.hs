@@ -68,6 +68,7 @@ import Ecluse.Core.Supervision (
  )
 import Ecluse.Core.Text.Iso8601 (renderIso8601Utc)
 import Ecluse.Runtime.Aws.Env (AwsEndpoint)
+import Ecluse.Runtime.Aws.Identity (logRefreshFaults)
 import Ecluse.Runtime.Cve.Sync (S3CveSource, SyncEnv (..), SyncHooks (SyncHooks, hookFirstSync, hookPushAge), SyncSchedule (SyncSchedule, schedAbsentReport, schedBootBackoff, schedPollDelay), absentReportInterval, bootBackoffDelays, newS3CveSource, runCveSync, s3CveFetchFor)
 import Ecluse.Runtime.Log (logLine, moduleField)
 import Ecluse.Runtime.Telemetry (Telemetry)
@@ -238,7 +239,7 @@ planCveSync logEnv s3Endpoint appCfg needs = case advUrl (cfgAdvisories appCfg) 
         let dataDir = advDataDir (cfgAdvisories appCfg)
         createDirectoryIfMissing True dataDir
         sweepStaleTemps logEnv dataDir
-        cveSource <- newS3CveSource s3Endpoint
+        cveSource <- newS3CveSource (logRefreshFaults logEnv) s3Endpoint
         Map.fromList <$> traverse (cveSyncHandleFor appCfg cveSource store) needs
 
 cveSyncHandleFor :: AppConfig -> S3CveSource -> AdvisoryStoreUrl -> AdvisoryNeed -> IO (Ecosystem, CveSyncHandle)

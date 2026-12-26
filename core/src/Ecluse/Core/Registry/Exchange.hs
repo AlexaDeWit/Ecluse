@@ -54,7 +54,7 @@ import UnliftIO (throwIO, try, tryAny)
 
 import Ecluse.Core.Deadline (Deadlines, timeout)
 import Ecluse.Core.Fault (RetryAfter, TransportCause (TransportTimeout), transportFault)
-import Ecluse.Core.Fault.Http (classifyTransport, typedTlsManagerSettings)
+import Ecluse.Core.Fault.Http (classifyTransport)
 import Ecluse.Core.Fault.RetryAfter (responseRetryAfter)
 import Ecluse.Core.Registry (
     BodyOutcome (SuccessBody, UnreadStatus),
@@ -65,7 +65,7 @@ import Ecluse.Core.Registry (
  )
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreOversized, StoreUnreachable), storeClient, storeFailed, storeRead)
-import Ecluse.Core.Registry.Progress (isProgressFloorFailure, meteredReader, meteredUpload, watched)
+import Ecluse.Core.Registry.Progress (flooredTlsManagerSettings, isProgressFloorFailure, meteredReader, meteredUpload, watched)
 import Ecluse.Core.Registry.Public (ReadControl (Uncontrolled), withReadControl)
 import Ecluse.Core.Registry.ResponseWait (withResponse)
 import Ecluse.Core.Security (
@@ -84,9 +84,9 @@ import Ecluse.Core.Snapshot (ContentDigest, digestFromMutableContext)
 singleAttemptSettings :: ManagerSettings -> ManagerSettings
 singleAttemptSettings settings = settings{managerRetryableException = const False}
 
--- | A 'typedTlsManagerSettings' manager under 'singleAttemptSettings'. @newTlsManagerWith@ would replace its retry check and restore the replay on a reused connection.
+-- | A 'flooredTlsManagerSettings' manager under 'singleAttemptSettings'. @newTlsManagerWith@ would replace its retry check and restore the replay on a reused connection.
 newSingleAttemptManager :: IO Manager
-newSingleAttemptManager = newManager (singleAttemptSettings typedTlsManagerSettings)
+newSingleAttemptManager = newManager (singleAttemptSettings flooredTlsManagerSettings)
 
 -- | Project status, decompressed byte count, and body. Transport failures retain their typed cause.
 boundedExchange :: (Int -> Int -> ByteString -> a) -> ExchangeClient -> ProgressFloor -> BodyLimit -> Request -> IO (Either FetchFault a)

@@ -20,7 +20,7 @@ module Ecluse.Pilot (
 
 import Conduit (MonadResource, runResourceT)
 import Control.Monad.Catch (MonadMask)
-import Katip (KatipContext, LogEnv, Severity (InfoS, WarningS), logFM, ls)
+import Katip (KatipContext, LogEnv, Severity (InfoS, WarningS), getLogEnv, logFM, ls)
 import Network.HTTP.Client (Manager)
 import UnliftIO (MonadUnliftIO)
 import UnliftIO.Async (mapConcurrently_)
@@ -67,6 +67,7 @@ import Ecluse.Pilot.Plan (
  )
 import Ecluse.Runtime.Aws.Env (AwsEndpoint)
 import Ecluse.Runtime.Aws.Fault (retypeAmazonkaEscapes)
+import Ecluse.Runtime.Aws.Identity (logRefreshFaults)
 import Ecluse.Runtime.Aws.S3 (buildS3Env)
 import Ecluse.Runtime.Log (moduleContext)
 import Ecluse.Runtime.Pilot.Export (publishCandidate)
@@ -134,7 +135,8 @@ exportEcosystem metrics feeds target telemetry s3Endpoint advisories store = do
 -- supervision retries it on the cadence and a one-shot run exits non-zero.
 publishToStore :: (MonadUnliftIO m, KatipContext m) => Telemetry -> Maybe AwsEndpoint -> AdvisoriesSettings -> AdvisoryStoreUrl -> Maybe Rebaseline -> OsvCandidate -> m ()
 publishToStore telemetry s3Endpoint advisories store rebaseline candidate = do
-    env <- liftIO (buildS3Env s3Endpoint)
+    logEnv <- getLogEnv
+    env <- liftIO (buildS3Env (logRefreshFaults logEnv) s3Endpoint)
     let (bucket, key) = uploadTarget store (candidateDestination candidate)
     publishCandidate (telemetryTracerProvider telemetry) env (shrinkPolicyOf advisories) (advisoryStoreCapability store) rebaseline bucket key candidate
         >>= either throwIO (const pass)

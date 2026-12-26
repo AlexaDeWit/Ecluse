@@ -81,9 +81,9 @@ spec pool =
                             let endpoint = endpointFor container
                                 endpointUrl = "http://" <> endpointHost endpoint <> ":" <> show (endpointPort endpoint)
                                 bucket = "cve-sync-spec"
-                            awsEnv <- buildS3Env (Just endpoint)
+                            awsEnv <- buildS3Env (const pass) (Just endpoint)
                             createBucketWithRetry awsEnv bucket 30
-                            cveSource <- newS3CveSource (Just endpoint)
+                            cveSource <- newS3CveSource (const pass) (Just endpoint)
 
                             -- One proxy wiring: the slot, the fast-lane policy over it,
                             -- and the sync task polling the (empty) bucket.

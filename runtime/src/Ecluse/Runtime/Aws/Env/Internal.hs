@@ -16,8 +16,9 @@ import Amazonka.Env.Hooks qualified as Hooks
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (HeaderName)
 
-import Ecluse.Core.Fault.Http (typedTlsManagerSettings)
+import Ecluse.Core.Registry.Progress (flooredTlsManagerSettings)
 import Ecluse.Runtime.Aws.Fault (retypeAwsFailure)
+import Ecluse.Runtime.Aws.Identity (RefreshReport, ambientIdentity, keepIdentity)
 
 -- | Disable SDK retries without changing the caller's HTTP manager or hooks.
 singleAttemptEnv :: AWS.Env -> AWS.Env
@@ -34,14 +35,17 @@ data AwsEndpoint = AwsEndpoint
     }
     deriving stock (Eq, Show)
 
--- | An env for @service@ over discovered credentials. A failed discovery raises a typed fault from "Ecluse.Runtime.Aws.Fault", and an unparseable URL http-client's own exception.
-newAwsEnv :: Maybe Text -> Maybe AwsEndpoint -> AWS.Service -> IO AWS.Env
-newAwsEnv = newAwsEnvWith AWS.discover
+{- | An env for @service@ over discovered credentials, kept fresh as "Ecluse.Runtime.Aws.Identity" says, with each
+failed refresh reported. A failed discovery raises a typed fault from "Ecluse.Runtime.Aws.Fault", and an unparseable
+URL http-client's own exception.
+-}
+newAwsEnv :: RefreshReport -> Maybe Text -> Maybe AwsEndpoint -> AWS.Service -> IO AWS.Env
+newAwsEnv report = newAwsEnvWith (keepIdentity report ambientIdentity)
 
--- | 'newAwsEnv' over a caller's discovery, so a test can fail it at a stub. Discovery and every call read through 'typedTlsManagerSettings'.
+-- | 'newAwsEnv' over a caller's discovery, so a test can fail it at a stub. Discovery and every call read through 'flooredTlsManagerSettings'.
 newAwsEnvWith :: (AWS.EnvNoAuth -> IO AWS.Env) -> Maybe Text -> Maybe AwsEndpoint -> AWS.Service -> IO AWS.Env
 newAwsEnvWith discovery mRegion mEndpoint service = do
-    manager <- HTTP.newManager typedTlsManagerSettings
+    manager <- HTTP.newManager flooredTlsManagerSettings
     base <- retypeAwsFailure (AWS.newEnvNoAuthFromManager manager >>= discovery . redactingCredentialHeaders)
     pure (overridden (scoped base))
   where

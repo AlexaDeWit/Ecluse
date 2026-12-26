@@ -87,6 +87,7 @@ import Ecluse.Core.Registry.Sweep.Pacing (derivedCapacity)
 import Ecluse.Core.Security (Limits (maxVersionCount), authorityLabel)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
 import Ecluse.Core.Telemetry.Span (TracingPort)
+import Ecluse.Runtime.Aws.Identity (RefreshReport)
 import Ecluse.Runtime.Maintenance.CodeArtifact (newCodeArtifactCacheMaintenance, newCodeArtifactCacheObservation, newCodeArtifactMaintenance, newCodeArtifactObservation, newCodeArtifactUpstreamProbe)
 
 -- | Per-target tracing and authentication, resolved before the store handles are built.
@@ -101,6 +102,8 @@ data StorePorts = StorePorts
     -- ^ The process's sweeper, which bounds this store's registry requests.
     , spBudget :: BudgetPorts
     -- ^ What this store's requests are counted and paced through.
+    , spReportRefresh :: RefreshReport
+    -- ^ Takes a failed refresh of the AWS identity a CodeArtifact store is reached with.
     }
 
 -- | Capacity declarations and request gates resolved before store construction.
@@ -139,9 +142,10 @@ type BuildUpstreamProbe = Ecosystem -> PrivateEndpoint -> IO UpstreamSafety
 -- | Probe the declared backend with the role's ambient identity, never a caller's credential.
 buildUpstreamProbe :: BuildUpstreamProbe
 buildUpstreamProbe eco endpoint = case tgtTag target of
+    -- The probe is over long before its identity expires, so it has no refresh to report.
     -- 'vetPrivateRepository' refuses an endpoint addressing no repository, so this resolution
     -- fails only for a value no loaded configuration carries, and there is nothing to ask about.
-    TagCodeArtifact -> either (const noUpstreamMechanism) (newCodeArtifactUpstreamProbe . snd) (resolvePrivateBackend eco target)
+    TagCodeArtifact -> either (const noUpstreamMechanism) (newCodeArtifactUpstreamProbe (const pass) . snd) (resolvePrivateBackend eco target)
     TagRegistry -> noUpstreamMechanism
     TagVerdaccio -> noUpstreamMechanism
   where
@@ -175,8 +179,8 @@ buildStoreMaintenance ports limits cleared = budgeted ports cleared <$> built
     built = do
         (readManifest, client) <- storeAccess ports limits cleared
         case cbControl cleared of
-            ClearedCodeArtifact store -> newCodeArtifactMaintenance (maxVersionCount limits) (cbAlphabet cleared) readManifest store
-            ClearedCodeArtifactCache store -> newCodeArtifactCacheMaintenance (maxVersionCount limits) (cbAlphabet cleared) readManifest store
+            ClearedCodeArtifact store -> newCodeArtifactMaintenance (spReportRefresh ports) (maxVersionCount limits) (cbAlphabet cleared) readManifest store
+            ClearedCodeArtifactCache store -> newCodeArtifactCacheMaintenance (spReportRefresh ports) (maxVersionCount limits) (cbAlphabet cleared) readManifest store
             ClearedProtocol store -> do
                 deletionClient <- storeClient ports
                 pure (newProtocolMaintenance (protocolStore limits cleared store readManifest client deletionClient))
@@ -198,8 +202,8 @@ buildStoreObservation ports limits cleared = observed <$> built
     built = do
         (readManifest, client) <- storeAccess ports limits cleared
         case cbControl cleared of
-            ClearedCodeArtifact store -> newCodeArtifactObservation (maxVersionCount limits) (cbAlphabet cleared) readManifest store
-            ClearedCodeArtifactCache store -> newCodeArtifactCacheObservation (maxVersionCount limits) (cbAlphabet cleared) readManifest store
+            ClearedCodeArtifact store -> newCodeArtifactObservation (spReportRefresh ports) (maxVersionCount limits) (cbAlphabet cleared) readManifest store
+            ClearedCodeArtifactCache store -> newCodeArtifactCacheObservation (spReportRefresh ports) (maxVersionCount limits) (cbAlphabet cleared) readManifest store
             ClearedProtocol store ->
                 pure (newProtocolObservation (protocolRead limits cleared store readManifest client))
 
@@ -296,6 +300,7 @@ protocolRead limits cleared store readManifest client =
 -- | Build each cleared store and collect all construction refusals before returning.
 planStoreMaintenance ::
     (StorePorts -> Limits -> ClearedBackend -> IO store) ->
+    RefreshReport ->
     TracingPort ->
     Deadlines ->
     ByteString ->
@@ -310,6 +315,7 @@ planStoreMaintenance = planStoreMaintenanceFor MirrorCredential
 planStoreMaintenanceFor ::
     CredentialTarget ->
     (StorePorts -> Limits -> ClearedBackend -> IO store) ->
+    RefreshReport ->
     TracingPort ->
     Deadlines ->
     ByteString ->
@@ -318,7 +324,7 @@ planStoreMaintenanceFor ::
     Limits ->
     Map Ecosystem ClearedBackend ->
     IO (Either [BootError] (Map Ecosystem store))
-planStoreMaintenanceFor target build tracing deadlines renderedAgent budget credentials limits backends =
+planStoreMaintenanceFor target build report tracing deadlines renderedAgent budget credentials limits backends =
     validationToEither . traverse eitherToValidation <$> Map.traverseWithKey planOne backends
   where
     planOne eco backend =
@@ -333,4 +339,5 @@ planStoreMaintenanceFor target build tracing deadlines renderedAgent budget cred
             , spDeadlines = deadlines
             , spCredential = lookupTargetProvider target eco credentials
             , spBudget = budget
+            , spReportRefresh = report
             }

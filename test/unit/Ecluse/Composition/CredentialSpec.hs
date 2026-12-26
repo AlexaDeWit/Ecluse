@@ -58,6 +58,7 @@ credentialProvidersSpec = describe "initCredentialProviders" $ do
     it "keeps the mirror and private target credentials distinct within one ecosystem" $ do
         result <-
             initTargetCredentialProviders
+                (const pass)
                 (const (const noCredentialReporters))
                 [ ((Npm, MirrorCredential), BackendRegistry (mkSecret "mirror-fixture"))
                 , ((Npm, PrivateCacheCredential), BackendRegistry (mkSecret "cache-fixture"))

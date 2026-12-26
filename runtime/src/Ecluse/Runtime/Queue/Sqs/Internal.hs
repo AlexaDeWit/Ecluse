@@ -63,6 +63,7 @@ import Ecluse.Core.Security.Egress (RegistryUrl)
 import Ecluse.Core.Text (nonBlank, readDecimalText)
 import Ecluse.Runtime.Aws.Env (AwsEndpoint, newAwsEnv)
 import Ecluse.Runtime.Aws.Fault (classifyAwsTransport, sendClassified)
+import Ecluse.Runtime.Aws.Identity (logRefreshFaults)
 import Ecluse.Runtime.Log (logLine, moduleField)
 
 -- | What the SQS backend needs. The provider knobs take their defaults from 'defaultSqsConfig' (see "Ecluse.Core.Queue").
@@ -102,7 +103,7 @@ defaultSqsConfig queueUrl region =
 
 -- | Build an SQS-backed 'MirrorQueue' over one @amazonka@ env, which the handle's closures capture.
 newSqsQueue :: LogEnv -> (Text -> Either Text RegistryUrl) -> SqsConfig -> IO MirrorQueue
-newSqsQueue logEnv egressUrl cfg = mkEnv cfg >>= \env -> sqsQueueOver logEnv egressUrl env cfg
+newSqsQueue logEnv egressUrl cfg = mkEnv logEnv cfg >>= \env -> sqsQueueOver logEnv egressUrl env cfg
 
 -- | Use an explicit AWS environment, including an endpoint supplied by a test.
 sqsQueueOver :: LogEnv -> (Text -> Either Text RegistryUrl) -> AWS.Env -> SqsConfig -> IO MirrorQueue
@@ -141,8 +142,8 @@ sqsQueueOver logEnv egressUrl env cfg = do
             }
 
 -- Build the region-scoped, optionally endpoint-overridden amazonka environment.
-mkEnv :: SqsConfig -> IO AWS.Env
-mkEnv cfg = newAwsEnv (Just (sqsRegion cfg)) (sqsEndpoint cfg) SQS.defaultService
+mkEnv :: LogEnv -> SqsConfig -> IO AWS.Env
+mkEnv logEnv cfg = newAwsEnv (logRefreshFaults logEnv) (Just (sqsRegion cfg)) (sqsEndpoint cfg) SQS.defaultService
 
 -- SQS caps the long poll at 20s and clamps a larger configured wait. That stays inside
 -- @amazonka@'s default request timeout, so the client needs no response-timeout override.

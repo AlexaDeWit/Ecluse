@@ -434,7 +434,7 @@ Use it before the first real sweep of a store, and after any rule change you are
 ## `--once`
 
 `ecluse dredger --once` runs one cycle and exits. It exits `0` when the cycle completed and `1`
-when it halted, with the reason on the same line, so a scheduler reads the outcome from the status.
+when it halted or was stopped before the cycle finished, with the reason on the same line, so a scheduler reads the outcome from the status.
 It composes with `--dry-run`, whose status follows completeness rather than permission, as the
 [preview](#preview) describes. A preview does not prove that the credentials can perform real
 deletion.
