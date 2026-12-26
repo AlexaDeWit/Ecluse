@@ -206,7 +206,7 @@ administrators no implicit bypass).
 | `authorize` refuses the commit | Nothing published. `main` never pointed at the tagged commit. Merge it, then cut the next patch version. |
 | Published image is broken or unsafe | [Recall it](#8-recall-a-version). |
 | `authorize` says a workflow can still push | Nothing published. Set the package's role to Read ([Registry access](#registry-access)), then run the failed job again. |
-| `authorize` or `publish` stops at the checksums | Nothing published. Choose Re-run all jobs, which builds again. When a file differs from its checksum a second time, treat the run as tampered with. |
+| `authorize` or `publish` stops at the checksums | Nothing published. When a checksum or a file is missing, choose Re-run all jobs, which builds again. When a file differs from its checksum, read the logs of the install jobs first, because no ordinary fault does that. |
 | `publish` stops at the registry login | Nothing published. Replace the token, then run the failed job again. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 
@@ -262,7 +262,7 @@ before the next tag.** A pushed tag cannot be taken back. Only a run shows that 
 the called job, and that GHCR refuses the workflow's own token. Dispatch it, wait until `authorize`
 is green and `publish` shows Waiting, then cancel the run. Nothing is signed or pushed, and the tag
 string stays free. Up to there it needs no `GHCR_TOKEN`. A rehearsal that goes on to push needs one,
-like a release.
+like a release. The first release candidate after a change to the login is what proves the token.
 
 ## Registry access
 

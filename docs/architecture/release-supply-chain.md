@@ -124,16 +124,19 @@ waits for the environment it names, but Écluse has not yet watched the two toge
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
 that starts without waiting, and to rehearse once before the next tag.
 
-The environment holds one secret, the registry token below, and no variables.
+The environment holds no variables, and one secret, the registry token below, while a release is due.
 
 ### Who can push to the registry
 
-Only an approved release may push the image. Two settings on GitHub do it, and the maintainer makes
-them. The package gives this repository the **Read** role and no longer inherits access from it, so
-GHCR refuses a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an edited
-workflow asks for. The one credential here that can push is `GHCR_TOKEN`, a secret of the `release`
-environment, which GitHub gives to a job only after the approval. GitHub's documentation describes the
-role this way. No run here has shown the refusal yet, and a rehearsal must before the next tag.
+Only an approved release may push the image, and two settings that the maintainer makes on GitHub
+see to it. The package must give this repository the **Read** role and must not inherit access from it.
+GHCR should then refuse a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an
+edited workflow asks for. The one credential here that can push is then `GHCR_TOKEN`, a secret of the
+`release` environment, which GitHub gives to a job only after the approval.
+
+This follows GitHub's documentation. While the role is still to be set, any pushed workflow can push
+the image, and `authorize` stops every release. No run here has shown the refusal yet, and a rehearsal
+must before the next tag.
 
 Until December 2026 the job pushed with its own `GITHUB_TOKEN`. That left no secret to leak, but the
 package had to accept a push from every workflow here. Anyone with write access could publish an
