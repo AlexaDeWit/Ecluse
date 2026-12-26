@@ -19,9 +19,11 @@ case "$path" in
     ;;
   alerts\?ref=refs/heads/main\&state=open\&tool_name=grype*)
     [[ " $* " == *" --paginate "* ]] || exit 1
+    [ ! -e "$TEST_WORK/no-alerts" ] || { echo '{"message":"no analysis found"}' && exit 1; }
     jq -c '[.[] | select(.tool.name == "grype") | del(.rule.help)]' "$TEST_WORK/alerts"
     ;;
   alerts\?ref=refs/heads/main\&state=open\&tool_name=osv-scanner*) jq -c '[.[] | select(.tool.name == "osv-scanner") | del(.rule.help)]' "$TEST_WORK/alerts" ;;
+  alerts/13) ;;
   alerts/*) jq -ce --argjson n "${path#alerts/}" '.[] | select(.number == $n)' "$TEST_WORK/alerts" ;;
   *) echo "unexpected: $*" >&2 && exit 1 ;;
 esac
@@ -111,6 +113,15 @@ check "asks when GitHub could not process the newest scan" 3 "error: bad upload"
 fresh
 osv_alert 9 null $'## Remediation\n\n### Fixed Versions\n' | jq '.rule.description = "a\u001b[2Jb"' | alerts
 check "prints no control character from an advisory" 3 "a [2Jb" "!"$'\033'
+
+fresh
+touch "$work/no-alerts"
+check "asks when GitHub has no analysis to list alerts from" 3 "grype: GitHub has no analysis"
+rm "$work/no-alerts"
+
+fresh
+grype_alert 13 '"high"' 1.4 | alerts
+check "fails on an empty answer for one alert" 1 "could not parse alert 13"
 
 fresh
 rm "$work/alerts"

@@ -24,14 +24,15 @@ die() {
 
 api() { gh api "${@:2}" "repos/$repo/code-scanning/$1"; }
 
-# GitHub answers a list with nothing in it with a 404 that says so. Any other error, and any
-# answer that is not a list, fails.
+# Prints the list, or `null` when GitHub answers that no analysis exists, which it sends as a
+# 404. Any other error, and any answer that is not a list, fails.
 api_list() {
   local body rc=0
   body="$(api "$@")" || rc=$?
   if [ "$rc" != 0 ]; then
     [ "$(jq -r '.message? // empty' <<<"$body" 2>/dev/null)" = "no analysis found" ] || return "$rc"
-    body='[]'
+    echo null
+    return 0
   fi
   # Pages can arrive as one array each.
   jq -ces 'if length > 0 and all(type == "array") then add else error("not a list") end' <<<"$body"
@@ -45,7 +46,7 @@ report_scan() {
   local answer newest state
   answer="$(api_list "analyses?ref=$ref&tool_name=$1&per_page=100")" || die "could not read the $2 scans"
   newest="$(jq -c --arg category "$2" \
-    '[.[] | select(.category == $category)] | max_by(.created_at) // empty' <<<"$answer")" ||
+    '[.[]? | select(.category == $category)] | max_by(.created_at) // empty' <<<"$answer")" ||
     die "could not parse the $2 scans"
   if [ -z "$newest" ]; then
     printf '  %-14s no scan of main found\n' "$2"
@@ -76,7 +77,8 @@ def fix:
     else "none" end;
 # Advisory text is third-party, so no control character of it reaches the terminal.
 def plain: gsub("\\p{Cc}"; " ");
-(.rule.security_severity_level // "unrated") as $severity
+(if length == 1 then .[0] else error("not one alert") end)
+| (.rule.security_severity_level // "unrated") as $severity
 | fix as $fix
 | select(($severity | IN("critical", "high", "unrated")) and $fix != "none")
 | "  #\(.number)  \($severity)  \(.rule.description | plain)\n"
@@ -92,11 +94,15 @@ findings=""
 for tool in grype osv-scanner; do
   answer="$(api_list "alerts?ref=$ref&state=open&tool_name=$tool&per_page=100" --paginate)" ||
     die "could not read the open $tool alerts"
+  if [ "$answer" = null ]; then
+    findings+="  $tool: GitHub has no analysis to list alerts from"$'\n'
+    continue
+  fi
   numbers="$(jq -r '.[].number' <<<"$answer")" || die "could not parse the open $tool alerts"
   # The list omits the rule help, which names the fix, so each alert is read on its own.
   for number in $numbers; do
     answer="$(api "alerts/$number")" || die "could not read alert $number"
-    line="$(jq -r "$finding" <<<"$answer")" || die "could not parse alert $number"
+    line="$(jq -rs "$finding" <<<"$answer")" || die "could not parse alert $number"
     [ -z "$line" ] || findings+="$line"$'\n'
   done
 done
