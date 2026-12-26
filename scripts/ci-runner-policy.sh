@@ -12,7 +12,8 @@ allowed=(
   "release-build.yml:build:ubuntu-26.04|The amd64 release image builds natively on amd64."
   "ci.yml:release-dry-run-boot:ubuntu-26.04|The amd64 release image starts on its own architecture."
   "release.yml:verify-version:ubuntu-26.04|Builds and tests no code, and only a publishing run can prove an architecture change."
-  "release.yml:publish:ubuntu-26.04|Builds and tests no code, and only a publishing run can prove an architecture change."
+  "release.yml:publish:AlexaDeWit/Ecluse/.github/workflows/publish.yml@main|The signature names main's copy, and this run checks that file too."
+  "publish.yml:publish:ubuntu-26.04|Builds and tests no code, and only a publishing run can prove an architecture change."
 )
 
 # Emits one "<job>\t<kind>\t<value>" row per runner a job can take ("runner"), per local

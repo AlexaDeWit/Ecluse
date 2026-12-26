@@ -489,6 +489,7 @@ tasks:
       - bash scripts/eventlog-summary.test.sh
       - bash scripts/load-sweep.test.sh
       - bash scripts/perf-baseline.test.sh
+      - bash scripts/publish-guard.test.sh
       - bash scripts/push-multiarch.test.sh
       - bash scripts/release-assets.test.sh
       - bash scripts/release-findings.test.sh

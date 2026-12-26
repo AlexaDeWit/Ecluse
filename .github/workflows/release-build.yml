@@ -2,7 +2,7 @@ name: Release build
 
 # The image build release.yml publishes from, and ci.yml runs twice: the release dry-run
 # and its rebuild. It holds no credential and pushes nothing: publishing stays in
-# release.yml's `publish` job.
+# publish.yml.
 on:
   workflow_call:
     inputs:
@@ -85,7 +85,7 @@ jobs:
           ARCH: ${{ matrix.platform.arch }}
         run: nix develop .#ci --command bash scripts/image-archive.sh trust-store "image-${ARCH}.tar"
 
-      # The SBOM covers this architecture's .#ecluse-bin closure. release.yml attests the SPDX
+      # The SBOM covers this architecture's .#ecluse-bin closure. publish.yml attests the SPDX
       # document to the platform digest, and ci.yml's nightly grype scan reads the CycloneDX one.
       - name: Generate SBOM
         if: ${{ inputs.sbom }}

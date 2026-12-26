@@ -70,26 +70,33 @@ Each tag is a single multi-arch image (`linux/amd64` + `linux/arm64`) carrying k
 version and attaches those attestations as assets. Verify with the GitHub CLI:
 
 ```bash
-VERSION=0.4.0                              # the version you run
+VERSION=X.Y.Z                              # the version you run
 IMAGE=ghcr.io/alexadewit/ecluse@sha256:…   # pin by digest, the index
-SIGNER=https://github.com/AlexaDeWit/Ecluse/.github/workflows/release.yml@refs/tags/v$VERSION
+case "$VERSION" in
+  0.1.0|0.2.0|0.3.[0-3]|0.4.0) SIGNER=release.yml@refs/tags/v$VERSION ;;
+  *) SIGNER=publish.yml@refs/heads/main ;;   # every version after 0.4.0
+esac
+SIGNER=https://github.com/AlexaDeWit/Ecluse/.github/workflows/$SIGNER
 
 # Provenance on the index. `verify` checks one predicate type per run, and this is
 # its default, so the flag is optional:
 gh attestation verify "oci://$IMAGE" --repo AlexaDeWit/Ecluse \
-  --cert-identity "$SIGNER" --predicate-type https://slsa.dev/provenance/v1
+  --cert-identity "$SIGNER" --source-ref "refs/tags/v$VERSION" \
+  --predicate-type https://slsa.dev/provenance/v1
 
 # The SBOM is attested per platform, never on the index, so name a platform digest
 # (`docker manifest inspect` lists them) and the SPDX predicate type:
 gh attestation verify "oci://ghcr.io/alexadewit/ecluse@<platform-digest>" \
-  --repo AlexaDeWit/Ecluse --cert-identity "$SIGNER" \
+  --repo AlexaDeWit/Ecluse \
+  --cert-identity "$SIGNER" --source-ref "refs/tags/v$VERSION" \
   --predicate-type https://spdx.dev/Document/v2.3
 ```
 
 The command checks the signature and the Rekor log, and confirms the subject matches your
-digest. Keep `--cert-identity`: it accepts only an attestation that the release workflow
-signed at that version's tag, and without it one from any workflow in this repository
-passes. Add `--format json` to extract the documents.
+digest. Keep `--cert-identity`: it accepts only an attestation that the publish workflow on
+`main` signed, and without it one from any workflow in this repository passes. Keep
+`--source-ref` too: it accepts only that version's tag. Add `--format json` to extract the
+documents.
 
 Both commands read GitHub's attestations API. Each release also attaches the same
 documents as assets, so you can verify a copy pinned to the release object instead:
@@ -97,7 +104,8 @@ documents as assets, so you can verify a copy pinned to the release object inste
 ```bash
 gh release download "v$VERSION" --repo AlexaDeWit/Ecluse -p 'ecluse-*-provenance.sigstore.json'
 gh attestation verify "oci://$IMAGE" --repo AlexaDeWit/Ecluse \
-  --cert-identity "$SIGNER" --bundle "ecluse-$VERSION-provenance.sigstore.json"
+  --cert-identity "$SIGNER" --source-ref "refs/tags/v$VERSION" \
+  --bundle "ecluse-$VERSION-provenance.sigstore.json"
 ```
 
 A `…-sbom.sigstore.json` bundle needs `--predicate-type` as well. The two
