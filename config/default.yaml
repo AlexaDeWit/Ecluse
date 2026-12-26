@@ -102,7 +102,8 @@ limits:
   # mirror worker's fetches, probes and publishes, the Dredger's calls to a store it
   # reaches over the registry protocol, and the artifact stream relayed to a client.
   # Apart from the artifact stream, each upstream exchange a served request makes also
-  # ends 50 seconds in: the 60-second request timeout less a 10-second margin. That frees
+  # ends 50 seconds in: the 60-second request timeout less a 10-second margin. The artifact
+  # stream ends 300 seconds after its request began. The 50-second cap frees
   # the requests waiting on a slow fetch before they time out. The mirror worker and the
   # Dredger have no such cap. Écluse checks the floor, the 30-second wait, the 50-second
   # cap and the request timeout every 100 ms, so each ends about 100 ms after its time. The

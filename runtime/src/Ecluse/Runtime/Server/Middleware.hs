@@ -75,7 +75,7 @@ requestTimeout deadlines limits report app request respond = do
     overran began limit = do
         overrun <- Overrun limit <$> readIORef began
         report request overrun
-        -- Over HTTP/2 warp resets a cut stream only for an asynchronous exception, and GHC prints any but this one.
+        -- Over HTTP/2 warp resets a cut stream only for an asynchronous exception. This one ends its worker thread without a report.
         if orResponseBegan overrun then throwIO ThreadKilled else respond (responseLBS status503 [] "")
 
     isStream = \case

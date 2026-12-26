@@ -45,8 +45,9 @@ Embedded and dedicated mirror workers have 660 seconds, plus a random extra of u
 complete their first successful poll. After that allowance, `/livez` answers `503` until the worker
 makes progress. `lastPoll` stays `null` until a successful poll or completed job. Each success
 restarts the same allowance, so a later stall fails liveness too. Each process draws its extra once
-at startup, and an `info` line that starts `/livez fails once` gives the total. An `error` line that
-starts `/livez now fails` marks each time the check starts to fail.
+at startup, and an `info` line that starts `/livez fails once` gives the total. The first probe that
+finds the worker over its limit logs an `error` line that starts `/livez now fails`, once for each
+stall.
 
 #### Queue outages {#queue-outages}
 
@@ -274,7 +275,8 @@ Typical `warn` lines record:
 - A registry credential Écluse could not renew, with the cause.
 - A mirror job left to redeliver.
 - A request that reached its time limit. The line starts `a request reached the` and gives the limit, the path,
-  and whether the client got an empty `503` or a response cut short.
+  and whether the client got an empty `503` or a response cut short. The `http.server.*` metrics count the
+  `503` but not the cut response.
 - A store call Écluse is retrying.
 - A malformed advisory entry Écluse dropped, or an advisory date it had to ignore.
 - A malformed metadata entry or public RubyGems directory row Écluse dropped, once for each upstream read.

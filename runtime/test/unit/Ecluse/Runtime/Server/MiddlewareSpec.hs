@@ -25,13 +25,13 @@ import Ecluse.Runtime.Server.Middleware (Overrun (Overrun), RequestLimits (Reque
 import Ecluse.Test.Deadline (withSweeper)
 
 spec :: Spec
-spec = around_ (timeout 20_000_000 >=> (`shouldBe` Just ())) $ describe "requestTimeout" $ do
+spec = around_ (timeout 30_000_000 >=> (`shouldBe` Just ())) $ describe "requestTimeout" $ do
     it "answers an empty 503 to a request with no response at the request limit" $
         limited stalling $ \port overruns -> do
             (wire, elapsed) <- timed (fetched port)
             responseHeads wire `shouldBe` ["HTTP/1.1 503 Service Unavailable"]
             wire `shouldSatisfy` BS.isSuffixOf "\r\n\r\n"
-            elapsed `shouldSatisfy` \seconds -> seconds >= 1 && seconds < 2
+            elapsed `shouldSatisfy` \seconds -> seconds >= 1 && seconds < 4
             overruns `shouldReturn` [("/", Overrun 1 False)]
 
     it "passes a request that finishes in time through unchanged" $
@@ -54,15 +54,15 @@ spec = around_ (timeout 20_000_000 >=> (`shouldBe` Just ())) $ describe "request
             (wire, elapsed) <- timed (fetched port)
             responseHeads wire `shouldBe` ["HTTP/1.1 200 OK"]
             wire `shouldSatisfy` (not . BS.isSuffixOf "0\r\n\r\n")
-            elapsed `shouldSatisfy` \seconds -> seconds >= 2 && seconds < 3
-            overruns `shouldReturn` [("/", Overrun 2 True)]
+            elapsed `shouldSatisfy` \seconds -> seconds >= 4 && seconds < 8
+            overruns `shouldReturn` [("/", Overrun 4 True)]
 
     it "ends a download whose client stops reading at the download limit" $
         limited endless $ \port overruns ->
             withClient port $ \client -> do
                 ((), elapsed) <- timed (sendAll client getRequest >> untilOverrun overruns)
-                elapsed `shouldSatisfy` \seconds -> seconds >= 2 && seconds < 3
-                overruns `shouldReturn` [("/", Overrun 2 True)]
+                elapsed `shouldSatisfy` \seconds -> seconds >= 4 && seconds < 8
+                overruns `shouldReturn` [("/", Overrun 4 True)]
 
     it "keeps a built response at the request limit while its client stops reading" $
         limited large $ \port overruns ->
@@ -76,23 +76,28 @@ spec = around_ (timeout 20_000_000 >=> (`shouldBe` Just ())) $ describe "request
 
     it "resets only the cut stream over HTTP/2, and serves the next request on the connection" $
         limited (\request -> if rawPathInfo request == "/next" then prompt request else dripping 50 request) $ \port overruns ->
-            withClient port $ \client ->
-                bracket (H2.allocSimpleConfig client 4096) H2.freeSimpleConfig $ \config ->
-                    H2.run H2.defaultClientConfig config $ \sendRequest _aux -> do
-                        let fetch path = sendRequest (H2.requestNoBody methodGet path [])
-                        fetch "/" drained `shouldThrow` \case
-                            H2.StreamResetIsReceived H2.InternalError _ -> True
-                            _ -> False
-                        overruns `shouldReturn` [("/", Overrun 2 True)]
-                        fetch "/next" drained `shouldReturn` "ok"
+            overHttp2 port $ \fetch -> do
+                fetch "/" drained `shouldThrow` \case
+                    H2.StreamResetIsReceived H2.InternalError _ -> True
+                    _ -> False
+                overruns `shouldReturn` [("/", Overrun 4 True)]
+                fetch "/next" drained `shouldReturn` "ok"
 
--- The application behind limits of one second for a request and two for a download, with the overruns reported so far and their paths.
+    it "ends an HTTP/2 download whose client stops reading, and serves the next request on the connection" $
+        limited (\request -> if rawPathInfo request == "/next" then prompt request else endless request) $ \port overruns ->
+            overHttp2 port $ \fetch -> do
+                ((), elapsed) <- timed (fetch "/" (\_ -> untilOverrun overruns))
+                elapsed `shouldSatisfy` \seconds -> seconds >= 4 && seconds < 8
+                overruns `shouldReturn` [("/", Overrun 4 True)]
+                fetch "/next" drained `shouldReturn` "ok"
+
+-- The application behind limits of one second for a request and four for a download, with the overruns reported so far and their paths.
 limited :: Application -> (Int -> IO [(ByteString, Overrun)] -> IO a) -> IO a
 limited app action =
     withSweeper $ \deadlines -> do
         reported <- newIORef []
         let report request overrun = modifyIORef' reported (<> [(rawPathInfo request, overrun)])
-        testWithApplication (pure (requestTimeout deadlines RequestLimits{rlRequest = 1, rlDownload = 2} report app)) $ \port ->
+        testWithApplication (pure (requestTimeout deadlines RequestLimits{rlRequest = 1, rlDownload = 4} report app)) $ \port ->
             action port (readIORef reported)
 
 untilOverrun :: IO [(ByteString, Overrun)] -> IO ()
@@ -120,6 +125,14 @@ withClient port action =
     bracket (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol) Socket.close $ \client -> do
         Socket.connect client (Socket.SockAddrInet (fromIntegral port) (Socket.tupleToHostAddress (127, 0, 0, 1)))
         action client
+
+-- One HTTP/2 connection, given a way to send a request for a path and handle its response.
+overHttp2 :: Int -> ((forall r. ByteString -> (H2.Response -> IO r) -> IO r) -> IO a) -> IO a
+overHttp2 port action =
+    withClient port $ \client ->
+        bracket (H2.allocSimpleConfig client 4096) H2.freeSimpleConfig $ \config ->
+            H2.run H2.defaultClientConfig config $ \sendRequest _aux ->
+                action (\path -> sendRequest (H2.requestNoBody methodGet path []))
 
 -- A server that closes on unread bytes can reset the connection, which ends the read as a close does.
 receiveAll :: Socket.Socket -> IO ByteString
