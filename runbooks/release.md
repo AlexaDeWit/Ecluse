@@ -311,8 +311,10 @@ pushed with it still fails the verify command. Another package may have no such 
 2. Look through every package of the account for versions pushed since the token was made. Anything
    older is not the thief's work. For `ecluse`, `task verify-release` must pass for each version tag.
    A rehearsal has no Release, so it fails: compare its tag and time with your `release.yml` runs.
-   Untagged versions are normally the platform images and attestations of a tagged one.
-3. Delete an image only when you are sure that you did not build it and that no release refers to it.
-   If somebody can have pulled it, publish a security advisory that names its digest
+   Untagged versions, and tags that start with `sha256-`, are normally the platform images and
+   attestations of a tagged one.
+3. Delete an image only when you are sure that you did not build it and that no release of your own
+   uses it. A run that you approved by mistake may have made a Release too: delete that one with its
+   image. If somebody can have pulled the image, publish a security advisory that names its digest
    ([section 8](#8-recall-a-version), step 4).
 4. Find out how it leaked, then renew it.
