@@ -382,7 +382,7 @@ gating jobs are the `needs` of the terminal `gate` job in
 | `backend-conformance` | Conformance (package stores verdaccio, codeartifact) | `task test-conformance-verdaccio`, then `task test-conformance-codeartifact` (Docker) |
 | `analysis` | Dead-code and static analysis (weeder, stan) | `task analysis-checks` (also in `task check`) |
 | `release-dry-run` | Release dry-run / Build image (`<arch>`), one leg per architecture | `task docker-build`, then `task sbom`, for the host's architecture |
-| `release-dry-run-assemble` | Release dry-run (multi-arch index) | none, it needs the image archives of both architectures |
+| `release-dry-run-assemble` | Release dry-run (multi-arch index) | none, it needs the image archives and SBOMs of both architectures |
 | `release-dry-run-boot` | Release dry-run (start `<arch>`), one leg per architecture | none, it starts each built image with `--version` |
 | `release-dry-run-install` | Release dry-run / Install through the image (`<arch>`), never gates | none, it runs `scripts/install-check.sh` on each built image (Docker, live registries) |
 | `release-compare` | Image comparison (`<arch>`), one leg per architecture, skipped on a pull request | `bash scripts/image-archive.sh compare <first-archive> <second-archive>` |

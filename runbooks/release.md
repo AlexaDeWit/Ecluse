@@ -206,6 +206,7 @@ administrators no implicit bypass).
 | `authorize` refuses the commit | Nothing published. `main` never pointed at the tagged commit. Merge it, then cut the next patch version. |
 | Published image is broken or unsafe | [Recall it](#8-recall-a-version). |
 | `authorize` says a workflow can still push | Nothing published. Set the package's role to Read ([Registry access](#registry-access)), then run the failed job again. |
+| `authorize` or `publish` stops at the checksums | Nothing published. Choose Re-run all jobs, which builds again. When a file differs from its checksum a second time, treat the run as tampered with. |
 | `publish` stops at the registry login | Nothing published. Replace the token, then run the failed job again. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 
@@ -259,12 +260,13 @@ attestation names `main` as its source, so the published verify command rejects 
 **Rehearse once after `publish.yml`, the `release` environment or the package's access changes,
 before the next tag.** A pushed tag cannot be taken back. Only a run shows that the environment holds
 the called job, and that GHCR refuses the workflow's own token. Dispatch it, wait until `authorize`
-is green and `publish` shows Waiting, then cancel the run. It needs no `GHCR_TOKEN`. Nothing is signed
-or pushed, and the tag string stays free.
+is green and `publish` shows Waiting, then cancel the run. Nothing is signed or pushed, and the tag
+string stays free. Up to there it needs no `GHCR_TOKEN`. A rehearsal that goes on to push needs one,
+like a release.
 
 ## Registry access
 
-Only an approved release can push the image. The
+These settings let only an approved release push the image. The
 [architecture document](../docs/architecture/release-supply-chain.md#who-can-push-to-the-registry)
 gives the reasons.
 

@@ -52,7 +52,7 @@ change. In a release an outage does stop the run, and running its failed jobs ag
 clients can reach nothing but Écluse, so an address that leaves it fails the check.
 
 That job runs package clients on what the registries send, and a job can replace an artifact of its
-own run. So `release-build.yml` also gives the SHA-256 of each image archive and SBOM as job outputs,
+own run. So `release-build.yml` also gives the SHA-256 of each image archive and SPDX SBOM as job outputs,
 which no other job can change, and `publish.yml` compares its downloads with them before it logs in
 ([`release-checksums.sh`](../../scripts/release-checksums.sh)).
 

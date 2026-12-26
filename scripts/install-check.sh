@@ -53,7 +53,7 @@ install_npm() {
     [ "$(jq -r .version node_modules/is-number/package.json)" = 7.0.0 ]
 }
 install_pypi() {
-  python3 -m pip install --no-cache-dir --disable-pip-version-check --target site \
+  python3 -m pip install --no-cache-dir --disable-pip-version-check --only-binary :all: --target site \
     --index-url "$base/pypi/simple/" six==1.17.0 &&
     [ -s site/six.py ] && [ -s site/six-1.17.0.dist-info/METADATA ]
 }

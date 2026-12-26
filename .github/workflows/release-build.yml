@@ -21,10 +21,10 @@ on:
     outputs:
       # A later job can replace an artifact and not these, so publish.yml compares the two.
       checksums-amd64:
-        description: "SHA-256 of the amd64 image archive and SBOM"
+        description: "SHA-256 of the amd64 image archive and SPDX SBOM"
         value: ${{ jobs.build.outputs.amd64 }}
       checksums-arm64:
-        description: "SHA-256 of the arm64 image archive and SBOM"
+        description: "SHA-256 of the arm64 image archive and SPDX SBOM"
         value: ${{ jobs.build.outputs.arm64 }}
 
 permissions:

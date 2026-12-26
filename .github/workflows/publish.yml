@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       checksums:
-        description: "SHA-256 of each image archive and SBOM, from the outputs of release-build.yml"
+        description: "SHA-256 of each image archive and SPDX SBOM, from the outputs of release-build.yml"
         type: string
         required: true
     secrets:
@@ -47,6 +47,12 @@ jobs:
         env:
           IMAGE_TAG: ${{ inputs.image-tag }}
         run: bash scripts/publish-guard.sh
+
+      # Before the approval and the token, because running the jobs again repairs a missing one.
+      - name: Check that the build jobs gave their checksums
+        env:
+          CHECKSUMS: ${{ inputs.checksums }}
+        run: bash scripts/release-checksums.sh form
 
       # The package gives this repository the Read role, so no workflow can push with its own token.
       # An edited workflow then cannot publish. This stops a release when that setting changes.
@@ -90,6 +96,8 @@ jobs:
       - name: Download per-arch build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          # Another job of the run can add an artifact under any name, `..` included.
+          pattern: "{image,sbom}-*"
           path: artifacts
 
       - name: Check that they are what the build jobs made
