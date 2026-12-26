@@ -112,13 +112,13 @@ an edited workflow, which a `v*` tag can carry and which can show any job names 
   The `publish.yml` line reads `refs/heads/main`, with a commit that is on `main`.
 - `authorize` and both install jobs are green.
 
-Reject any run on the `release` environment that you cannot account for, and find out who pushed its
-tag. If you approved one by mistake, treat the token as [leaked](#if-the-token-leaks), whatever the run
-did.
+Cancel any run waiting on the `release` environment that you cannot account for, and find out who
+pushed its tag. If you approved one by mistake, treat the token as [leaked](#if-the-token-leaks),
+whatever the run did.
 
 **Release the gate with the admin bypass on the pending deployment.** Open the run page when
-`publish` shows Waiting; an administrator sees the bypass on the pending deployment. If the button
-does not appear, open Settings, Environments, `release`, and allow administrators to bypass the
+`publish` shows Waiting; an administrator sees **Start all waiting jobs** there. If the button does
+not appear, open Settings, Environments, `release`, and allow administrators to bypass the
 protection rules again. Setting the wait timer to 0 does not help, because you cannot approve a
 deployment that you started.
 
@@ -308,11 +308,11 @@ anywhere, and read the private ones. It cannot delete an image, change code or s
 pushed with it still fails the verify command. Another package may have no such check.
 
 1. Delete it on <https://github.com/settings/tokens>, before anything else.
-2. Look through the versions of every package of the account for one that you did not build. For
-   `ecluse`, `task verify-release` must pass for each version tag. Two kinds of your own image fail
-   it: v0.1.0, whose Release has no attestation files, and a rehearsal, which has no Release. Compare
-   v0.1.0 with the digest in its Release, and the time a rehearsal was pushed with its `release.yml`
-   run. GitHub keeps the run after its log has expired.
-3. Delete an image that you did not build. If somebody can have pulled it, publish a security
-   advisory that names its digest ([section 8](#8-recall-a-version), step 4).
+2. Look through every package of the account for versions pushed since the token was made. Anything
+   older is not the thief's work. For `ecluse`, `task verify-release` must pass for each version tag.
+   A rehearsal has no Release, so it fails: compare its tag and time with your `release.yml` runs.
+   Untagged versions are normally the platform images and attestations of a tagged one.
+3. Delete an image only when you are sure that you did not build it and that no release refers to it.
+   If somebody can have pulled it, publish a security advisory that names its digest
+   ([section 8](#8-recall-a-version), step 4).
 4. Find out how it leaked, then renew it.
