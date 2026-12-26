@@ -2,12 +2,14 @@
 --
 -- SPDX-License-Identifier: MIT
 
-{- | The front door's request timeout and its control-plane health probes, @\/livez@ and @\/readyz@.
+{- | The front door's request limits and its control-plane health probes, @\/livez@ and @\/readyz@.
 The request-body cap is a route concern, enforced where the only body-consuming route (publish)
 reads its body.
 -}
 module Ecluse.Runtime.Server.Middleware (
-    -- * The request timeout
+    -- * The request limits
+    RequestLimits (..),
+    Overrun (..),
     requestTimeout,
 
     -- * Control-plane health probes
@@ -17,13 +19,15 @@ module Ecluse.Runtime.Server.Middleware (
     jsonResponse,
 ) where
 
+import Control.Exception (AsyncException (ThreadKilled), throwIO)
 import Data.Aeson (Value, encode, object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Map.Strict qualified as Map
 import Network.HTTP.Types (Status, hContentType, status200, status404, status503)
-import Network.Wai (Application, Middleware, Response, pathInfo, responseLBS)
+import Network.Wai (Application, Middleware, Request, Response, pathInfo, responseLBS)
+import Network.Wai.Internal (Response (ResponseStream))
 
-import Ecluse.Core.Deadline (Deadlines, timeout)
+import Ecluse.Core.Deadline (Deadlines, endableTimeout, timeout)
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
 import Ecluse.Core.Server.Readiness (
     MountReadiness (MountAwaitingFirstSync, MountReady),
@@ -32,12 +36,51 @@ import Ecluse.Core.Server.Readiness (
  )
 import Ecluse.Core.Worker (Liveness (liveHealthy, liveLastPoll))
 
-{- | Answer an empty @503@ for a request that outlives this many seconds, about one sweep late. Like
-wai-extra's @timeout@, it answers even when a response has already begun.
+-- | How long one request may run, in seconds from its start.
+data RequestLimits = RequestLimits
+    { rlRequest :: Int
+    -- ^ The bound on a request, unless its response is a stream.
+    , rlDownload :: Int
+    -- ^ The bound on a request whose response is a stream, which is how a package file is sent.
+    }
+
+-- | The limit a request outlived, in seconds, and whether its response had begun by then.
+data Overrun = Overrun
+    { orLimitSeconds :: Int
+    , orResponseBegan :: Bool
+    }
+    deriving stock (Eq, Show)
+
+{- | End a request that outlives its limit, about one sweep late, and report it. A request with no
+response yet gets an empty @503@. Once one has begun, warp closes an HTTP/1.1 connection or resets
+an HTTP/2 stream, so no client takes a cut body for a whole one.
+
+A built response keeps the shorter limit while it is written, because a listing holds its memory
+charge until then.
 -}
-requestTimeout :: Deadlines -> Int -> Middleware
-requestTimeout deadlines seconds app request respond =
-    timeout deadlines (seconds * 1_000_000) (app request respond) >>= maybe (respond (responseLBS status503 [] "")) pure
+requestTimeout :: Deadlines -> RequestLimits -> (Request -> Overrun -> IO ()) -> Middleware
+requestTimeout deadlines limits report app request respond = do
+    began <- newIORef False
+    outcome <- timeout deadlines (rlDownload limits * 1_000_000) $
+        endableTimeout deadlines (rlRequest limits * 1_000_000) $ \liftRequestLimit ->
+            app request $ \response -> do
+                when (isStream response) liftRequestLimit
+                atomicWriteIORef began True
+                respond response
+    case outcome of
+        Just (Just received) -> pure received
+        Just Nothing -> overran began (rlRequest limits)
+        Nothing -> overran began (rlDownload limits)
+  where
+    overran began limit = do
+        overrun <- Overrun limit <$> readIORef began
+        report request overrun
+        -- Over HTTP/2 warp resets a cut stream only for an asynchronous exception. This one ends its worker thread without a report.
+        if orResponseBegan overrun then throwIO ThreadKilled else respond (responseLBS status503 [] "")
+
+    isStream = \case
+        ResponseStream{} -> True
+        _ -> False
 
 {- | The control-plane health probes, answered above any mount: @\/livez@ and @\/readyz@ from the
 injected checks. Any other path is a @404@.

@@ -77,8 +77,11 @@ boot over the in-memory queue, because every job would be stranded.
 
 The consume-loop heartbeat backs the liveness surface of whichever process runs the worker,
 distinct from HTTP readiness. `/livez` reports it as a pass-or-fail status plus the instant of
-the last successful poll, so an orchestrator can judge staleness itself. A process that runs no
-worker reports no poll and stays live on its listener alone.
+the last successful poll, so an orchestrator can judge staleness itself. A failed poll is not
+progress, so a queue outage fails every process that runs a worker, the serving proxy included. That
+surfaces the outage where nobody alerts on the logs. Each process adds a random share of up to 300
+seconds to the 660-second allowance, so a fleet's restarts spread out. A process that runs no worker
+reports no poll and stays live on its listener alone.
 
 [Mirror trigger, verification, upload and completion proof](https://ecluse-proxy.com/docs/threat-model/#mirror-writes-and-completion)
 

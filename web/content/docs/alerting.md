@@ -196,7 +196,7 @@ Each retry is only a warning, so a loop can fail for days without an `error`. Al
 env:production service:ecluse* status:warn ("iteration faulted" OR "worker receive failed")
 ```
 
-The text before `iteration faulted` names the loop. `worker receive failed` means the mirror worker cannot read its queue. Its `/livez` fails after 660 seconds without progress, and a restart does not repair a missing queue or permission.
+The text before `iteration faulted` names the loop. `worker receive failed` means the mirror worker cannot read its queue. Its `/livez` fails after 11 to 16 minutes without progress, which restarts the pod, and a restart does not repair a missing queue or permission ([Queue outages](@/docs/operations.md#queue-outages)).
 
 ## What your platform has to tell you {#platform}
 

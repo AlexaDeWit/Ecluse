@@ -26,7 +26,7 @@ both:
 
 | Endpoint | What it reports | When it answers `503` |
 |---|---|---|
-| `GET /livez` | Process liveness: `200` while the process is healthy. | The process is not healthy, or its mirror worker's consume loop stalled. |
+| `GET /livez` | Process liveness: `200` while the process is healthy. | The process is not healthy, or its mirror worker stalled or cannot reach its queue. |
 | `GET /readyz` | Whether the role can accept its work. | Startup, a pending first advisory sync, or a latched Dredger cap halt. |
 
 On a process that runs no mirror worker, liveness is the listener alone. The readiness advisory gate
@@ -41,10 +41,27 @@ verdict the status code carries, and `lastPoll`, the mirror worker's last succes
 ISO 8601 instant. A process that runs no mirror worker reports `lastPoll` as `null`. Alert on the
 `503`, and read `lastPoll` when you want to see a loop slowing before it crosses the threshold.
 
-Embedded and dedicated mirror workers have 660 seconds from heartbeat creation to complete
-their first successful poll. After that allowance, `/livez` answers `503` until the worker makes
-progress. `lastPoll` stays `null` until a successful poll or completed job. Each success restarts
-the same allowance, so later stalls also fail liveness after 660 seconds without progress.
+Embedded and dedicated mirror workers have 660 seconds, plus a random extra of up to 300, to
+complete their first successful poll. After that allowance, `/livez` answers `503` until the worker
+makes progress. `lastPoll` stays `null` until a successful poll or completed job. Each success
+restarts the same allowance, so a later stall fails liveness too. Each process draws its extra once
+at startup, and an `info` line that starts `/livez fails once` gives the total. The first probe that
+finds the worker over its limit logs an `error` line that starts `/livez now fails`, once for each
+stall.
+
+#### Queue outages {#queue-outages}
+
+A queue that no worker can poll, such as one with a broken IAM policy, therefore restarts every pod
+that runs a worker, about every 11 to 16 minutes until it is fixed. This is intended, so an outage
+shows even where nobody watches the logs. The random extra spreads the restarts, but nothing stops
+two pods from restarting at once, and a single replica refuses clients while it restarts. The
+in-memory queue cannot fail this way.
+
+Installs do not need the queue. To keep the pods that serve them out of this, run
+`ecluse proxy --no-worker` beside `ecluse mirror`
+([Splitting the proxy from the mirror worker](@/docs/deployment.md#splitting-the-proxy-from-the-mirror-worker)).
+A proxy without a worker does not poll. When it cannot send a mirror job it logs a warning, counts
+the failure and keeps serving, and a later download of that version sends the job again.
 
 Readiness is deliberately lenient about public-upstream reachability, so a transient blip does not
 pull a healthy pod from rotation. The starting-up case is the one to plan for. Readiness follows
@@ -214,6 +231,7 @@ even when a later retry can recover. They include:
   published artifact Écluse refused.
 - A mirror job nothing else can capture, and an artifact whose bytes failed their digest.
 - A background loop that failed up and took the process with it.
+- A `/livez` that starts to fail because the mirror worker stalled or cannot reach its queue.
 - An advisory source that has gone quiet past its threshold
   ([Advisory quiet time](@/docs/operations.md#advisory-quiet-time)).
 - An advisory database a mount's rules cannot consult, when the outage begins and every 15
@@ -256,6 +274,9 @@ Typical `warn` lines record:
 - An upstream Écluse could not reach, or one that answered a metadata read with a failure.
 - A registry credential Écluse could not renew, with the cause.
 - A mirror job left to redeliver.
+- A request that reached its time limit. The line starts `a request reached the` and gives the limit, the path,
+  and whether the client got an empty `503` or a response cut short. The HTTP request count and duration
+  metrics include the `503` but not the cut response.
 - A store call Écluse is retrying.
 - A malformed advisory entry Écluse dropped, or an advisory date it had to ignore.
 - A malformed metadata entry or public RubyGems directory row Écluse dropped, once for each upstream read.
@@ -267,7 +288,7 @@ Typical `warn` lines record:
 - A background loop backing off.
 
 A loop that keeps failing warns on every attempt, so `error` alone does not catch a slow death.
-The mirror worker is covered: a stalled consume loop fails `GET /livez`
+The mirror worker is covered: a stalled loop or an unreachable queue fails `GET /livez`
 ([Health probes](@/docs/operations.md#health-probes)). Every other background loop needs a rate
 alert on the warnings carrying its name.
 

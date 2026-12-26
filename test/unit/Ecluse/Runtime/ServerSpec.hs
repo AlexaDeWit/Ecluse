@@ -74,7 +74,7 @@ import Ecluse.Core.Server.Fault (RequestFault (rqCause))
 import Ecluse.Core.Server.Readiness (Readiness (Latched))
 import Ecluse.Core.Server.Upstream (MirrorServePlan (NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics (RequestFaultCause (UnclassifiedFault))
-import Ecluse.Core.Worker (Liveness (Liveness, liveHealthy, liveLastPoll), heartbeatLivenessNow, workerHeartbeatStaleAfter)
+import Ecluse.Core.Worker (Liveness (Liveness, liveHealthy, liveLastPoll), heartbeatLivenessNow, workerHeartbeatSpread, workerHeartbeatStaleAfter)
 import Ecluse.Cve.Sync (CveSyncHandle (csClock, csEnv, csReady), cveRuleDepsFor, cveSyncReadiness)
 import Ecluse.Runtime.Cve.Sync.Internal (CveFetch (..), OsvDbFetchFault (OsvDbTransport), SyncEnv (..), SyncHooks (..), SyncSchedule (..), runCveSync)
 import Ecluse.Runtime.Env (envWorkerHeartbeat, recordPoll)
@@ -211,7 +211,7 @@ stalledWorkerApp deadlines = do
     now <- getCurrentTime
     -- A poll older than the staleness threshold: the loop did not advance its
     -- heartbeat within the window, so liveness must read it as stalled.
-    recordPoll (envWorkerHeartbeat env) (addUTCTime (negate (workerHeartbeatStaleAfter + 60)) now)
+    recordPoll (envWorkerHeartbeat env) (addUTCTime (negate (workerHeartbeatStaleAfter + workerHeartbeatSpread + 60)) now)
     -- The composition root folds the heartbeat into /livez only when a worker
     -- runs. This fixture models that mirrored-deployment wiring explicitly.
     let cfg = (mkServerConfig [mountAt ("npm" :| []) npmRouter]){scCheckLive = heartbeatLivenessNow (envWorkerHeartbeat env)}

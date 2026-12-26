@@ -14,7 +14,7 @@ import UnliftIO.Async (Async, async, asyncOn, cancel, mapConcurrently, wait, wai
 import UnliftIO.Concurrent (myThreadId, threadDelay)
 import UnliftIO.Exception (bracket_, throwIO, try, tryAny, uninterruptibleMask_)
 
-import Ecluse.Core.Deadline (Deadlines, newDeadlines, sweepTick, timeout, withDeadline, withDeadlineFlag, withEndableDeadline)
+import Ecluse.Core.Deadline (Deadlines, endableTimeout, newDeadlines, sweepTick, timeout, withDeadline, withDeadlineFlag, withEndableDeadline)
 import Ecluse.Test.Deadline (withSweeper)
 
 spec :: Spec
@@ -142,6 +142,11 @@ timeoutSpec = describe "timeout" $ do
         withSweeper $ \deadlines -> do
             timeout deadlines (-1) (threadDelay 300_000 $> 'x') `shouldReturn` Just 'x'
             timeout deadlines 0 (pure 'x') `shouldReturn` Nothing
+
+    it "never fires once its action lifts the bound, and fires on one that does not" $
+        withSweeper $ \deadlines -> do
+            endableTimeout deadlines 200_000 (\lift' -> lift' >> threadDelay 500_000 $> 'x') `shouldReturn` Just 'x'
+            endableTimeout deadlines 200_000 (\_ -> threadDelay 5_000_000) `shouldReturn` Nothing
 
     it "keeps nested scopes apart in both directions" $
         withSweeper $ \deadlines -> do

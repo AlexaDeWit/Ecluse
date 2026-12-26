@@ -40,11 +40,12 @@ module Ecluse.Runtime.Server.Internal (
 
     -- * Middleware
     serverMiddleware,
+    logOverrun,
 ) where
 
 import Data.List (dropWhileEnd)
 import Data.Streaming.Network (bindPortTCP)
-import Katip (LogEnv, Severity (ErrorS, InfoS), SimpleLogPayload, katipAddContext, logFM, sl)
+import Katip (LogEnv, Severity (ErrorS, InfoS, WarningS), SimpleLogPayload, katipAddContext, logFM, ls, runKatipContextT, sl)
 import Network.HTTP.Types (Method, status500)
 import Network.HTTP.Types.Header (RequestHeaders)
 import Network.Socket (close, setCloseOnExecIfNeeded, socketPort, withFdSocket, withSocketsDo)
@@ -56,7 +57,7 @@ import UnliftIO.Async (race_)
 import UnliftIO.Exception (bracket, catchAny, throwIO)
 
 import Ecluse.Core.Deadline (Deadlines)
-import Ecluse.Core.Security (requestTimeoutSeconds)
+import Ecluse.Core.Security (downloadTimeoutSeconds, requestTimeoutSeconds)
 import Ecluse.Core.Server.Context (
     Handler,
     MountBinding (..),
@@ -81,6 +82,8 @@ import Ecluse.Runtime.Server.Halt (
     withInteractiveHalt,
  )
 import Ecluse.Runtime.Server.Middleware (
+    Overrun (orLimitSeconds, orResponseBegan),
+    RequestLimits (RequestLimits, rlDownload, rlRequest),
     jsonResponse,
     probeApplication,
     requestTimeout,
@@ -150,13 +153,13 @@ defaultShutdownDrainTimeout = ShutdownDrainTimeout 30
 middleware stack ('serverMiddleware').
 -}
 application :: ServerConfig -> Env -> Application
-application cfg env = serverMiddleware (envDeadlines env) (dispatch cfg env)
+application cfg env = serverMiddleware (envDeadlines env) (logOverrun env) (dispatch cfg env)
 
 {- | The WAI 'Application' of a role that serves the health probes and nothing else. Every
 path outside @\/livez@ and @\/readyz@ is the neutral @404@.
 -}
 probeOnlyApplication :: Deadlines -> ServerConfig -> IO Application
-probeOnlyApplication deadlines cfg = pure (serverMiddleware deadlines (probesOf cfg))
+probeOnlyApplication deadlines cfg = pure (serverMiddleware deadlines (\_ _ -> pass) (probesOf cfg))
 
 probesOf :: ServerConfig -> Application
 probesOf cfg = probeApplication (scCheckReady cfg) (scCheckLive cfg)
@@ -280,8 +283,22 @@ it would throw across the request perimeter, and @Autohead@ and @Gzip@ fight str
 middleware rewrites the client address from @X-Forwarded-For@, so @remoteHost@ stays the socket
 peer that no request header can set.
 -}
-serverMiddleware :: Deadlines -> Middleware
-serverMiddleware deadlines = requestTimeout deadlines requestTimeoutSeconds
+serverMiddleware :: Deadlines -> (Request -> Overrun -> IO ()) -> Middleware
+serverMiddleware deadlines =
+    requestTimeout deadlines RequestLimits{rlRequest = requestTimeoutSeconds, rlDownload = downloadTimeoutSeconds}
+
+-- | Log a request that a limit ended, naming the limit and its path.
+logOverrun :: Env -> Request -> Overrun -> IO ()
+logOverrun env request overrun = do
+    dd <- ddPayloadNow (envDdContext env)
+    runKatipContextT (envLogEnv env) (dd <> payload) mempty $
+        logFM WarningS (ls ("a request reached the " <> show (orLimitSeconds overrun) <> "-second limit, " <> ending))
+  where
+    payload = moduleField serverModule <> sl "path" (decodeUtf8 (rawPathInfo request) :: Text)
+    ending :: Text
+    ending
+        | orResponseBegan overrun = "so its response was cut short"
+        | otherwise = "so it got an empty 503"
 
 {- | Serve the application built from the config until @SIGTERM@ or @SIGINT@, then let @warp@
 finish in-flight requests within 'scDrainTimeout'. On a TTY, Ctrl-D halts at once.

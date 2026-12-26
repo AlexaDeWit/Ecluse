@@ -211,7 +211,8 @@ unrelated. Request rate follows your builds, while queue depth follows how many 
 builds pull. So a burst of new packages can make a proxy fleet sized for traffic look busy for the
 wrong reason.
 
-Split them when you want to size each fleet on its own signal:
+Split them when you want to size each fleet on its own signal, or to keep a queue outage from
+restarting the pods that serve clients ([Queue outages](@/docs/operations.md#queue-outages)):
 
 1. Point `ECLUSE_QUEUE__URL` at a durable queue. The in-memory queue holds its jobs inside one
    process, so a split deployment would strand every one of them. Écluse refuses both split roles
@@ -347,7 +348,10 @@ clients. Écluse bounds each connection on its own, but not how many are open:
   only your edge ends an HTTP/2 connection that sends a small frame within each 30 seconds.
 - **Request headers:** it refuses more than 50 KiB over HTTP/1.1, and more than 64 KiB once
   decoded over HTTP/2.
-- **Requests:** it ends every request after 60 seconds.
+- **Requests:** it ends every request after 60 seconds, or after 300 seconds when it is sending a
+  package file. Both count from the start of the request, however slowly the client reads. An
+  800 MB file therefore needs about 22 Mbit/s. A cut download closes its connection, and the client
+  sees it as incomplete.
 
 Écluse takes the client address from the connection, never from `X-Forwarded-For` or another
 header. The health probes answer without the edge token, so keep them off a public ingress when

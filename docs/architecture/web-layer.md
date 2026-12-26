@@ -55,7 +55,7 @@ explicit configuration (`server.publicUrl` plus its derived prefix).
 ## Meta-routes: ping, health, and search
 
 `/livez` and `/readyz` stay distinct for orchestration. Liveness means the process responds and,
-where a mirror worker runs, its consume loop keeps making progress.
+where a mirror worker runs, its consume loop keeps making progress, which an unreachable queue stops.
 Readiness includes startup and the first advisory sync of at least one mount whose own rules deny
 on the advisory database, with the state of every mount in the body. Shutdown has no readiness state:
 `SIGTERM` closes the listening socket, so a probe's new connection is refused, and a draining `503`
@@ -113,16 +113,26 @@ These streamed bodies use constant memory regardless of artifact size. Only the 
 progress floor (`limits.progressWindow`, `limits.minProgressBytes`), so a slow client never trips it.
 An upstream that falls below it aborts the stream, and the client sees an incomplete download.
 
-Four deadlines bound a request and its upstream exchanges: the 60-second request timeout, the
-serve-path cap 10 seconds under it, the progress floor, and a fixed 30-second wait for a connection
-and then the response headers. As in http-client, that wait gives the headers what the connection
-left of it, counted from the end of any request body. When http-client retries on a new connection
+Five deadlines bound a request and its upstream exchanges: the 60-second request timeout, the
+300-second download timeout, the serve-path cap 10 seconds under the request timeout, the progress
+floor, and a fixed 30-second wait for a connection and then the response headers. As in http-client,
+that wait gives the headers what the connection left of it, counted from the end of any request
+body. When http-client retries on a new connection
 because a pooled one was stale, the retry keeps what is left of the same wait. One sweeper thread
 checks every deadline in the process every 100 ms, so each one ends about 100 ms late: one tick,
 plus the sweep and scheduling. Arming a deadline adds it to a list for the arming thread's core, so
 request threads never wait on each other to arm one, as they would on GHC's process-wide timer
 queue. Amazonka's calls and the OSV and EPSS fetches keep their own clients' timers, with a fixed floor of
 1 MiB per 30 seconds of waiting on a response body.
+
+The request timeout covers a request until it ends, unless its response is a stream. A stream lifts
+it and runs under the download timeout, which counts from the start of the request too. That bound
+is absolute, because a client that reads slowly on purpose stays above warp's idle timeout. A
+listing keeps the request timeout while Écluse writes it, because it holds its memory charge until
+the last byte. A request with no response yet gets an empty `503`. One whose response has begun loses
+its HTTP/1.1 connection or its HTTP/2 stream, so a cut body does not look whole. A cut download
+sends no mirror job, as only a relay that finished does.
+
 The mirror worker has no serve-path cap, so it bounds Cargo and RubyGems archive
 preparation at the 60-second request timeout, on the same sweeper.
 

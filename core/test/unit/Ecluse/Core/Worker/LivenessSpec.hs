@@ -13,17 +13,19 @@ import Ecluse.Core.Worker (
     Liveness (Liveness, liveHealthy, liveLastPoll),
     alwaysLive,
     heartbeatHealthy,
+    heartbeatLimit,
     heartbeatLivenessNow,
     lastPoll,
     newWorkerHeartbeat,
     processBatch,
     recordPoll,
+    workerHeartbeatSpread,
     workerHeartbeatStaleAfter,
     workerJobStepAllowance,
     workerLoop,
     wrHeartbeat,
  )
-import Ecluse.Core.Worker.Liveness (newWorkerHeartbeatWithClock)
+import Ecluse.Core.Worker.Liveness (newWorkerHeartbeatWith)
 import Ecluse.Test.Port (noopWorkerMetricsPort)
 import Ecluse.Test.Queue (newTestMemoryQueue)
 import Ecluse.Test.Support (newTestClock)
@@ -69,21 +71,21 @@ spec = do
                     length . plDocuments <$> readIORef logRef `shouldReturn` 1
     describe "heartbeatHealthy (the /livez staleness rule)" $ do
         it "is healthy at the startup deadline before the first poll" $
-            heartbeatHealthy (addUTCTime workerHeartbeatStaleAfter epoch) epoch Nothing `shouldBe` True
+            heartbeatHealthy workerHeartbeatStaleAfter (addUTCTime workerHeartbeatStaleAfter epoch) epoch Nothing `shouldBe` True
 
         it "is unhealthy after the startup deadline before the first poll" $
-            heartbeatHealthy (addUTCTime (workerHeartbeatStaleAfter + 1) epoch) epoch Nothing `shouldBe` False
+            heartbeatHealthy workerHeartbeatStaleAfter (addUTCTime (workerHeartbeatStaleAfter + 1) epoch) epoch Nothing `shouldBe` False
 
         it "is healthy for a poll within the staleness window" $
-            heartbeatHealthy (addUTCTime 10 epoch) epoch (Just epoch) `shouldBe` True
+            heartbeatHealthy workerHeartbeatStaleAfter (addUTCTime 10 epoch) epoch (Just epoch) `shouldBe` True
 
         it "is unhealthy once the last poll is staler than the threshold" $
-            heartbeatHealthy (addUTCTime (workerHeartbeatStaleAfter + 1) epoch) epoch (Just epoch)
+            heartbeatHealthy workerHeartbeatStaleAfter (addUTCTime (workerHeartbeatStaleAfter + 1) epoch) epoch (Just epoch)
                 `shouldBe` False
     describe "heartbeatLivenessNow (the verdict a running loop's probe renders)" $ do
         it "expires startup after failed receives without inventing successful progress" $ do
             (clock, setClock) <- newTestClock epoch
-            heartbeat <- newWorkerHeartbeatWithClock clock
+            heartbeat <- newWorkerHeartbeatWith clock 0
             calls <- newIORef (0 :: Int)
             queue <- faultingReceiveQueue calls
             withWiredRuntimeHeartbeat heartbeat queue admitPolicies noopWorkerMetricsPort $ \runtime -> do
@@ -98,7 +100,7 @@ spec = do
 
         it "recovers after expired startup and measures later stalls from successful progress" $ do
             (clock, setClock) <- newTestClock epoch
-            heartbeat <- newWorkerHeartbeatWithClock clock
+            heartbeat <- newWorkerHeartbeatWith clock 0
             let recoveredAt = addUTCTime (workerHeartbeatStaleAfter + 1) epoch
             setClock recoveredAt
             heartbeatLivenessNow heartbeat `shouldReturn` Liveness False Nothing
@@ -108,6 +110,20 @@ spec = do
             heartbeatLivenessNow heartbeat `shouldReturn` Liveness True (Just recoveredAt)
             setClock (addUTCTime (workerHeartbeatStaleAfter + 1) recoveredAt)
             heartbeatLivenessNow heartbeat `shouldReturn` Liveness False (Just recoveredAt)
+
+        it "gives a process its own spread on top of the shared allowance" $ do
+            (clock, setClock) <- newTestClock epoch
+            heartbeat <- newWorkerHeartbeatWith clock 120
+            let deadline = addUTCTime (workerHeartbeatStaleAfter + 120) epoch
+            setClock deadline
+            liveHealthy <$> heartbeatLivenessNow heartbeat `shouldReturn` True
+            setClock (addUTCTime 1 deadline)
+            liveHealthy <$> heartbeatLivenessNow heartbeat `shouldReturn` False
+
+        it "draws each spread within its bound, and not the same one every time" $ do
+            limits <- replicateM 50 (heartbeatLimit <$> newWorkerHeartbeat)
+            limits `shouldSatisfy` all (\limit -> limit >= 660 && limit <= 960)
+            length (ordNub limits) `shouldSatisfy` (> 10)
 
         it "reports the poll instant beside the verdict, so a probe can show staleness" $ do
             heartbeat <- newWorkerHeartbeat
@@ -123,7 +139,7 @@ spec = do
         it "is unhealthy once the recorded poll is staler than the threshold" $ do
             heartbeat <- newWorkerHeartbeat
             now <- getCurrentTime
-            let stale = addUTCTime (negate (workerHeartbeatStaleAfter + 60)) now
+            let stale = addUTCTime (negate (workerHeartbeatStaleAfter + workerHeartbeatSpread + 60)) now
             recordPoll heartbeat stale
             liveness <- heartbeatLivenessNow heartbeat
             liveness `shouldBe` Liveness{liveHealthy = False, liveLastPoll = Just stale}
