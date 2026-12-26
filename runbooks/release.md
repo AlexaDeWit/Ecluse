@@ -62,10 +62,11 @@ env -u IN_NIX_SHELL nix develop --command task init-release VERSION=v0.4.0
 
 It refuses unless the version matches `ecluse.cabal`, the working tree is clean, `HEAD` is
 `origin/main`, the `CI gate` check is green on that commit, and the tag exists neither locally nor
-on origin. It also refuses when it cannot read the vulnerability scans. It prints that commit and
-the scan findings. When section 1's list holds anything, it asks whether to go on before it creates
-anything. It then cuts the signed tag pinned to it, verifies the signature, and asks you to type the
-tag back before it pushes. `DRY_RUN=1` stops after the checks, creating nothing.
+on origin. It also refuses when it cannot read the vulnerability scans, or when origin has a tag
+named `main`. It prints that commit and the scan findings. When section 1's list holds anything, it
+asks whether to go on before it creates anything. It then cuts the signed tag pinned to it, verifies
+the signature, and asks you to type the tag back before it pushes. `DRY_RUN=1` stops after the
+checks, creating nothing.
 
 The tag is pinned to the commit the checks cleared, so `HEAD` moving under you cannot retarget
 it. The ruleset refuses an unsigned tag, and after the push neither the tag nor its target can
@@ -179,8 +180,10 @@ attestations, and the asset staging, without cutting a release. Only the upload 
 unexercised:
 
 ```bash
-gh workflow run release.yml -f tag=<never-pushed-rc-tag>
+gh workflow run release.yml -f tag=<X.Y.Z-rc.N>
 ```
+
+`X.Y.Z` must be the version in `ecluse.cabal`, or the run stops at `verify-version`.
 
 Use a tag string never pushed before: GHCR's immutable tags refuse reuse. Note that a PUSHED
 `v*-rc.*` tag does cut a prerelease Release; only the dispatch path skips it. A rehearsal's

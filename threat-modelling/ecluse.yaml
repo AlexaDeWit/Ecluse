@@ -2652,7 +2652,7 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-release-commit-on-main
     title: Only a commit on main can be signed for
-    prose: "Before the approval, `publish.yml` runs a check from `main` that refuses a run whose commit `main` never pointed at, a commit inside a merged branch included, whose tag differs from the image tag, or that another repository started. `main` moves only by merging a pull request, and its rules ask for an approval that an administrator can bypass. So write access alone, with any tag, never reaches the identity that verification checks. `task init-release` also refuses while the repository has a tag named `main`, which could stand in for the branch in the call."
+    prose: "Before the approval, `publish.yml` runs a check from `main` that refuses a run whose commit `main` never pointed at, a commit inside a merged branch included, whose tag differs from the image tag, or that another repository started. `main` moves only by merging a pull request, and its rules ask for an approval that an administrator can bypass. So write access alone, with any tag, never reaches the identity that verification checks. GitHub prefers a tag to a branch of the same name, so a pushed tag named `main` can stand in for the branch in the call and skip this check. The certificate should then name that tag, which verification refuses, and `task init-release` stops while such a tag exists."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a

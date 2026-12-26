@@ -99,10 +99,13 @@ commit inside a merged branch, and the workflow files and scripts of any run tha
 through a pull request. The rules on `main` let nobody push to it directly, and ask for an approval
 that an administrator can bypass.
 
-Three limits remain. An administrator's credential passes all of this. Write access can still push
-an unsigned image to the registry, or edit the text of a Release, and only an operator who runs the
-verify command would notice. And GitHub documents that a called job may name an environment, and
-that a job waits for the environment it names, but Écluse has not yet watched the two together. The
+Four limits remain. An administrator's credential passes all of this. GitHub prefers a tag to a
+branch of the same name, so someone who pushes a tag named `main` can make the call run their own
+copy, without the check or the environment. That copy's certificate should name the tag and fail
+verification, which has not been observed. Write access can still push an unsigned image to the
+registry, or edit the text of a Release, and only an operator who runs the verify command would
+notice. And GitHub documents that a called job may name an environment, and that a job waits for the
+environment it names, but Écluse has not yet watched the two together. The
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
 that starts without waiting, and to rehearse once before the next tag.
 

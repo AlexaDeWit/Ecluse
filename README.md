@@ -93,8 +93,8 @@ gh attestation verify "oci://ghcr.io/alexadewit/ecluse@<platform-digest>" \
 ```
 
 The command checks the signature and the Rekor log, and confirms the subject matches your
-digest. Keep `--cert-identity`: it accepts only an attestation that the publish workflow on
-`main` signed, and without it one from any workflow in this repository passes. Keep
+digest. Keep `--cert-identity`: it accepts only an attestation that the workflow named in
+`SIGNER` signed, and without it one from any workflow in this repository passes. Keep
 `--source-ref` too: it accepts only that version's tag. Add `--format json` to extract the
 documents.
 
