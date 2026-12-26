@@ -22,6 +22,7 @@ module Ecluse.Core.Security.Limits (
     ProgressFloor,
     ProgressFloorError (..),
     mkProgressFloor,
+    backgroundFloor,
     floorWindowMicros,
     floorMinBytes,
     floorServeCapMicros,
@@ -169,6 +170,12 @@ mkProgressFloor serveCap window minBytes =
         [WindowNotPositive | windowMicros <= 0]
             <> [WindowNotBelowServeCap | windowMicros > 0, windowMicros >= capMicros]
             <> [MinBytesNotPositive | minBytes <= 0]
+
+{- | The floor of the clients that read outside the registry protocols, @amazonka@ and the advisory feeds. No setting
+changes it. Its 30-second window is longer than an SQS long poll, so an answer held open after its headers is not cut.
+-}
+backgroundFloor :: ProgressFloor
+backgroundFloor = ProgressFloor (fromInteger (toMicros 30)) (1024 * 1024) (fromInteger (toMicros (fromIntegral serveCapSeconds)))
 
 -- | The waiting time, in microseconds, within which a transfer must move 'floorMinBytes'.
 floorWindowMicros :: ProgressFloor -> Int

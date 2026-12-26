@@ -121,7 +121,7 @@ testWiringPorts :: WiringPorts
 testWiringPorts =
     WiringPorts
         { wpReporters = const (const noCredentialReporters)
-        , wpBuildCredentials = initTargetCredentialProviders
+        , wpBuildCredentials = initTargetCredentialProviders (const pass)
         , wpResolveAdapter = mountBindingFor
         , wpClock = pure fixedNow
         , wpRuleDeps = const inertRuleDeps

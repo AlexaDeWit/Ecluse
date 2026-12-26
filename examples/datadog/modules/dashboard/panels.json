@@ -710,7 +710,7 @@
   {
     "id": "upstream_errors",
     "group": "dependencies",
-    "title": "Upstream metadata errors, including absences",
+    "title": "Upstream read errors, including absent packages",
     "unit": "errors/s",
     "role": "proxy",
     "section": "always",

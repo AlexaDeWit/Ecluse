@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (UTCTime), fromGregorian)
 import Network.HTTP.Types (Status, hContentType, methodGet, methodHead, mkStatus, status200, status400, status401, status403, status404, status429, status500, status503, statusCode)
 import Network.HTTP.Types.Header (hHost)
-import Network.Wai (Application, Request (pathInfo, rawPathInfo, requestHeaders), defaultRequest, responseLBS, responseStatus)
+import Network.Wai (Application, Request (pathInfo, rawPathInfo, requestHeaders), Response, defaultRequest, responseLBS, responseStatus)
 import Network.Wai.Handler.Warp (testWithApplication)
 import Network.Wai.Test (SResponse (..), runSession)
 import Network.Wai.Test qualified as Wai
@@ -52,6 +52,7 @@ import Ecluse.Test.Rules (atDefaultPrecedence, inertRuleDeps, revocation)
 import Ecluse.Test.Server.Handler (captureServe, captureServeWithLog, testServeRuntime)
 import Ecluse.Test.Server.Mount (pypiServeDeps, serveDepsFor, withPrivateBaseUrl)
 import Ecluse.Test.Support (expectRight)
+import Ecluse.Test.Wai (closedResponse)
 
 details :: PackageDetails
 details = sampleDetails thingName (npmVersion "1.0.0")
@@ -110,9 +111,19 @@ originFailureSpec = describe "public origin outcomes" $ do
         observations `shouldBe` []
         filter (T.isInfixOf "the public upstream answered a non-success") messages `shouldBe` []
         attempts `shouldBe` 1
+    it "logs a file read the origin dropped once, and mirrors nothing" $ do
+        (response, observations, messages, attempts, _, _) <- publicOutcomeOf (const closedResponse)
+        statusCode (simpleStatus response) `shouldBe` 503
+        observations `shouldBe` []
+        filter (== "a file read could not reach the upstream, so the download failed") messages `shouldSatisfy` ((== 1) . length)
+        attempts `shouldBe` 0
 
 publicOutcome :: Status -> IO (SResponse, [RelayAnomaly], [Text], Int, ByteString, Int)
-publicOutcome originStatus = withSweeper $ \deadlines -> do
+publicOutcome originStatus = publicOutcomeOf (responseLBS originStatus [("Content-Type", "application/octet-stream")] . fromStrict)
+
+-- 'publicOutcome' over whatever the origin answers for the gem's bytes.
+publicOutcomeOf :: (ByteString -> Response) -> IO (SResponse, [RelayAnomaly], [Text], Int, ByteString, Int)
+publicOutcomeOf answer = withSweeper $ \deadlines -> do
     listing <- BS.readFile "test/fixtures/rubygems/info/ecluse-fixture-root"
     archive <- BS.readFile "test/fixtures/rubygems/gems/ecluse-fixture-root-1.0.0.gem"
     observations <- newIORef []
@@ -120,7 +131,7 @@ publicOutcome originStatus = withSweeper $ \deadlines -> do
     attempts <- newIORef (0 :: Int)
     let source request respond = case pathInfo request of
             ["info", "ecluse-fixture-root"] -> respond (responseLBS status200 [] (fromStrict listing))
-            ["gems", "ecluse-fixture-root-1.0.0.gem"] -> modifyIORef' requests (+ 1) >> respond (responseLBS originStatus [("Content-Type", "application/octet-stream")] (fromStrict archive))
+            ["gems", "ecluse-fixture-root-1.0.0.gem"] -> modifyIORef' requests (+ 1) >> respond (answer archive)
             _ -> respond (responseLBS status404 [] "")
         metrics =
             noopMetricsPort

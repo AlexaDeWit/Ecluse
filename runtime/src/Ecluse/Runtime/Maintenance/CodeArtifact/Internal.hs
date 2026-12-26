@@ -62,6 +62,7 @@ import Ecluse.Core.Registry.Maintenance.Upstream (
 import Ecluse.Core.Version (Version)
 import Ecluse.Runtime.Aws.Env (newAwsEnv, singleAttemptEnv)
 import Ecluse.Runtime.Aws.Fault (sendClassified)
+import Ecluse.Runtime.Aws.Identity (RefreshReport)
 import Ecluse.Runtime.Maintenance.CodeArtifact.Decide (
     CodeArtifactStore (..),
     arnOfDescription,
@@ -104,33 +105,33 @@ data ControlPlane = ControlPlane
     }
 
 -- | Build repository maintenance with ambient AWS credentials and single-attempt destructive transport.
-newCodeArtifactMaintenance :: Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreMaintenance
-newCodeArtifactMaintenance limit alphabet readManifest store = do
-    env <- newMaintenanceEnv store
+newCodeArtifactMaintenance :: RefreshReport -> Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreMaintenance
+newCodeArtifactMaintenance report limit alphabet readManifest store = do
+    env <- newMaintenanceEnv report store
     boundedMaintenance limit alphabet readManifest store <$> controlPlaneFor env
 
 -- | Build repository observation with ambient credentials and no write calls.
-newCodeArtifactObservation :: Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreObservation
-newCodeArtifactObservation limit alphabet readManifest store =
-    boundedObservationFor limit alphabet readManifest store . readPlaneFor <$> newMaintenanceEnv store
+newCodeArtifactObservation :: RefreshReport -> Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreObservation
+newCodeArtifactObservation report limit alphabet readManifest store =
+    boundedObservationFor limit alphabet readManifest store . readPlaneFor <$> newMaintenanceEnv report store
 
 -- | Probe upstream refill without constructing maintenance writes.
-newCodeArtifactUpstreamProbe :: CodeArtifactStore -> IO UpstreamSafety
-newCodeArtifactUpstreamProbe store = withReadableIdentity $ do
-    env <- newMaintenanceEnv store
+newCodeArtifactUpstreamProbe :: RefreshReport -> CodeArtifactStore -> IO UpstreamSafety
+newCodeArtifactUpstreamProbe report store = withReadableIdentity $ do
+    env <- newMaintenanceEnv report store
     probeUpstreamSafety (readPlaneFor env) store
 
 -- | Build cache deletion with target-local reads and consent, allowing its declared refill role.
-newCodeArtifactCacheMaintenance :: Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreMaintenance
-newCodeArtifactCacheMaintenance limit alphabet readManifest store = do
-    env <- newMaintenanceEnv store
+newCodeArtifactCacheMaintenance :: RefreshReport -> Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreMaintenance
+newCodeArtifactCacheMaintenance report limit alphabet readManifest store = do
+    env <- newMaintenanceEnv report store
     plane <- controlPlaneFor env
     pure (cacheMaintenanceFor limit alphabet readManifest store plane)
 
 -- | Observe the configured cache under its distinct refill classification without constructing writes.
-newCodeArtifactCacheObservation :: Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreObservation
-newCodeArtifactCacheObservation limit alphabet readManifest store = do
-    env <- newMaintenanceEnv store
+newCodeArtifactCacheObservation :: RefreshReport -> Int -> NameAlphabet -> StoreManifestRead -> CodeArtifactStore -> IO StoreObservation
+newCodeArtifactCacheObservation report limit alphabet readManifest store = do
+    env <- newMaintenanceEnv report store
     let readCalls = readPlaneFor env
     pure (boundedObservationFor limit alphabet readManifest store readCalls){obClassifyStore = cacheClassification readCalls store}
 
@@ -150,9 +151,9 @@ cacheClassification readCalls store = fmap (const StoreDestroyable) <$> describe
 
 {- The env every maintenance call is sent over. Its manager drops http-client's hidden replay on a
 reused connection, so an attempt the SDK did not make is not made below it either. -}
-newMaintenanceEnv :: CodeArtifactStore -> IO AWS.Env
-newMaintenanceEnv store = do
-    env <- newAwsEnv (Just (casRegion store)) Nothing CA.defaultService
+newMaintenanceEnv :: RefreshReport -> CodeArtifactStore -> IO AWS.Env
+newMaintenanceEnv report store = do
+    env <- newAwsEnv report (Just (casRegion store)) Nothing CA.defaultService
     manager <- newSingleAttemptManager
     pure env{AWS.manager = manager}
 

@@ -210,7 +210,7 @@ freshQueueUrl container queueName = do
 -- The same env the SQS backend builds, so a fixture request and a production one reach
 -- ministack identically. 'withMinistack' put the throwaway keys where discovery finds them.
 envFor :: AwsEndpoint -> IO AWS.Env
-envFor endpoint = newAwsEnv (Just "us-east-1") (Just endpoint) SQS.defaultService
+envFor endpoint = newAwsEnv (const pass) (Just "us-east-1") (Just endpoint) SQS.defaultService
 
 -- Create the queue, retrying while ministack's SQS service warms up. The last attempt's
 -- diagnostic is the one that reaches the test.

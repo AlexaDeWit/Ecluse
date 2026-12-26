@@ -12,6 +12,10 @@ module Ecluse.Core.Registry.Progress (
     watchedRaising,
     isProgressFloorFailure,
 
+    -- * Clients without the sweeper
+    flooredBodyReads,
+    flooredTlsManagerSettings,
+
     -- * Metered transfers
     meteredReader,
     meteredUpload,
@@ -22,12 +26,25 @@ import Data.ByteString.Builder (toLazyByteString)
 import Data.ByteString.Lazy qualified as LBS
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.IORef qualified as IORef
-import Network.HTTP.Client (BodyReader, GivesPopper, Popper, RequestBody (..))
+import Network.HTTP.Client (
+    BodyReader,
+    GivesPopper,
+    HttpException (HttpExceptionRequest),
+    HttpExceptionContent (ResponseTimeout),
+    ManagerSettings (managerModifyResponse),
+    Popper,
+    RequestBody (..),
+    Response,
+    getOriginalRequest,
+ )
+import System.Timeout (timeout)
 import UnliftIO (try)
+import UnliftIO.Exception (throwIO)
 
 import Ecluse.Core.Deadline (Check, Deadlines, withDeadline)
+import Ecluse.Core.Fault.Http (typedTlsManagerSettings)
 import Ecluse.Core.Registry.Progress.Internal (Window, beginAt, endAt, freshWindow, waitedBy)
-import Ecluse.Core.Security (ProgressFloor, floorWindowMicros)
+import Ecluse.Core.Security (ProgressFloor, backgroundFloor, floorWindowMicros)
 
 -- | One transfer's progress in the current window, shared by its meters and the sweeper's check.
 data Watch = Watch ProgressFloor (IORef Window)
@@ -64,6 +81,30 @@ belowFloor (Watch progress window) now =
         if waitedBy now current >= budget then Just (toException BelowProgressFloor) else Nothing
   where
     budget = fromIntegral (floorWindowMicros progress) * 1_000
+
+{- | Hold every response body a manager reads to the floor. It is for a client that makes its own exchanges and
+so takes no sweeper: @amazonka@, and the advisory feeds. Each read waits on GHC's own timer for what is left of
+the window, and a body below the floor fails with http-client's own 'ResponseTimeout'.
+-}
+flooredBodyReads :: ProgressFloor -> ManagerSettings -> ManagerSettings
+flooredBodyReads progress settings = settings{managerModifyResponse = managerModifyResponse settings >=> floored}
+  where
+    floored response = do
+        watch <- Watch progress <$> newIORef freshWindow
+        pure (readWithin watch response <$> response)
+
+readWithin :: Watch -> Response BodyReader -> BodyReader -> BodyReader
+readWithin watch@(Watch progress window) response readChunk = do
+    -- No wait is open between reads, so the clock passed here is never read.
+    waited <- waitedBy 0 <$> readIORef window
+    let left = floorWindowMicros progress - fromIntegral (waited `div` 1_000)
+    -- A negative bound would wait for ever.
+    timeout (max 0 left) (meteredReader watch readChunk)
+        >>= maybe (throwIO (HttpExceptionRequest (getOriginalRequest response) ResponseTimeout)) pure
+
+-- | 'typedTlsManagerSettings' under 'backgroundFloor': every manager an AWS call or an advisory feed goes through starts from this value.
+flooredTlsManagerSettings :: ManagerSettings
+flooredTlsManagerSettings = flooredBodyReads backgroundFloor typedTlsManagerSettings
 
 -- | A reader whose every read counts as a wait on the upstream, and its chunk as progress.
 meteredReader :: Watch -> BodyReader -> BodyReader

@@ -15,6 +15,7 @@ module Ecluse.Dredger.Plan (
     waitsForAdvisories,
     advisoryWaitAttempts,
     advisoryPollMicros,
+    runEnding,
     cycleEnding,
     haltDetail,
 ) where
@@ -126,7 +127,18 @@ sweepReportFor = \case
     SweepPreviews ->
         SweepReport{reportRemoval = SweepWouldDelete, reportOpening = "dry run, would delete ", reportCapHalts = False}
 
-{- | What a one-shot run reports as its own ending, or 'Nothing' where it ends cleanly. A run that
+{- | What the whole run reports as its ending, from the outcome its one cycle recorded. A one-shot run
+stopped before then has no outcome, so a scheduler must not read it as a finished cycle. A cycling run
+stops by being asked to, and records none.
+-}
+runEnding :: DredgerOptions -> Maybe CycleOutcome -> Maybe Text
+runEnding opts = \case
+    Just outcome -> cycleEnding (doMode opts) outcome
+    Nothing -> case doRepetition opts of
+        SweepOnce -> Just "the mirror sweep was stopped before its one cycle finished"
+        SweepContinuously -> Nothing
+
+{- | What a finished cycle reports as its own ending, or 'Nothing' where it ends cleanly. A run that
 deletes ends on the halt its cycle raised, and a preview ends on completeness alone.
 -}
 cycleEnding :: SweepMode -> CycleOutcome -> Maybe Text

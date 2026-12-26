@@ -196,7 +196,7 @@ newMetrics telemetry = do
     ruleBreakerState <- gauge meter RuleBreakerState "circuit-breaker state by source (0 closed, 1 half-open, 2 open)"
     upstreamRequests <- counter meter UpstreamRequests "{request}" "public HTTP attempts by host, kind, and status"
     upstreamFetchDuration <- histogram meter UpstreamFetchDuration "upstream metadata-fetch latency by upstream and status class"
-    upstreamFetchErrors <- counter meter UpstreamFetchErrors "{error}" "upstream metadata-fetch errors by upstream and cause"
+    upstreamFetchErrors <- counter meter UpstreamFetchErrors "{error}" "upstream metadata and file read errors by upstream and cause"
     metadataCacheRequests <- counter meter MetadataCacheRequests "{request}" "full-store requests by hit/miss/collapsed, and directory requests with store=directory"
     singleVersionCacheRequests <- counter meter SingleVersionCacheRequests "{request}" "selected-version requests by hit/miss/collapsed"
     assembledCacheRequests <- counter meter AssembledCacheRequests "{request}" "assembled-response requests by hit/miss/collapsed"
@@ -452,7 +452,7 @@ recordUpstreamFetch :: (MonadIO m) => Metrics -> Upstream -> StatusClass -> Doub
 recordUpstreamFetch m upstream statusClass seconds =
     record (mUpstreamFetchDuration m) seconds [LUpstream upstream, LStatusClass statusClass]
 
--- | Record one upstream metadata-fetch error to @ecluse.upstream.fetch.errors@.
+-- | Record one failed upstream metadata or file read to @ecluse.upstream.fetch.errors@.
 recordUpstreamFetchError :: (MonadIO m) => Metrics -> Upstream -> Cause -> m ()
 recordUpstreamFetchError m upstream cause =
     addOne (mUpstreamFetchErrors m) [LUpstream upstream, LCause cause]

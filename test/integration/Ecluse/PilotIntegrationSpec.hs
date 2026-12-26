@@ -275,7 +275,7 @@ seedNpm endpoint bucket dir osvStub = do
 
 createStore :: AwsEndpoint -> Text -> IO AWS.Env
 createStore endpoint bucket = do
-    base <- buildS3Env (Just endpoint)
+    base <- buildS3Env (const pass) (Just endpoint)
     let aws = base{AWS.region = AWS.Region' "us-east-1"}
     retryingIO 21 500_000 (void (runResourceT (AWS.send aws (S3.newCreateBucket (S3.BucketName bucket)))))
     pure aws
@@ -303,7 +303,7 @@ artifactKey = S3.ObjectKey . toText . osvDbFileName . ecosystemName
 -- | Download the stored object as the sync does, check it equals the local artifact, and open it under the requirement.
 withPublished :: AwsEndpoint -> Text -> Ecosystem -> EpssRequirement -> FilePath -> (CveLookup -> IO a) -> IO a
 withPublished endpoint bucket eco requirement compiled use = do
-    source <- newS3CveSource (Just endpoint)
+    source <- newS3CveSource (const pass) (Just endpoint)
     let downloaded = compiled <> ".downloaded"
     fetchDownload (s3CveFetchFor source bucket (toText (osvDbFileName (ecosystemName eco))) (512 * 1024 * 1024)) downloaded >>= \case
         Left fault -> fail ("the published artifact did not download: " <> show fault)

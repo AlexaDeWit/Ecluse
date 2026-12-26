@@ -67,7 +67,7 @@ import Ecluse.Dredger.Plan (
     SweepRepetition (SweepContinuously, SweepOnce),
     advisoryPollMicros,
     advisoryWaitAttempts,
-    cycleEnding,
+    runEnding,
     sweepPacingFor,
     sweepReportFor,
     waitsForAdvisories,
@@ -92,7 +92,7 @@ newSweepStatus :: IO SweepStatus
 newSweepStatus = SweepStatus <$> newIORef Nothing <*> newIORef Nothing
 
 {- | Run the Dredger. Under @--once@ the sweep returns and the race ends with it, carrying what
-that cycle ended on, which is what makes the role scriptable.
+that cycle ended on, which is what makes the role scriptable. A shutdown ends the race first.
 -}
 runDredger :: BootEnv -> DredgerOptions -> PrunerWiring -> IO (Maybe Text)
 runDredger bootEnv opts pruner = do
@@ -113,7 +113,7 @@ runDredger bootEnv opts pruner = do
     raceServerAgainstLoop
         (runWarp logEnv "Dredger health probes" (cfg status) (probeOnlyApplication (beDeadlines bootEnv)))
         (withSyncTasks (syncTasks metrics) (sweepTask logEnv opts pacing (portsOver metrics) syncReady status mounts))
-    (>>= cycleEnding (doMode opts)) <$> readIORef (stFinal status)
+    runEnding opts <$> readIORef (stFinal status)
   where
     logEnv = beLogEnv bootEnv
     telemetry = beTelemetry bootEnv

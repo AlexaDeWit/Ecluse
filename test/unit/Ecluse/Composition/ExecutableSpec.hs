@@ -175,7 +175,7 @@ spec = describe "planExecutable" $ do
                 Left errs -> expectationFailure ("expected the queue and the mint refusal in one list, got: " <> show errs)
 
         it ("hands the supplied credential build every mirrored mount in one call, under " <> show role) $ do
-            (buildCredentials, calls) <- recordingCredentials initTargetCredentialProviders
+            (buildCredentials, calls) <- recordingCredentials (initTargetCredentialProviders (const pass))
             mirror <-
                 expectRightIO (planUnder npmAndPypiMirrorEnv (BootMirrorPipeline role) mountBindingFor inertQueue buildCredentials inertStore)
                     >>= expectMirrorWiring
@@ -625,7 +625,7 @@ reportWith envVars role resolveAdapter buildQueue = reportUnder envVars role res
 -- and an inert one for the store roles, whose CodeArtifact fixture would reach a cloud.
 defaultCredentialsFor :: BootRole -> BuildCredentials
 defaultCredentialsFor = \case
-    BootMirrorPipeline _ -> initTargetCredentialProviders
+    BootMirrorPipeline _ -> initTargetCredentialProviders (const pass)
     _ -> inertCredentials
 
 -- | 'planWith' over a chosen credential build, for the deleting role's own mint.

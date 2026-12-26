@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT
 
 {- | The progress floor stops a transfer only after a window of waiting without the floor's bytes,
-in either direction, and a metered upload hands over the same bytes it wraps under the same
+in either direction, by the sweeper or by a manager of its own, and a metered upload hands over the same bytes it wraps under the same
 declared length.
 -}
 module Ecluse.Core.Registry.ProgressSpec (spec) where
@@ -12,18 +12,64 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Builder (byteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Time (NominalDiffTime)
-import Network.HTTP.Client (GivesPopper, RequestBody (..))
+import Network.HTTP.Client (GivesPopper, HttpException, RequestBody (..), brRead, defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody, withResponse)
+import Network.Wai (Application)
+import Network.Wai.Handler.Warp (testWithApplication)
+import System.Timeout (timeout)
 import Test.Hspec
 import UnliftIO.Concurrent (threadDelay)
-import UnliftIO.Exception (tryAny)
+import UnliftIO.Exception (try, tryAny)
 
-import Ecluse.Core.Registry.Progress (meteredReader, meteredUpload, watched, watchedRaising)
+import Ecluse.Core.Fault (TransportCause (TransportTimeout), TransportFault (tfCause))
+import Ecluse.Core.Fault.Http (classifyTransport)
+import Ecluse.Core.Registry.Progress (flooredBodyReads, meteredReader, meteredUpload, watched, watchedRaising)
 import Ecluse.Core.Security (ProgressFloor, mkProgressFloor)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Support (givesTimes)
+import Ecluse.Test.Wai (pacedBody)
 
 spec :: Spec
-spec = around withSweeper $ do
+spec = do
+    managerSpec
+    sweptSpec
+
+-- | A client with no sweeper reads its bodies through a manager built on 'flooredBodyReads'.
+managerSpec :: Spec
+managerSpec = describe "flooredBodyReads" $ do
+    it "fails a read of a body that stalls after its first bytes as a response timeout" $
+        readUnder 0.3 1024 (pacedBody [(0, "first"), (20_000_000, "late")]) >>= \case
+            Left err -> tfCause (classifyTransport err) `shouldBe` TransportTimeout
+            Right _ -> expectationFailure "the stalled body was read to its end"
+
+    it "fails a body that trickles below the floor, though no single read waits a whole window" $
+        readUnder 0.3 1024 (pacedBody (replicate 40 (100_000, "x"))) >>= (`shouldSatisfy` isLeft)
+
+    it "reads a body that keeps to the floor in full, however many windows it takes" $
+        readUnder 0.3 4 (pacedBody (replicate 10 (100_000, "steady"))) >>= \case
+            Left err -> expectationFailure ("a steady body was cut: " <> show err)
+            Right body -> body `shouldBe` fold (replicate 10 "steady")
+
+    it "does not count the consumer's own time between reads" $ do
+        progress <- floorOf 0.3 1_000_000
+        manager <- newManager (flooredBodyReads progress defaultManagerSettings)
+        testWithApplication (pure (pacedBody [(0, "one"), (0, "two")])) $ \port -> do
+            request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+            slowly <- withResponse request manager $ \response ->
+                let go = brRead (responseBody response) >>= \chunk -> if BS.null chunk then pure "" else threadDelay 400_000 >> (chunk <>) <$> go
+                 in go
+            slowly `shouldBe` "onetwo"
+  where
+    readUnder :: NominalDiffTime -> Int -> Application -> IO (Either HttpException LByteString)
+    readUnder window minBytes upstream = do
+        progress <- floorOf window minBytes
+        manager <- newManager (flooredBodyReads progress defaultManagerSettings)
+        testWithApplication (pure upstream) $ \port -> do
+            request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+            outcome <- timeout 10_000_000 (try (responseBody <$> httpLbs request manager))
+            maybe (fail "the read had no bound") pure outcome
+
+sweptSpec :: Spec
+sweptSpec = around withSweeper $ do
     describe "watched -- the response body" $ do
         it "stops the transfer once a read waits a whole window" $ \deadlines -> do
             progress <- floorOf 0.3 1024

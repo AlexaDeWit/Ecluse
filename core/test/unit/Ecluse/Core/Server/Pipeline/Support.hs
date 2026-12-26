@@ -23,6 +23,7 @@ module Ecluse.Core.Server.Pipeline.Support (
     pypiPublicAppWith,
     fetchPypiArtifact,
     fetchPypiPath,
+    fetchPypiPathLogging,
     misnamedPypiApp,
 ) where
 
@@ -32,6 +33,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Time (UTCTime (UTCTime), fromGregorian, nominalDay)
+import Katip (LogEnv)
 import Network.HTTP.Types (Method, Status (statusCode), hContentType, status200, status404)
 import Network.HTTP.Types.Header (RequestHeaders, hContentRange, hHost)
 import Network.Wai (Application, Request (rawPathInfo, requestHeaders, requestMethod), defaultRequest, responseHeaders, responseLBS, responseStatus)
@@ -213,10 +215,12 @@ fetchPypiArtifact :: ServeRuntime -> PackumentDeps -> Method -> RequestHeaders -
 fetchPypiArtifact rt deps method = fetchPypiPath rt deps method "requests-1.0.0.tar.gz"
 
 fetchPypiPath :: ServeRuntime -> PackumentDeps -> Method -> Text -> RequestHeaders -> IO SResponse
-fetchPypiPath rt deps method file headers =
+fetchPypiPath rt deps method file headers = newTestLogEnv >>= \logEnv -> fetchPypiPathLogging logEnv rt deps method file headers
+
+fetchPypiPathLogging :: LogEnv -> ServeRuntime -> PackumentDeps -> Method -> Text -> RequestHeaders -> IO SResponse
+fetchPypiPathLogging logEnv rt deps method file headers =
     case pypiRouter method headers ["simple", "requests", file] of
-        RouteAction contract (RunPipeline _ action) -> do
-            logEnv <- newTestLogEnv
+        RouteAction contract (RunPipeline _ action) ->
             runSession (WaiTest.request defaultRequest{requestMethod = method, requestHeaders = headers}) $ \req respond ->
                 runHandler logEnv mempty (RequestCtx rt (pypiBinding deps)) (action req (respond . responseToWai contract))
         _ -> throwIO MissingFixtureResponse

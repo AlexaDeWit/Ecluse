@@ -33,13 +33,15 @@ import Ecluse.Core.Server.Pipeline.Tarball.Private (privateMetadataMiss)
 import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit, NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics (Decision (Deny, Unavailable))
 import Ecluse.Core.Telemetry.Metrics qualified as Metric
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpUpstreamFetchError))
 import Ecluse.Test.Deadline (withSweeper)
+import Ecluse.Test.Log (captureJsonLog, lineField, lineMessage)
 import Ecluse.Test.Package (leftpadName, npmVersion, requestsName, unsafeFilename)
 import Ecluse.Test.Port (noopMetricsPort, recordingDenials, recordingMetricsPort)
 import Ecluse.Test.Registry.PyPI (simpleFile, simpleIndex, withFileKeys)
 import Ecluse.Test.Server.Handler (MissingFixtureResponse (MissingFixtureResponse), captureServe, responseBytes, testServeRuntime)
 import Ecluse.Test.Server.Mount (pypiServeDeps, withPrivateBaseUrl)
-import Ecluse.Test.Wai (countingUpstream, selfBaseUrl)
+import Ecluse.Test.Wai (closedResponse, countingUpstream, selfBaseUrl)
 
 spec :: Spec
 spec = do
@@ -164,6 +166,40 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
             decisions `shouldReturn` [decision, decision]
             denials `shouldReturn` counted <> counted
 
+    for_ ["requests-1.0.0.tar.gz", "requests-1.0.0.tar.gz.metadata"] $ \file ->
+        it ("warns with the host and answers 503 when the private registry drops the read of " <> toString file) $ withSweeper $ \deadlines -> do
+            failures <- newIORef []
+            rt <- testServeRuntime deadlines noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' failures (<> [(upstream, cause)])}
+            testWithApplication (pure (pypiPublicAppWith True status200)) $ \publicPort ->
+                testWithApplication (pure pypiPrivateDroppingApp) $ \privatePort -> do
+                    (response, logged) <- captureJsonLog $ \logEnv ->
+                        fetchPypiPathLogging logEnv rt (pypiPrivateDeps privatePort publicPort) methodGet file []
+                    statusCode (simpleStatus response) `shouldBe` 503
+                    [lineField ["data", "upstream"] line | line <- lines logged, lineMessage line == Just "a file read could not reach the upstream, so the download failed"]
+                        `shouldBe` [Just ("localhost:" <> show privatePort)]
+            readIORef failures >>= (`shouldSatisfy` \counted -> map fst counted == [Metric.Private])
+
+    it "counts a failed private artifact and companion read as upstream errors, and an absent one as none" $ withSweeper $ \deadlines -> do
+        failures <- newIORef []
+        rt <- testServeRuntime deadlines noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' failures (<> [(upstream, cause)])}
+        testWithApplication (pure (pypiPublicAppWith True status200)) $ \publicPort -> do
+            let fetched app file = testWithApplication (pure app) $ \privatePort ->
+                    void (fetchPypiPath rt (pypiPrivateDeps privatePort publicPort) methodGet file [])
+            fetched (pypiPrivateApp status500) "requests-1.0.0.tar.gz"
+            fetched (pypiPrivateCompanionApp status500) "requests-1.0.0.tar.gz.metadata"
+            fetched (pypiPrivateCompanionApp status404) "requests-1.0.0.tar.gz.metadata"
+        readIORef failures `shouldReturn` replicate 2 (Metric.Private, Metric.UpstreamStatus)
+
+    for_ [(status500, [(Metric.Public, Metric.UpstreamStatus)]), (status404, []), (status200, [])] $ \(publicStatus, counted) ->
+        it ("counts " <> show (length counted) <> " upstream errors for a public companion relayed as HTTP " <> show (statusCode publicStatus)) $ withSweeper $ \deadlines -> do
+            failures <- newIORef []
+            rt <- testServeRuntime deadlines noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' failures (<> [(upstream, cause)])}
+            testWithApplication (pure (pypiPublicAppWith True publicStatus)) $ \publicPort -> do
+                let deps = (pypiServeDeps Nothing (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) NoMirrorWrite [] (pure fixedNow)){pdMountBaseUrl = "http://proxy.test"}
+                response <- fetchPypiPath rt deps methodGet "requests-1.0.0.tar.gz.metadata" []
+                simpleStatus response `shouldBe` publicStatus
+            readIORef failures `shouldReturn` counted
+
     for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Absent, absent)] $ \(file, expectedStatus, decision, counted) ->
         it ("records one decision per request for the public companion " <> toString file) $ withSweeper $ \deadlines -> do
             (recording, decisions) <- recordingMetricsPort
@@ -212,6 +248,12 @@ pypiPrivateApp privateStatus req respond
     | otherwise = respond (responseLBS privateStatus [] "private refusal")
   where
     index = simpleIndex "requests" [withFileKeys [("url", String (selfBaseUrl req <> "/files/requests-1.0.0.tar.gz"))] (simpleFile "requests-1.0.0.tar.gz")]
+
+-- A private index whose one file and its companion are dropped without an answer.
+pypiPrivateDroppingApp :: Application
+pypiPrivateDroppingApp req respond
+    | rawPathInfo req == "/simple/requests/" = pypiPrivateCompanionApp status200 req respond
+    | otherwise = respond closedResponse
 
 -- A private index whose one file declares a companion that answers with the given status.
 pypiPrivateCompanionApp :: Status -> Application

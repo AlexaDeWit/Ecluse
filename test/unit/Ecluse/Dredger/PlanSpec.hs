@@ -25,10 +25,13 @@ import Ecluse.Core.Registry.Sweep.Types (
     deletionCapPerStore,
  )
 import Ecluse.Dredger.Plan (
+    DredgerOptions (DredgerOptions),
     SweepMode (SweepDeletes, SweepPreviews),
+    SweepRepetition (SweepContinuously, SweepOnce),
     cycleEnding,
     dredgerBootRole,
     haltDetail,
+    runEnding,
     sweepPacingFor,
  )
 
@@ -41,6 +44,7 @@ spec = do
     haltSpec
     roleSpec
     endingSpec
+    stoppedSpec
 
 pacingSpec :: Spec
 pacingSpec = describe "sweepPacingFor" $ do
@@ -116,6 +120,22 @@ roleSpec = describe "dredgerBootRole" $ do
 
     it "boots the preview role for a dry run" $
         dredgerBootRole SweepPreviews `shouldBe` BootStorePreview
+
+{- A scheduler reads a one-shot run's exit status, so a run that never finished its cycle must
+not read as one that did. A cycling run ends only by being stopped. -}
+stoppedSpec :: Spec
+stoppedSpec = describe "runEnding" $ do
+    it "ends a one-shot run stopped before its cycle finished on that, in either mode" $
+        for_ [SweepDeletes, SweepPreviews] $ \mode ->
+            runEnding (DredgerOptions mode SweepOnce) Nothing `shouldSatisfy` maybe False (T.isInfixOf "stopped before its one cycle finished")
+
+    it "ends a stopped cycling run cleanly" $
+        runEnding (DredgerOptions SweepDeletes SweepContinuously) Nothing `shouldBe` Nothing
+
+    it "ends a finished run as its cycle ended" $ do
+        runEnding (DredgerOptions SweepDeletes SweepOnce) (Just completePreview) `shouldBe` Nothing
+        runEnding (DredgerOptions SweepDeletes SweepOnce) (Just completePreview{outcomeHalt = Just (HaltDeletionCap 10 10 Nothing)})
+            `shouldSatisfy` maybe False (T.isInfixOf "deletion cap of 10")
 
 {- The preview's status follows completeness alone. An unmet prerequisite is reported and leaves
 the status clean, and only evidence the cycle could not read makes it non-zero. -}

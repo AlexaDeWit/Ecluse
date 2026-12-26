@@ -45,6 +45,7 @@ import Ecluse.Core.Credential (AuthToken (..), CredentialProvider, Secret, stati
 import Ecluse.Core.Credential.Refresh (CredentialReporters)
 import Ecluse.Core.Ecosystem (Ecosystem)
 import Ecluse.Core.Telemetry.Metrics (Provider (ProviderCodeArtifact, ProviderRegistry, ProviderVerdaccio))
+import Ecluse.Runtime.Aws.Identity (RefreshReport)
 import Ecluse.Runtime.Credential.CodeArtifact (CodeArtifactConfig, newCodeArtifactProvider)
 
 -- | A credential consumer within one mount. Private-cache reads never use the mirror slot.
@@ -81,15 +82,16 @@ initCredentialProviders build reportersFor mounts =
 
 -- | Build target-bound providers, sharing only matching CodeArtifact mint identities.
 initTargetCredentialProviders ::
+    RefreshReport ->
     (Ecosystem -> StoreTag -> CredentialReporters) ->
     [((Ecosystem, CredentialTarget), StoreBackend)] ->
     IO (Either [BootError] CredentialProviders)
-initTargetCredentialProviders reportersFor backends = do
+initTargetCredentialProviders report reportersFor backends = do
     let creds = [(key, sbTag backend, sbMint backend) | (key, backend) <- backends]
     -- The static leaf is stateless, so it stays per mount, unlike a CodeArtifact provider.
     let statics = [(eco, staticProviderFor token) | (eco, _, MintStatic token) <- creds]
     let caPlans = [(eco, tag, ca) | (eco, tag, MintCodeArtifact ca) <- creds]
-    results <- traverse (initSharedCodeArtifact (reportersFor . fst)) (codeArtifactIdentityGroups caPlans)
+    results <- traverse (initSharedCodeArtifact report (reportersFor . fst)) (codeArtifactIdentityGroups caPlans)
     let (initErrs, shared) = partitionEithers results
     if not (null initErrs)
         then pure (Left (concat initErrs))
@@ -108,11 +110,12 @@ mirrorBackends mounts =
 -- Disjoint groups use their smallest ecosystem as a bounded identity for expiry replacement.
 -- Each group shares one provider, refresh schedule and breaker.
 initSharedCodeArtifact ::
+    RefreshReport ->
     ((Ecosystem, CredentialTarget) -> StoreTag -> CredentialReporters) ->
     (CodeArtifactConfig, (StoreTag, NonEmpty (Ecosystem, CredentialTarget))) ->
     IO (Either [BootError] [((Ecosystem, CredentialTarget), CredentialProvider)])
-initSharedCodeArtifact reportersFor (caConfig, (tag, ecosystems)) =
-    fmap fannedOut <$> refuseOnThrow (codeArtifactMintFailure ecosystems) (newCodeArtifactProvider (reportersFor (Foldable1.minimum ecosystems) tag) caConfig)
+initSharedCodeArtifact report reportersFor (caConfig, (tag, ecosystems)) =
+    fmap fannedOut <$> refuseOnThrow (codeArtifactMintFailure ecosystems) (newCodeArtifactProvider report (reportersFor (Foldable1.minimum ecosystems) tag) caConfig)
   where
     fannedOut provider = [(eco, provider) | eco <- toList ecosystems]
 

@@ -121,7 +121,8 @@ because a pooled one was stale, the retry keeps what is left of the same wait. O
 checks every deadline in the process every 100 ms, so each one ends about 100 ms late: one tick,
 plus the sweep and scheduling. Arming a deadline adds it to a list for the arming thread's core, so
 request threads never wait on each other to arm one, as they would on GHC's process-wide timer
-queue. Amazonka's S3 calls and the OSV and EPSS fetches keep their own clients' timers.
+queue. Amazonka's calls and the OSV and EPSS fetches keep their own clients' timers, with a fixed floor of
+1 MiB per 30 seconds of waiting on a response body.
 The mirror worker has no serve-path cap, so it bounds Cargo and RubyGems archive
 preparation at the 60-second request timeout, on the same sweeper.
 

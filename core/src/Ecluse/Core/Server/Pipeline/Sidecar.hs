@@ -10,7 +10,7 @@ module Ecluse.Core.Server.Pipeline.Sidecar (
 ) where
 
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (Method, status401, status403, status404, status500, statusCode)
+import Network.HTTP.Types (Method, Status, status401, status403, status404, status500, statusCode, statusIsSuccessful)
 import Network.Wai (Request, ResponseReceived, requestHeaders)
 import UnliftIO (tryAny)
 
@@ -25,7 +25,7 @@ import Ecluse.Core.Registry.Metadata (MetadataClient (fetchVersionMetadata), Met
 import Ecluse.Core.Registry.Request (sidecarUrl)
 import Ecluse.Core.Security (HostPort, Limits (progressFloor), Origin (..), hostPortAddress, thgPrivateHostPort, thgPublicHostPort)
 import Ecluse.Core.Server.Admission.Meter (MemoryTicket)
-import Ecluse.Core.Server.Conditional (forwardValidators)
+import Ecluse.Core.Server.Conditional (forwardValidators, isNotModified)
 import Ecluse.Core.Server.Context (Handler, MountBinding (bindingPackumentDeps), PackumentDeps (..), ResponseAction (RunPipeline), ServeRuntime (..), ctxMount, ctxRuntime, pdPrivateBase, pdTarballHostGate, tarballHostHonoured)
 import Ecluse.Core.Server.Path (Filename, unFilename)
 import Ecluse.Core.Server.Pipeline.Internal (recordDenials, serveDecisionClass)
@@ -33,7 +33,7 @@ import Ecluse.Core.Server.Pipeline.Origin (OriginMiss (..), ReadFailure (ReadUna
 import Ecluse.Core.Server.Pipeline.Shared
 import Ecluse.Core.Server.Pipeline.Tarball.Private (privateMetadataMiss, privateReadFailure)
 import Ecluse.Core.Server.Pipeline.Tarball.Refusal (artifactError, privateMissRefusal, privateReadRefusal, publicReadRefusal, upstreamUnavailable, versionAbsent)
-import Ecluse.Core.Server.Pipeline.Tarball.Relay (ArtifactServe (..), privateArtifactResponder, relayPrivateResult, relayPublicResult, relayUnjudged, withMethod, withValidators)
+import Ecluse.Core.Server.Pipeline.Tarball.Relay (ArtifactServe (..), observeRelayFailure, privateArtifactResponder, relayPrivateResult, relayPublicResult, relayUnjudged, withMethod, withValidators)
 import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballReplies (..), relayResponder)
 import Ecluse.Core.Server.Response (ServeDecision, mkRefusal)
 import Ecluse.Core.Server.Route (isHead)
@@ -154,7 +154,8 @@ servePrivate ctx = \case
                 | status == status404 -> fromCopiedRelease copy
                 | otherwise -> readFailed (statusReadFailure (statusCode status) retry)
             UpstreamStoreRejected status retry -> readFailed (statusReadFailure (statusCode status) retry)
-            UpstreamTransportFailure -> readFailed (ReadUnavailable Nothing)
+            UpstreamStoreUnreachable _ -> readFailed (ReadUnavailable Nothing)
+            UpstreamTransportFailure _ -> readFailed (ReadUnavailable Nothing)
             UpstreamCooling retry -> answerError ctx (upstreamCooling retry)
   where
     -- Only the release these files were copied from may answer for a private one.
@@ -184,17 +185,28 @@ servePublic ctx = \case
 
 -- A private authorisation failure is a denial. Any other relayed answer admits the companion.
 relayPrivate :: ArtifactRequest response -> HTTP.Request -> Handler (UpstreamResult ((), (Metric.Decision, ResponseReceived)))
-relayPrivate ctx request =
-    relayPrivateResult (arDeps ctx) (arValidators ctx) (arMode ctx) (srPrivateClient (arRuntime ctx)) request $
-        privateArtifactResponder (const ((Metric.Deny,) <$> arRespond ctx (privateRefusal ctx))) (Metric.Admit,) (relayResponder (arReplies ctx) (arRespond ctx))
+relayPrivate ctx request = do
+    result <-
+        relayPrivateResult (arDeps ctx) (arValidators ctx) (arMode ctx) (srPrivateClient (arRuntime ctx)) request $
+            privateArtifactResponder (const ((Metric.Deny,) <$> arRespond ctx (privateRefusal ctx))) (Metric.Admit,) (relayResponder (arReplies ctx) (arRespond ctx))
+    result <$ observeFailure ctx Metric.Private request result
 
-relayPublic :: ArtifactRequest response -> HTTP.Request -> Handler (UpstreamResult ((), (Metric.Decision, ResponseReceived)))
-relayPublic ctx request =
-    liftIO $
-        relayPublicResult (srPublicControl (arRuntime ctx)) PublicRead.Companion (arMode ctx) (srPublicClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) shaped (const True) relayUnjudged $
-            relayResponder (arReplies ctx) (fmap (Metric.Admit,) . arRespond ctx)
+-- Every public answer reaches the client as it came, so its status is carried beside it to be reported.
+relayPublic :: ArtifactRequest response -> HTTP.Request -> Handler (UpstreamResult (Status, (Metric.Decision, ResponseReceived)))
+relayPublic ctx request = do
+    result <-
+        liftIO $
+            relayPublicResult (srPublicControl (arRuntime ctx)) PublicRead.Companion (arMode ctx) (srPublicClient (arRuntime ctx)) (progressFloor (pdLimits (arDeps ctx))) shaped (const True) carryingStatus $
+                relayResponder (arReplies ctx) (fmap (Metric.Admit,) . arRespond ctx)
+    result <$ case result of
+        UpstreamRelayed (status, _) | not (statusIsSuccessful status || isNotModified status) -> observeFailure ctx Metric.Public request (UpstreamRejected status Nothing)
+        _ -> observeFailure ctx Metric.Public request result
   where
     shaped = withValidators (arValidators ctx) (withMethod (arMode ctx) request)
+    carryingStatus status headers = relayUnjudged status headers <&> \(relayed, kept, ()) -> (relayed, kept, status)
+
+observeFailure :: ArtifactRequest response -> Metric.Upstream -> HTTP.Request -> UpstreamResult a -> Handler ()
+observeFailure ctx upstream = observeRelayFailure (srMetrics (arRuntime ctx)) upstream (arPackage ctx) (arVersion ctx)
 
 recordRelayed :: ArtifactRequest response -> (Metric.Decision, ResponseReceived) -> Handler ResponseReceived
 recordRelayed ctx (decision, received) = do

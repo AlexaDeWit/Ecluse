@@ -22,6 +22,7 @@ module Ecluse.Runtime.Telemetry.Internal (
 
     -- * Lifecycle
     withTelemetry,
+    shutdownWithin,
     initializeObservedOpenTelemetryWith,
     initializeMeterWorkers,
 
@@ -30,8 +31,9 @@ module Ecluse.Runtime.Telemetry.Internal (
     observeMetricExporter,
 ) where
 
+import Control.Concurrent.STM (check, orElse, registerDelay)
 import Control.Exception qualified as Exception
-import Katip (LogEnv)
+import Katip (LogEnv, Severity (WarningS))
 import OpenTelemetry.Environment (lookupBooleanEnv)
 import OpenTelemetry.Exporter.Metric (MetricExporter (..))
 import OpenTelemetry.Exporter.OTLP.Span (loadExporterEnvironmentVariables, otlpExporter)
@@ -65,8 +67,10 @@ import OpenTelemetry.Trace (
  )
 import UnliftIO (bracket)
 import UnliftIO.Async (asyncWithUnmask, cancel)
-import UnliftIO.Exception (catchAny)
+import UnliftIO.Exception (catchAny, tryAny)
 
+import Ecluse.Core.Fault.Http (displayFaultT)
+import Ecluse.Runtime.Log (moduleLog)
 import Ecluse.Runtime.Telemetry.Batched (batchMeterProvider)
 import Ecluse.Runtime.Telemetry.Escape (withEscapeHandler)
 import Ecluse.Runtime.Telemetry.ExportFailure (
@@ -164,8 +168,29 @@ withTelemetry switch logEnv use = case switch of
         sink <- exportFailureSink logEnv
         installExportErrorHandler sink
         registerObservedSpanExporter sink
-        bracket (initializeObservedOpenTelemetry logEnv sink) (otelShutdown . fst) $ \(signals, scrape) ->
+        bracket (initializeObservedOpenTelemetry logEnv sink) (shutdownWithin logEnv shutdownFlushMicros . otelShutdown . fst) $ \(signals, scrape) ->
             withScrapeListener logEnv scrape (use (telemetryEnabled signals))
+
+{- | Wait only this many microseconds for the providers to flush and shut down, then abandon them with a warning.
+A bracket's release cannot be interrupted, and http-client ends a silent exchange by interrupting it, so the
+shutdown runs on a thread of its own. A collector that accepts a connection and never answers cannot hold the exit.
+-}
+shutdownWithin :: LogEnv -> Int -> IO () -> IO ()
+shutdownWithin logEnv micros shutdown = do
+    ended <- newEmptyTMVarIO
+    expired <- registerDelay micros
+    void (asyncWithUnmask (\unmask -> tryAny (unmask shutdown) >>= atomically . putTMVar ended))
+    outcome <- atomically ((Just <$> readTMVar ended) `orElse` (Nothing <$ (readTVar expired >>= check)))
+    case outcome of
+        Just (Right ()) -> pass
+        Just (Left err) -> warn ("telemetry shutdown failed, so its last export may be lost: " <> displayFaultT err)
+        Nothing -> warn ("telemetry did not finish its last export within " <> show (micros `div` 1_000_000) <> " seconds of shutdown, so that export is lost")
+  where
+    warn = moduleLog logEnv "Ecluse.Runtime.Telemetry" WarningS
+
+-- Long enough for a healthy collector, and short enough to fit beside the drain in a termination grace period.
+shutdownFlushMicros :: Int
+shutdownFlushMicros = 5_000_000
 
 {- Wrap the OTLP span exporter so a failed export is observed: @hs-opentelemetry@ 1.0.0.0
 discards the 'ExportResult' in the batch processor, so the failure is otherwise invisible. -}

@@ -52,7 +52,7 @@ import UnliftIO.Exception (bracket, throwIO, try)
 
 import Ecluse.Core.BuildIdentity (identityManagerSettings, productVersion)
 import Ecluse.Core.Fault (HttpFault, renderHttpFault)
-import Ecluse.Core.Fault.Http (httpFault, typedTlsManagerSettings)
+import Ecluse.Core.Fault.Http (httpFault)
 import Ecluse.Core.Osv.Advisory (ExtractedOsv (..))
 import Ecluse.Core.Osv.Ecosystem (OsvEcosystem (osvExportDirectory, osvWireName))
 import Ecluse.Core.Osv.Epss (
@@ -118,6 +118,7 @@ import Ecluse.Core.Osv.Stream (
     systemicDrop,
  )
 import Ecluse.Core.Osv.Types (UpperBound (FixedBefore, LastAffected, Unbounded))
+import Ecluse.Core.Registry.Progress (flooredTlsManagerSettings)
 import Ecluse.Core.Security.Authority (credentialFreeUrl, dialledAuthorityLabel)
 import Ecluse.Core.Snapshot (ContentDigest)
 import Ecluse.Core.Telemetry.Metrics (
@@ -185,7 +186,7 @@ withOsvCandidate metrics mTracerProvider manager outDir eco requirement sources 
 
 -- | Reuse a precomputed outbound identity for both advisory feeds.
 newFeedManagerWithIdentity :: ByteString -> IO Manager
-newFeedManagerWithIdentity renderedAgent = newTlsManagerWith (identityManagerSettings renderedAgent typedTlsManagerSettings)
+newFeedManagerWithIdentity renderedAgent = newTlsManagerWith (identityManagerSettings renderedAgent flooredTlsManagerSettings)
 
 -- | Write this attempt's nonce into the candidate. The nonce is fixed width, so the file keeps its size.
 stampCandidateNonce :: (MonadIO m) => OsvCandidate -> PublicationNonce -> m ()

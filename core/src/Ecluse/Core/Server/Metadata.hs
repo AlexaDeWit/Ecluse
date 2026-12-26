@@ -21,6 +21,7 @@ module Ecluse.Core.Server.Metadata (
     recordedFetch,
     recordedFetchAs,
     metadataErrorCause,
+    transportErrorCause,
 
     -- * Projecting one version
     selectVersion,
@@ -240,6 +241,7 @@ metadataErrorCause = \case
     MetadataFetch (FetchCooldown _) -> Metric.UpstreamStatus
     MetadataFetch (FetchCredential _) -> Metric.OtherCause
 
+-- | The bounded cause of a read whose exchange failed.
 transportErrorCause :: TransportCause -> Metric.Cause
 transportErrorCause = \case
     TransportTimeout -> Metric.Timeout

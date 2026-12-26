@@ -66,7 +66,7 @@ dredgerOptionsParser =
         <*> flag
             SweepContinuously
             SweepOnce
-            (long "once" <> help "Run one cycle, then exit: 0 when it completed, 1 when it halted")
+            (long "once" <> help "Run one cycle, then exit: 0 when it completed, 1 when it halted or was stopped first")
 
 -- A bare @pilot@ keeps its serve-and-export meaning. @pilot compile@ selects the
 -- one-shot mode.

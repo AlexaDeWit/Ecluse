@@ -25,6 +25,7 @@ import Ecluse.Core.Cve.Types (DbEtag (..), OsvDbFetchFault (..))
 import Ecluse.Core.Stream (boundBytes)
 import Ecluse.Runtime.Aws.Env (AwsEndpoint)
 import Ecluse.Runtime.Aws.Fault (classifyAwsTransport, foldTransportEscapes, serviceStatus)
+import Ecluse.Runtime.Aws.Identity (RefreshReport)
 import Ecluse.Runtime.Aws.S3 (buildS3Env)
 import Ecluse.Runtime.Cve.Sync.Step (CveFetch (..), FetchedObject (..))
 
@@ -41,9 +42,9 @@ newtype S3CveSource = S3CveSource
     }
 
 -- | Build an 'S3CveSource' over one S3 @amazonka@ env, honouring the resolved endpoint override.
-newS3CveSource :: Maybe AwsEndpoint -> IO S3CveSource
-newS3CveSource mEndpoint = do
-    awsEnv <- buildS3Env mEndpoint
+newS3CveSource :: RefreshReport -> Maybe AwsEndpoint -> IO S3CveSource
+newS3CveSource report mEndpoint = do
+    awsEnv <- buildS3Env report mEndpoint
     pure (S3CveSource (s3CveFetch awsEnv))
 
 -- | A 'CveFetch' for one bucket, object key and byte cap over an @amazonka@ env.

@@ -7,7 +7,8 @@ A connection gets 30 seconds, and the status line and headers get what the conne
 them, counted from the end of the request body. http-client's retry of a stale pooled connection
 keeps what is left of the same 30 seconds. The faults are http-client's own 'ConnectionTimeout' and
 'ResponseTimeout', about one sweep late. Every registry exchange opens its response here.
-Amazonka's S3 calls and the OSV and EPSS fetches keep their own clients' timers.
+Amazonka's calls and the OSV and EPSS fetches keep their own clients' timers, and
+"Ecluse.Core.Registry.Progress" bounds the bodies they read.
 -}
 module Ecluse.Core.Registry.ResponseWait (
     openResponse,

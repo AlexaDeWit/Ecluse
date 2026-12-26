@@ -22,6 +22,7 @@ import Ecluse.Composition.Credential (
     providerLabel,
  )
 import Ecluse.Composition.Support (
+    codeArtifactEnvVars,
     expectConfig,
     expectProviders,
     staticEnvVars,
@@ -34,6 +35,7 @@ import Ecluse.Core.Fault (TransportCause (TransportUnreachable), renderTransport
 import Ecluse.Core.Telemetry.Metrics (Label (LProvider), renderLabel)
 import Ecluse.Runtime.Credential.CodeArtifact (CodeArtifactConfig (..))
 import Ecluse.Runtime.Test.CodeArtifact (refusedMint)
+import Ecluse.Test.Env (withUnreachableAws)
 import Ecluse.Test.Stub (closedAuthority, requestSecrets)
 
 spec :: Spec
@@ -58,6 +60,7 @@ credentialProvidersSpec = describe "initCredentialProviders" $ do
     it "keeps the mirror and private target credentials distinct within one ecosystem" $ do
         result <-
             initTargetCredentialProviders
+                (const pass)
                 (const (const noCredentialReporters))
                 [ ((Npm, MirrorCredential), BackendRegistry (mkSecret "mirror-fixture"))
                 , ((Npm, PrivateCacheCredential), BackendRegistry (mkSecret "cache-fixture"))
@@ -100,6 +103,16 @@ mintFailureSpec = describe "CodeArtifact mint failure attribution" $ do
                     renderBootError failure `shouldSatisfy` T.isInfixOf ("(" <> renderTransportCause TransportUnreachable <> ")")
                     for_ requestSecrets $ \secret -> renderBootError failure `shouldNotSatisfy` T.isInfixOf secret
                 _ -> expectationFailure "expected the one mint refusal"
+
+    it "refuses once, naming every mount on the shared identity, when AWS cannot be reached for the first mint" $ withUnreachableAws $ do
+        config <- expectConfig codeArtifactEnvVars Nothing
+        let backends = [((eco, MirrorCredential), backend) | (_, backend) <- mirrorBackends (Map.elems (configMounts config)), eco <- [Npm, PyPI]]
+        initTargetCredentialProviders (const pass) (const (const noCredentialReporters)) backends >>= \case
+            Left [refusal@(CodeArtifactMintFailed _ reason)] -> do
+                for_ ["ECLUSE_MOUNTS__NPM__MIRROR_TARGET", "ECLUSE_MOUNTS__PYPI__MIRROR_TARGET"] $ \mount -> renderBootError refusal `shouldSatisfy` T.isInfixOf mount
+                reason `shouldSatisfy` T.isInfixOf (renderTransportCause TransportUnreachable)
+            Left errors -> expectationFailure ("expected one shared refusal, got: " <> show errors)
+            Right _ -> expectationFailure "expected the unreachable mint to refuse the boot"
 
 -- The label every credential signal carries derives from the mount's own tag, so a second minting store cannot report under the first one's name.
 providerLabelSpec :: Spec

@@ -99,7 +99,7 @@ data MetricsPort = MetricsPort
     , mpUpstreamFetch :: Upstream -> StatusClass -> Double -> IO ()
     -- ^ Record an upstream metadata-fetch latency sample (@ecluse.upstream.fetch.duration@).
     , mpUpstreamFetchError :: Upstream -> Cause -> IO ()
-    -- ^ Record one upstream metadata-fetch error (@ecluse.upstream.fetch.errors@).
+    -- ^ Record one failed upstream metadata or file read (@ecluse.upstream.fetch.errors@).
     , mpCacheRequest :: CacheResult -> IO ()
     -- ^ Full-store requests (@ecluse.metadata_cache.requests@).
     , mpVersionCacheRequest :: CacheResult -> IO ()

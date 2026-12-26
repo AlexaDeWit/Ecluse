@@ -4,7 +4,7 @@
 
 {- | The @amazonka@ edge of the transport-fault vocabulary. An adapter folds the AWS error sum into
 "Ecluse.Core.Fault" as a value, or raises it past the adapter as 'AwsRequestFailed'. A credential
-failure that reaches no adapter, such as a background refresh, renders through 'displayAwsFaultT'.
+failure that reaches no adapter, such as a refresh, renders through 'displayAwsFaultT'.
 No form holds the request or the response headers, and a service's message keeps at most its first
 line.
 -}
@@ -149,7 +149,7 @@ retypeAmazonkaEscapes action = tryJust amazonkaFault action >>= either throwIO p
 displayAwsFaultT :: SomeException -> Text
 displayAwsFaultT err = displayFaultT (fromMaybe err (amazonkaFault err))
 
--- amazonka's background refresh hands a failure to the thread that discovered the credentials, wrapped in 'AuthError'.
+-- A failed discovery or refresh arrives wrapped in 'AuthError'.
 amazonkaFault :: SomeException -> Maybe SomeException
 amazonkaFault err
     | Just awsErr <- fromException err = Just (raised AwsServiceNamed awsErr)

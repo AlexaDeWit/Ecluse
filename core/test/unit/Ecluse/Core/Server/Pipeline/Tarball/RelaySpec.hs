@@ -6,12 +6,16 @@
 module Ecluse.Core.Server.Pipeline.Tarball.RelaySpec (spec) where
 
 import Data.Text qualified as T
-import Ecluse.Core.Server.Stream (RelayResponder (..))
-import Network.HTTP.Types (hContentLength, hContentType, status200, status304, status401, status403, status404, status503)
+import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamResult (..))
+import Network.HTTP.Client (parseRequest)
+import Network.HTTP.Types (hContentLength, hContentType, status200, status304, status401, status403, status404, status429, status500, status503)
 import Test.Hspec
 
-import Ecluse.Core.Server.Pipeline.Tarball.Relay (RelayVerdict (RelayedArtifact, RelayedNonSuccess, RelayedOddShape), acceptPrivateArtifact, observeRelayAnomaly, privateArtifactResponder, relayUnjudged, relayVerdict)
-import Ecluse.Test.Log (moduleOfLineWhere, runJsonLog)
+import Ecluse.Core.Fault (RetryAfter (RetryAfter), TransportCause (TransportTimeout, TransportUnreachable), transportFault)
+import Ecluse.Core.Server.Pipeline.Tarball.Relay (RelayVerdict (RelayedArtifact, RelayedNonSuccess, RelayedOddShape), acceptPrivateArtifact, observeRelayAnomaly, observeRelayFailure, privateArtifactResponder, relayUnjudged, relayVerdict)
+import Ecluse.Core.Telemetry.Metrics qualified as Metric
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpUpstreamFetchError))
+import Ecluse.Test.Log (lineField, lineMessage, moduleOfLineWhere, runJsonLog)
 import Ecluse.Test.Package (npmVersion, thingName)
 import Ecluse.Test.Port (noopMetricsPort)
 
@@ -20,6 +24,7 @@ spec = do
     privateResponderSpec
     publicVerdictSpec
     anomalyLogSpec
+    failureLogSpec
     forwardedHeadersSpec
 
 privateResponderSpec :: Spec
@@ -76,6 +81,46 @@ anomalyLogSpec = describe "observeRelayAnomaly" $
         moduleOfLineWhere ["msg"] "the public upstream answered a non-success: HTTP 503" logged `shouldBe` Just "Ecluse.Server.Pipeline"
         moduleOfLineWhere ["msg"] "the public upstream answered a success that does not look like the admitted artifact: text/html" logged
             `shouldBe` Just "Ecluse.Server.Pipeline"
+
+failureLogSpec :: Spec
+failureLogSpec = describe "observeRelayFailure" $ do
+    for_
+        [ ("a refused read", UpstreamRejected status500 Nothing, Metric.UpstreamStatus, "the upstream refused a file read, so the download failed")
+        , ("a read that timed out", UpstreamTransportFailure (transportFault TransportTimeout "no answer in time"), Metric.Timeout, "a file read could not reach the upstream, so the download failed")
+        ]
+        $ \(label, result, cause, message) ->
+            it ("counts " <> label <> " and warns with the host it went to") $ do
+                (counted, logged) <- observing result
+                counted `shouldBe` [(Metric.Private, cause)]
+                moduleOfLineWhere ["msg"] message logged `shouldBe` Just "Ecluse.Server.Pipeline"
+                lineMessage logged `shouldBe` Just message
+                lineField ["data", "upstream"] logged `shouldBe` Just "registry.example:8443"
+
+    for_
+        [ ("status", UpstreamStoreRejected status500 Nothing, Metric.UpstreamStatus)
+        , ("outage", UpstreamStoreUnreachable (transportFault TransportUnreachable "refused"), Metric.Connection)
+        ]
+        $ \(label, result, cause) ->
+            it ("counts a file store's " <> label <> " without a second line, since the store's own report names it") $
+                observing result `shouldReturn` ([(Metric.Private, cause)], "")
+
+    it "counts a public 429 without a second line, since the cooldown it starts is logged" $
+        observingFrom Metric.Public (UpstreamRejected status429 Nothing) `shouldReturn` ([(Metric.Public, Metric.UpstreamStatus)], "")
+
+    for_ [("an absent file", UpstreamRejected status404 Nothing), ("a cooling host", UpstreamCooling (RetryAfter 5)), ("a relayed answer", UpstreamRelayed ())] $ \(label, result) ->
+        it ("says nothing of " <> label) $
+            observing result `shouldReturn` ([], "")
+  where
+    observing :: UpstreamResult () -> IO ([(Metric.Upstream, Metric.Cause)], Text)
+    observing = observingFrom Metric.Private
+
+    observingFrom :: Metric.Upstream -> UpstreamResult () -> IO ([(Metric.Upstream, Metric.Cause)], Text)
+    observingFrom origin result = do
+        counted <- newIORef []
+        request <- parseRequest "https://registry.example:8443/files/thing-1.0.0.tgz"
+        let metrics = noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' counted (<> [(upstream, cause)])}
+        logged <- runJsonLog (observeRelayFailure metrics origin thingName (npmVersion "1.0.0") request result)
+        (,logged) <$> readIORef counted
 
 forwardedHeadersSpec :: Spec
 forwardedHeadersSpec = describe "relayed upstream headers" $
