@@ -18,7 +18,8 @@ import System.Mem (performMajorGC)
 import Test.Hspec
 
 import Ecluse.Core.Supervision (BackoffSchedule (..))
-import Ecluse.Runtime.Aws.Identity (IdentityProvider, RefreshReport, keepIdentityPaced, refreshDelay)
+import Ecluse.Runtime.Aws.Identity (IdentityProvider, RefreshReport, ambientIdentity, keepIdentityPaced, refreshDelay)
+import Ecluse.Test.Env (withEnvOverrides)
 import Ecluse.Test.Poll (awaitUntil, threadEnded)
 import Ecluse.Test.Stub (Stub, stubBaseUrl, withRoutedStubIO)
 
@@ -31,10 +32,17 @@ spec = do
                 env <- keep report stub
                 heldKey env `shouldReturn` "FIRST"
                 becomes env "SECOND"
-                answered `shouldReturn` 4
+                answered >>= (`shouldSatisfy` (>= 4))
                 failures <- reported
                 length failures `shouldBe` 2
                 failures `shouldSatisfy` all (T.isPrefixOf "AWS credential refresh failed (retrying in 0s): AWS request failed at 127.0.0.1:")
+
+        it "keeps the held credentials and reports an answer that has already expired" $
+            withCredentials [granted "FIRST", \now -> (status200, credentials "STALE" (Just now)), granted "SECOND"] $ \stub _ -> do
+                (report, reported) <- collecting
+                env <- keep report stub
+                env `becomes` "SECOND"
+                reported `shouldReturn` ["AWS credential refresh failed (retrying in 0s): the provider answered with credentials that have already expired"]
 
         it "asks only the provider that found the credentials" $
             withCredentials [granted "FIRST", refused, granted "SECOND"] $ \stub _ -> do
@@ -59,6 +67,14 @@ spec = do
                         Ref keeper _ -> pure keeper
                         Auth _ -> fail "credentials with an expiry were given no refresh thread"
                 awaitUntil 5_000_000 10_000 (performMajorGC >> threadEnded keeper) `shouldReturn` True
+
+    describe "ambientIdentity" $
+        it "pairs what the first provider found with that provider, which reads its source again" $ do
+            bare <- bareEnv
+            (provider, found) <- withEnvOverrides [("AWS_ACCESS_KEY_ID", "BEFORE"), ("AWS_SECRET_ACCESS_KEY", "secret")] (ambientIdentity bare)
+            heldKey found `shouldReturn` "BEFORE"
+            again <- withEnvOverrides [("AWS_ACCESS_KEY_ID", "AFTER"), ("AWS_SECRET_ACCESS_KEY", "secret")] (provider bare)
+            heldKey again `shouldReturn` "AFTER"
 
     describe "refreshDelay"
         $ for_

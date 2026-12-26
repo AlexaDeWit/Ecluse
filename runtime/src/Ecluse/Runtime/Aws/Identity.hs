@@ -97,16 +97,22 @@ keepFresh dueIn retries report fetch slot = due
         threadDelay (dueIn now expiry)
         attempt expiry 0
 
-    attempt expiry failures =
-        tryAny fetch >>= \case
-            Right fresh -> do
-                deRefWeak slot >>= traverse_ (`atomicWriteIORef` fresh)
-                traverse_ due (expiryOf fresh)
-            Left fault -> do
-                let pause = backoffMicros retries failures
-                report ("AWS credential refresh failed (retrying in " <> show (pause `div` 1_000_000) <> "s): " <> displayAwsFaultT fault)
-                threadDelay pause
-                attempt expiry (failures + 1)
+    attempt expiry failures = do
+        answer <- tryAny fetch
+        now <- getCurrentTime
+        case answer of
+            Left fault -> retry expiry failures (displayAwsFaultT fault)
+            Right fresh
+                | maybe False (<= now) (expiryOf fresh) -> retry expiry failures "the provider answered with credentials that have already expired"
+                | otherwise -> do
+                    deRefWeak slot >>= traverse_ (`atomicWriteIORef` fresh)
+                    traverse_ due (expiryOf fresh)
+
+    retry expiry failures reason = do
+        let pause = backoffMicros retries failures
+        report ("AWS credential refresh failed (retrying in " <> show (pause `div` 1_000_000) <> "s): " <> reason)
+        threadDelay pause
+        attempt expiry (failures + 1)
 
 {- | Microseconds until a refresh is due: six minutes before the expiry, or halfway there when less than twelve
 minutes are left. The metadata services rotate credentials at least five minutes early, so an answer that
@@ -117,7 +123,7 @@ refreshDelay now expiry = truncate (1_000_000 * max shortest (if left > 2 * lead
   where
     left = expiry `diffUTCTime` now
     lead = 360 :: NominalDiffTime
-    -- An expired answer is asked for again at this pace, never in a tight loop.
+    -- An answer that repeats the held credentials is asked for again at this pace, never in a tight loop.
     shortest = 10 :: NominalDiffTime
 
 {- Run a discovery on a thread that ends with it. @amazonka@ throws a failed background refresh into the

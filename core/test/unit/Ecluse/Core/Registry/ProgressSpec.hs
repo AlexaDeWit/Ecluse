@@ -12,7 +12,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Builder (byteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Time (NominalDiffTime)
-import Network.HTTP.Client (GivesPopper, HttpException, RequestBody (..), defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody)
+import Network.HTTP.Client (GivesPopper, HttpException, RequestBody (..), brRead, defaultManagerSettings, httpLbs, newManager, parseRequest, responseBody, withResponse)
 import Network.Wai (Application)
 import Network.Wai.Handler.Warp (testWithApplication)
 import System.Timeout (timeout)
@@ -48,6 +48,16 @@ managerSpec = describe "flooredBodyReads" $ do
         readUnder 0.3 4 (pacedBody (replicate 10 (100_000, "steady"))) >>= \case
             Left err -> expectationFailure ("a steady body was cut: " <> show err)
             Right body -> body `shouldBe` fold (replicate 10 "steady")
+
+    it "does not count the consumer's own time between reads" $ do
+        progress <- floorOf 0.3 1_000_000
+        manager <- newManager (flooredBodyReads progress defaultManagerSettings)
+        testWithApplication (pure (pacedBody [(0, "one"), (0, "two")])) $ \port -> do
+            request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+            slowly <- withResponse request manager $ \response ->
+                let go = brRead (responseBody response) >>= \chunk -> if BS.null chunk then pure "" else threadDelay 400_000 >> (chunk <>) <$> go
+                 in go
+            slowly `shouldBe` "onetwo"
   where
     readUnder :: NominalDiffTime -> Int -> Application -> IO (Either HttpException LByteString)
     readUnder window minBytes upstream = do

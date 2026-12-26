@@ -176,6 +176,16 @@ pypiPrivateArtifactSpec = describe "PyPI first-party private artifacts" $ do
             fetched (pypiPrivateCompanionApp status404) "requests-1.0.0.tar.gz.metadata"
         readIORef failures `shouldReturn` replicate 2 (Metric.Private, Metric.UpstreamStatus)
 
+    for_ [(status500, [(Metric.Public, Metric.UpstreamStatus)]), (status404, []), (status200, [])] $ \(publicStatus, counted) ->
+        it ("counts " <> show (length counted) <> " upstream errors for a public companion relayed as HTTP " <> show (statusCode publicStatus)) $ withSweeper $ \deadlines -> do
+            failures <- newIORef []
+            rt <- testServeRuntime deadlines noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' failures (<> [(upstream, cause)])}
+            testWithApplication (pure (pypiPublicAppWith True publicStatus)) $ \publicPort -> do
+                let deps = (pypiServeDeps Nothing (loopbackRegistryUrl ("http://localhost:" <> show publicPort)) NoMirrorWrite [] (pure fixedNow)){pdMountBaseUrl = "http://proxy.test"}
+                response <- fetchPypiPath rt deps methodGet "requests-1.0.0.tar.gz.metadata" []
+                simpleStatus response `shouldBe` publicStatus
+            readIORef failures `shouldReturn` counted
+
     for_ [("requests-1.0.0.tar.gz.metadata", 200, Metric.Admit, []), ("requests-9.0.0.tar.gz.metadata", 404, Metric.Absent, absent)] $ \(file, expectedStatus, decision, counted) ->
         it ("records one decision per request for the public companion " <> toString file) $ withSweeper $ \deadlines -> do
             (recording, decisions) <- recordingMetricsPort

@@ -46,6 +46,12 @@ shutdownSpec = describe "shutdownWithin" $ do
         void (closeScribes logEnv)
         map fst <$> readLines `shouldReturn` [WarningS]
 
+    it "warns of a shutdown that fails, and does not raise it" $ do
+        (logEnv, readLines) <- memorySeverityLogEnv
+        shutdownWithin logEnv 5_000_000 (throwIO ExporterStopFailed)
+        void (closeScribes logEnv)
+        map fst <$> readLines `shouldReturn` [WarningS]
+
     it "waits for a shutdown that finishes in time, and says nothing" $ do
         (logEnv, readLines) <- memorySeverityLogEnv
         finished <- newIORef False

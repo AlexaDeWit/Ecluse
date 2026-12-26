@@ -67,8 +67,9 @@ import OpenTelemetry.Trace (
  )
 import UnliftIO (bracket)
 import UnliftIO.Async (asyncWithUnmask, cancel)
-import UnliftIO.Exception (catchAny)
+import UnliftIO.Exception (catchAny, tryAny)
 
+import Ecluse.Core.Fault.Http (displayFaultT)
 import Ecluse.Runtime.Log (moduleLog)
 import Ecluse.Runtime.Telemetry.Batched (batchMeterProvider)
 import Ecluse.Runtime.Telemetry.Escape (withEscapeHandler)
@@ -176,12 +177,16 @@ shutdown runs on a thread of its own. A collector that accepts a connection and 
 -}
 shutdownWithin :: LogEnv -> Int -> IO () -> IO ()
 shutdownWithin logEnv micros shutdown = do
-    finished <- newTVarIO False
+    ended <- newEmptyTMVarIO
     expired <- registerDelay micros
-    void (asyncWithUnmask (\unmask -> unmask shutdown `Exception.finally` atomically (writeTVar finished True)))
-    flushed <- atomically ((True <$ (readTVar finished >>= check)) `orElse` (False <$ (readTVar expired >>= check)))
-    unless flushed . moduleLog logEnv "Ecluse.Runtime.Telemetry" WarningS $
-        "telemetry did not finish its last export within " <> show (micros `div` 1_000_000) <> " seconds of shutdown, so that export is lost"
+    void (asyncWithUnmask (\unmask -> tryAny (unmask shutdown) >>= atomically . putTMVar ended))
+    outcome <- atomically ((Just <$> readTMVar ended) `orElse` (Nothing <$ (readTVar expired >>= check)))
+    case outcome of
+        Just (Right ()) -> pass
+        Just (Left err) -> warn ("telemetry shutdown failed, so its last export may be lost: " <> displayFaultT err)
+        Nothing -> warn ("telemetry did not finish its last export within " <> show (micros `div` 1_000_000) <> " seconds of shutdown, so that export is lost")
+  where
+    warn = moduleLog logEnv "Ecluse.Runtime.Telemetry" WarningS
 
 -- Long enough for a healthy collector, and short enough to fit beside the drain in a termination grace period.
 shutdownFlushMicros :: Int

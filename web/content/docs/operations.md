@@ -112,8 +112,9 @@ inside a part gets `400` too. Mirror, Pilot, and Dredger expose their health pro
 ## Graceful shutdown and pod drain
 
 On `SIGTERM`/`SIGINT` Écluse drains in-flight HTTP requests rather than dropping them, in every
-role. Background work stops at once: SQS delivers an unfinished mirror job again when its lease
-ends, and the Dredger's next cycle covers what a stopped one left.
+role. Background work is cancelled when that drain ends, without finishing its current item: SQS
+delivers an unfinished mirror job again when its lease ends, and the Dredger's next cycle covers
+what a stopped one left.
 
 1. Écluse closes its listening socket, so every new connection is refused. That includes the health
    probes: `/readyz` and `/livez` fail by refusal, not by a `503`.
@@ -124,8 +125,8 @@ ends, and the Dredger's next cycle covers what a stopped one left.
 
 `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT` bounds the drain at 30 seconds by default. **Set the
 platform's termination grace period above it**, so the orchestrator does not `SIGKILL` mid-drain.
-Leave 5 more seconds with telemetry on, the longest the last export may take.
-On Kubernetes that is `terminationGracePeriodSeconds`. A second signal of the same kind (`SIGTERM`
+On Kubernetes that is `terminationGracePeriodSeconds`. Leave 5 more seconds with telemetry on, the
+longest its last export may take. A second signal of the same kind (`SIGTERM`
 after `SIGTERM`, or `SIGINT` after `SIGINT`) hard-stops the process wherever it runs: each signal's
 handler fires once, and the runtime default takes its next delivery. `Ctrl+D` forces the same immediate halt, and that path is armed only when standard
 input is a TTY.
@@ -135,7 +136,7 @@ arrives, and load balancers learn of the removal later. A client routed to the p
 its connection refused. A `preStop` sleep holds the signal back until routing catches up. The image ships no shell or
 `sleep` binary, so use the built-in sleep action (`lifecycle.preStop.sleep.seconds`, Kubernetes
 1.30 and later) rather than an `exec` hook. Set
-`terminationGracePeriodSeconds` above the sleep and the drain timeout together.
+`terminationGracePeriodSeconds` above the sleep, the drain timeout and those 5 seconds together.
 
 ## Exit codes
 
@@ -505,9 +506,10 @@ one failed read is not an outage. These logs carry the status and upstream autho
 upstream body, credentials, or URL query. A public registry's throttling logs
 `public upstream entered cooldown` instead, with the host and no status.
 
-A file or companion download that fails before any of it is relayed records the same
+A file or companion download whose upstream refuses it or never answers records the same
 `upstream_status`, `timeout` and `connection` causes, and logs the host at `WARN`. An absent file
-records nothing here.
+records nothing here. A refused public package file counts as a relay anomaly instead, and a
+download that breaks after the upstream answered logs at `ERROR` and is not counted.
 
 Telemetry stays off until you ask for it. Set `ECLUSE_OBSERVABILITY__TELEMETRY=on`, then give the
 instance its identity: `DD_*` (`DD_SERVICE`, `DD_ENV`, `DD_VERSION`, `DD_AGENT_HOST`) for
