@@ -18,6 +18,14 @@ on:
         description: "Generate and upload the SBOM. A build that only feeds the comparison turns it off"
         type: boolean
         default: true
+    outputs:
+      # A later job can replace an artifact and not these, so publish.yml compares the two.
+      checksums-amd64:
+        description: "SHA-256 of the amd64 image archive and SPDX SBOM"
+        value: ${{ jobs.build.outputs.amd64 }}
+      checksums-arm64:
+        description: "SHA-256 of the arm64 image archive and SPDX SBOM"
+        value: ${{ jobs.build.outputs.arm64 }}
 
 permissions:
   contents: read
@@ -39,6 +47,10 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    # Each leg sets only its own.
+    outputs:
+      amd64: ${{ steps.checksums.outputs.amd64 }}
+      arm64: ${{ steps.checksums.outputs.arm64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,6 +102,18 @@ jobs:
       - name: Generate SBOM
         if: ${{ inputs.sbom }}
         run: nix develop .#ci --command task sbom
+
+      - name: Record what this job built
+        if: ${{ inputs.sbom }}
+        id: checksums
+        env:
+          ARCH: ${{ matrix.platform.arch }}
+        run: |
+          {
+            echo "$ARCH<<EOF"
+            bash scripts/release-checksums.sh write "$ARCH" "image-${ARCH}.tar" sbom/ecluse.spdx.json
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload image archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

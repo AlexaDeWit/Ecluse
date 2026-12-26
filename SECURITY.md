@@ -34,4 +34,7 @@ refusal against those before reporting it.
 
 ## Supported versions
 
-The project is pre-1.0 and under active development. I support only the latest release.
+The project is pre-1.0 and under active development. I support only the latest release. A version
+that should not be run gets a warning on its Release page, and a security fault also gets an advisory
+on this repository. [Hear about a bad version](https://ecluse-proxy.com/docs/operate/#recalls) says
+where to look.

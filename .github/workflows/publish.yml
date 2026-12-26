@@ -11,6 +11,16 @@ on:
         description: "Image tag to publish, without the leading v (e.g. 0.1.0)"
         type: string
         required: true
+      checksums:
+        description: "SHA-256 of each image archive and SPDX SBOM, from the outputs of release-build.yml"
+        type: string
+        required: true
+    secrets:
+      # Only the `release` environment holds it, so it is empty until the approval. GitHub still
+      # wants the caller to name it.
+      GHCR_TOKEN:
+        description: "Classic token with write:packages, for the registry push"
+        required: false
 
 permissions:
   contents: read
@@ -23,6 +33,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      packages: write # ask for a push that GHCR must refuse
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +48,20 @@ jobs:
           IMAGE_TAG: ${{ inputs.image-tag }}
         run: bash scripts/publish-guard.sh
 
+      # Before the approval and the token, because running the jobs again repairs a missing one.
+      - name: Check that the build jobs gave their checksums
+        env:
+          CHECKSUMS: ${{ inputs.checksums }}
+        run: bash scripts/release-checksums.sh form
+
+      # The package must give this repository the Read role, so that no workflow can push with its own
+      # token, an edited one included. This stops every release while it does not.
+      - name: Check that a workflow's own token cannot push
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash scripts/registry-access.sh refused ghcr.io/alexadewit/ecluse
+
   publish:
     name: Assemble multi-arch image, attest & release
     needs: authorize
@@ -47,7 +72,6 @@ jobs:
       contents: write # create the GitHub Release (digest pin + verify recipe + notes)
       id-token: write # OIDC: keyless signing of the attestations (Fulcio/Rekor)
       attestations: write # record the provenance/SBOM attestations
-      packages: write # authenticate to GHCR with the ephemeral token
     env:
       IMAGE: ghcr.io/alexadewit/ecluse
     steps:
@@ -72,15 +96,22 @@ jobs:
       - name: Download per-arch build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          # Another job of the run can add an artifact under any name, `..` included.
+          pattern: "{image,sbom}-{amd64,arm64}"
           path: artifacts
 
-      # regctl and skopeo use the Docker credentials written by this action.
+      - name: Check that they are what the build jobs made
+        env:
+          CHECKSUMS: ${{ inputs.checksums }}
+        run: bash scripts/release-checksums.sh check artifacts
+
+      # regctl and the attest steps use the Docker login this leaves, until the logout below. A
+      # missing or expired token stops here, before anything is pushed or signed.
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: bash scripts/registry-access.sh login "$IMAGE"
 
       # Publish one immutable tag for both architectures. `.#release` holds only the three tools
       # the script runs, all substituted, so the job that signs compiles nothing.
@@ -137,6 +168,11 @@ jobs:
           subject-digest: ${{ steps.push.outputs.arm64-digest }}
           sbom-path: artifacts/sbom-arm64/ecluse.spdx.json
           push-to-registry: true
+
+      # Nothing after this pushes, and the login file holds the token.
+      - name: Log out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io
 
       # Stage bundles on dispatch too, so missing assets fail before a real release.
       # Release assets also make attestations visible to Scorecard's Signed-Releases check.

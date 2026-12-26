@@ -833,11 +833,18 @@ jobs:
           determinate: false
           diagnostic-endpoint: ""
 
-      - name: Download the image archives
+      - name: Download the image archives and SBOMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: image-*
+          pattern: "{image,sbom}-{amd64,arm64}"
           path: artifacts
+
+      - name: Check that they are what the build jobs made
+        env:
+          CHECKSUMS: |
+            ${{ needs.release-dry-run.outputs.checksums-amd64 }}
+            ${{ needs.release-dry-run.outputs.checksums-arm64 }}
+        run: bash scripts/release-checksums.sh check artifacts
 
       - name: Assemble the multi-arch index (no push)
         run: >-
@@ -880,8 +887,17 @@ jobs:
           tag="$(bash scripts/docker-load.sh "artifacts/image-${ARCH}.tar")"
           docker run --rm --network none "$tag" --version
 
+  # The check that release.yml waits for, so it never runs for the first time during a release. It
+  # reads the live registries, so it is not in the gate: their outage is not a fault of the change.
+  release-dry-run-install:
+    name: Release dry-run
+    needs: release-dry-run
+    permissions:
+      contents: read
+    uses: $/.github/workflows/release-install.yml
+
   # A second build of the same commit off pull requests, on separate runners that share no store
-  # with the first. The prefix keeps its archive out of the `image-*` reads above.
+  # with the first. The prefix keeps its archive out of the reads above.
   release-rebuild:
     name: Release rebuild
     needs: changes
@@ -979,8 +995,9 @@ jobs:
 
   gate:
     name: CI gate
-    # Add a gating job to `needs` and scripts/ci-gate-verdict.sh. smoke and grype never gate. It always
-    # runs, so it rejects jobs a cancelled run skipped. Required contexts: .agents/orchestration-strategy.md.
+    # Add a gating job to `needs` and scripts/ci-gate-verdict.sh. smoke, grype and
+    # release-dry-run-install never gate. It always runs, so it rejects jobs a cancelled run
+    # skipped. Required contexts: .agents/orchestration-strategy.md.
     needs:
       - changes
       - build

@@ -2499,7 +2499,7 @@ against the plan, then runs the npm, PyPI, Cargo, and RubyGems completion audits
 
 CI's primary architecture is arm64: every job that builds or tests the code runs on the
 `ubuntu-26.04-arm` runner. amd64 is also supported: the release dry-run builds and starts the amd64
-image on the `ubuntu-26.04` runner, and no test tier runs on amd64. Every job names its Ubuntu
+image on the `ubuntu-26.04` runner and installs through it, and no test tier runs on amd64. Every job names its Ubuntu
 release, never `ubuntu-latest`, so a move to a new Ubuntu release is a reviewed change.
 `scripts/ci-runner-policy.sh` (in `task lint-workflows`) fails a job on any other runner unless its
 allow-list names the job with a reason.
@@ -2518,6 +2518,11 @@ configuration sets `SSL_CERT_DIR`.
 `release-dry-run-boot` starts each image with `--version` on its own architecture. No dry-run job
 logs in to a registry, signs, attests, or pushes. The nightly run and a manual dispatch also scan
 both images' SBOMs with grype. That scan is report-only and never gates.
+
+`release-dry-run-install` runs `release-install.yml` on the same images: `scripts/install-check.sh`
+installs one small package each with npm, pip, Cargo and Bundler from the live registries, on both
+architectures. It never gates here, because a registry outage is not a fault of the change. The
+release runs the same workflow, and there a failure stops the release.
 
 `release-rebuild` runs the same workflow a second time for the same commit, on separate runners
 that share no cache and no Nix store with the first build, and it uploads no SBOM. It runs on a

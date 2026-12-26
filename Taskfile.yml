@@ -484,6 +484,7 @@ tasks:
       - bash scripts/docs-open.test.sh
       - bash scripts/gen-bench-corpus.test.sh
       - bash scripts/init-release.test.sh
+      - bash scripts/install-check.test.sh
       - bash scripts/image-archive.test.sh
       - bash scripts/load-floors.test.sh
       - bash scripts/eventlog-summary.test.sh
@@ -491,7 +492,9 @@ tasks:
       - bash scripts/perf-baseline.test.sh
       - bash scripts/publish-guard.test.sh
       - bash scripts/push-multiarch.test.sh
+      - bash scripts/registry-access.test.sh
       - bash scripts/release-assets.test.sh
+      - bash scripts/release-checksums.test.sh
       - bash scripts/release-findings.test.sh
       - bash scripts/release-version.test.sh
       - bash scripts/source-inventory.test.sh

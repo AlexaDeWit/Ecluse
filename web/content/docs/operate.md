@@ -55,6 +55,12 @@ The npm mount ships a second admission-only default, `deny-external-dependencies
 
 A rollback must account for queued messages and advisory data, as well as the container image.
 
+## Hear about a bad version {#recalls}
+
+A version that should not be run keeps its [Release page](https://github.com/AlexaDeWit/Ecluse/releases), with a warning at the top that names the version to use instead. A fault that weakens what Écluse protects also gets a [security advisory](https://github.com/AlexaDeWit/Ecluse/security/advisories). To be told of each new Release, the one that carries a fix included, open Watch on the repository, choose Custom, and select Releases. Neither an edited Release page nor an advisory is sure to reach you that way, so look at both pages before you upgrade and when something behaves oddly.
+
+Go back to an older version only when the warning names it. An older version can refuse a newer configuration or misread what a newer one left behind, as [the compatibility changes](#compatibility) say. Without a warning that names one, move forward to the fixed version.
+
 ## Operational references {#details}
 
 {{ task_link(path="@/docs/operations.md#memory-plan-and-runtime-sizing", title="Memory and runtime sizing", description="Budgets, admission controls, capacity, and detailed arithmetic.") }}
