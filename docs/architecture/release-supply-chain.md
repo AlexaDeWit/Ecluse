@@ -211,6 +211,14 @@ categories `grype` (arm64), `grype-amd64`, and `osv-hsec`. Triage happens in the
 alongside Semgrep and Scorecard, so the issue tracker holds only human-filed work. An alert closes
 itself once a later scan no longer reports it.
 
+**The release asks about findings, and does not block on them.** `task init-release` reads the open
+alerts from both scans before it creates a tag, and asks the maintainer to go on when one is high or
+critical, or unrated, and has a fix ([`release-findings.sh`](../../scripts/release-findings.sh)). A
+scan that is missing, that GitHub could not process, or that is more than two days old also asks. A
+hard block would let a false match stop every release: grype matches by version alone, so it still
+reports a library that nixpkgs has patched in place. Dismissing such an alert with its reason keeps
+it off the list. The release workflow does not repeat the check, so a tag pushed by hand skips it.
+
 **Dependency updates, Renovate.** [`renovate.json5`](../../.github/renovate.json5) runs one bot across the
 ecosystems the repo automates: flake inputs, GitHub Actions, and Hackage cabal dependencies.
 Renovate's `nix` manager is beta and off by default, so the config enables it explicitly. Without

@@ -37,6 +37,18 @@ on both architectures, so a red one predicts a failed release. `task init-releas
 `CI gate` result and refuses unless it succeeds. The dry-run jobs gate that result. So `DRY_RUN=1 task init-release VERSION=vX.Y.Z` rehearses this whole section without
 creating anything.
 
+The rehearsal also lists what the vulnerability scans hold open against `main`: findings rated high
+or critical, or not rated, that have a fix, and any scan that is missing, that GitHub could not
+process, or that is more than two days old. One failed night does not show. To read that list alone:
+
+```bash
+env -u IN_NIX_SHELL nix develop --command task release-findings
+```
+
+Take the fix first when a `flake.lock` refresh carries it. When a finding does not apply, dismiss
+it in the Security tab with the reason, and later releases stop asking about that version. Your `gh` login
+needs to read code scanning alerts, and `task init-release` refuses when it cannot.
+
 Scope must be final before the tag: the `Tag Integrity` ruleset blocks tag deletion and update
 for everyone, administrators included, so a pushed tag cannot be moved. Decide what merges
 first.
@@ -48,10 +60,11 @@ env -u IN_NIX_SHELL nix develop --command task init-release VERSION=v0.4.0
 ```
 
 It refuses unless the version matches `ecluse.cabal`, the working tree is clean, `HEAD` is
-`origin/main`, the `CI gate` check is green on that commit, and the tag exists neither locally
-nor on origin. It prints that commit, then cuts the signed tag pinned to it, verifies the
-signature, and asks you to type the tag back before it pushes. `DRY_RUN=1` stops after the
-checks, creating nothing.
+`origin/main`, the `CI gate` check is green on that commit, and the tag exists neither locally nor
+on origin. It also refuses when it cannot read the vulnerability scans. It prints that commit and
+the scan findings. When section 1's list holds anything, it asks whether to go on before it creates
+anything. It then cuts the signed tag pinned to it, verifies the signature, and asks you to type the
+tag back before it pushes. `DRY_RUN=1` stops after the checks, creating nothing.
 
 The tag is pinned to the commit the checks cleared, so `HEAD` moving under you cannot retarget
 it. The ruleset refuses an unsigned tag, and after the push neither the tag nor its target can

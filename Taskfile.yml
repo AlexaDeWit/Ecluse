@@ -53,6 +53,11 @@ tasks:
       VERSION: '{{.VERSION}}'
     cmds:
       - bash scripts/init-release.sh "$VERSION"
+  release-findings:
+    desc: List the open vulnerability findings on main that init-release asks about
+    cmds:
+      # Exit 3 means there is something to decide, which only init-release acts on.
+      - bash scripts/release-findings.sh AlexaDeWit/Ecluse || test $? -eq 3
   verify-release:
     desc: Verify a published release for VERSION, including the path with no credential
     requires:
@@ -478,6 +483,7 @@ tasks:
       - bash scripts/process-capture.test.sh
       - bash scripts/docs-open.test.sh
       - bash scripts/gen-bench-corpus.test.sh
+      - bash scripts/init-release.test.sh
       - bash scripts/image-archive.test.sh
       - bash scripts/load-floors.test.sh
       - bash scripts/eventlog-summary.test.sh
@@ -485,6 +491,7 @@ tasks:
       - bash scripts/perf-baseline.test.sh
       - bash scripts/push-multiarch.test.sh
       - bash scripts/release-assets.test.sh
+      - bash scripts/release-findings.test.sh
       - bash scripts/release-version.test.sh
       - bash scripts/source-inventory.test.sh
   analysis-build:
