@@ -77,17 +77,15 @@ spec = around_ (timeout 30_000_000 >=> (`shouldBe` Just ())) $ describe "request
     it "resets only the cut stream over HTTP/2, and serves the next request on the connection" $
         limited (\request -> if rawPathInfo request == "/next" then prompt request else dripping 50 request) $ \port overruns ->
             overHttp2 port $ \fetch -> do
-                fetch "/" drained `shouldThrow` \case
-                    H2.StreamResetIsReceived H2.InternalError _ -> True
-                    _ -> False
+                fetch "/" drained `shouldThrow` resetByServer
                 overruns `shouldReturn` [("/", Overrun 4 True)]
                 fetch "/next" drained `shouldReturn` "ok"
 
     it "ends an HTTP/2 download whose client stops reading, and serves the next request on the connection" $
         limited (\request -> if rawPathInfo request == "/next" then prompt request else endless request) $ \port overruns ->
             overHttp2 port $ \fetch -> do
-                ((), elapsed) <- timed (fetch "/" (\_ -> untilOverrun overruns))
-                elapsed `shouldSatisfy` \seconds -> seconds >= 4 && seconds < 8
+                -- The client reads again only once the limit has fired, so the reset is the server's.
+                fetch "/" (\response -> untilOverrun overruns >> drained response) `shouldThrow` resetByServer
                 overruns `shouldReturn` [("/", Overrun 4 True)]
                 fetch "/next" drained `shouldReturn` "ok"
 
@@ -133,6 +131,11 @@ overHttp2 port action =
         bracket (H2.allocSimpleConfig client 4096) H2.freeSimpleConfig $ \config ->
             H2.run H2.defaultClientConfig config $ \sendRequest _aux ->
                 action (\path -> sendRequest (H2.requestNoBody methodGet path []))
+
+resetByServer :: H2.HTTP2Error -> Bool
+resetByServer = \case
+    H2.StreamResetIsReceived H2.InternalError _ -> True
+    _ -> False
 
 -- A server that closes on unread bytes can reset the connection, which ends the read as a close does.
 receiveAll :: Socket.Socket -> IO ByteString

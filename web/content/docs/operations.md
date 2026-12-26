@@ -275,8 +275,8 @@ Typical `warn` lines record:
 - A registry credential Écluse could not renew, with the cause.
 - A mirror job left to redeliver.
 - A request that reached its time limit. The line starts `a request reached the` and gives the limit, the path,
-  and whether the client got an empty `503` or a response cut short. The `http.server.*` metrics count the
-  `503` but not the cut response.
+  and whether the client got an empty `503` or a response cut short. The HTTP request count and duration
+  metrics include the `503` but not the cut response.
 - A store call Écluse is retrying.
 - A malformed advisory entry Écluse dropped, or an advisory date it had to ignore.
 - A malformed metadata entry or public RubyGems directory row Écluse dropped, once for each upstream read.
