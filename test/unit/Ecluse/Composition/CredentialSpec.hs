@@ -108,7 +108,9 @@ mintFailureSpec = describe "CodeArtifact mint failure attribution" $ do
         config <- expectConfig codeArtifactEnvVars Nothing
         let backends = [((eco, MirrorCredential), backend) | (_, backend) <- mirrorBackends (Map.elems (configMounts config)), eco <- [Npm, PyPI]]
         initTargetCredentialProviders (const pass) (const (const noCredentialReporters)) backends >>= \case
-            Left [CodeArtifactMintFailed mounts _] -> length mounts `shouldBe` 2
+            Left [refusal@(CodeArtifactMintFailed _ reason)] -> do
+                for_ ["ECLUSE_MOUNTS__NPM__MIRROR_TARGET", "ECLUSE_MOUNTS__PYPI__MIRROR_TARGET"] $ \mount -> renderBootError refusal `shouldSatisfy` T.isInfixOf mount
+                reason `shouldSatisfy` T.isInfixOf (renderTransportCause TransportUnreachable)
             Left errors -> expectationFailure ("expected one shared refusal, got: " <> show errors)
             Right _ -> expectationFailure "expected the unreachable mint to refuse the boot"
 

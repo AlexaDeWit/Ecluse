@@ -34,7 +34,7 @@ import Ecluse.Core.Package (PackageInfo (infoName, infoVersions), PackageName, m
 import Ecluse.Core.Registry (FetchFault (FetchTransport))
 import Ecluse.Core.Registry.Adapter (adapterFor)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.Maintenance (CompletionNotion (CompletesOnCall), ConsentVerdict (ConsentGranted, ConsentWithheld), DeleteCeiling (AtMost), RefillPosture (RefillPermitted), RetryAdvice (RetryWorthwhile), StoreFacts (..), StoreFault (faultRetry, faultTransport), StoreMaintenance (deleteVersions, readStoreManifest, storeFacts, verifyConsent), StoreManifestRead, StoreObservation (obFacts, obReadManifest, obVerifyConsent), VersionOutcome (VersionRemoved))
+import Ecluse.Core.Registry.Maintenance (CompletionNotion (CompletesOnCall), ConsentVerdict (ConsentGranted, ConsentWithheld), DeleteCeiling (AtMost), RefillPosture (RefillPermitted), RetryAdvice (RetryWorthwhile), StoreFacts (..), StoreFault (faultRetry, faultTransport), StoreMaintenance (deleteVersions, readStoreManifest, storeCursor, storeFacts, verifyConsent), StoreManifestRead, StoreObservation (obFacts, obReadManifest, obVerifyConsent), VersionOutcome (VersionRemoved))
 import Ecluse.Core.Registry.Maintenance.Budget (QuotaDimension (StoreRequests), QuotaOrigin (QuotaDeclared, QuotaDerived), RequestGate (RequestGate, gateSpend), RequestKind (CursorWrite, DeleteBatch, ListingPage), StoreBudget (bgCosts, bgOrigin, bgQuotas, bgScope), mkQuotaScope, requestKinds, undeclaredBudget)
 import Ecluse.Core.Registry.Maintenance.Upstream (ExternalConnection (ExternalConnection), RepositoryName (RepositoryName), UndecidabilityReason (NetworkFailure, NoMechanism), UnsafeReason (ConfigurationEvidence), UpstreamSafety (Safe, Undecidable, Unsafe))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (MetadataFetch))
@@ -69,7 +69,7 @@ spec = do
 before any cycle starts. No call goes out until the handle is used. -}
 codeArtifactBuildSpec :: Spec
 codeArtifactBuildSpec = describe "buildStoreMaintenance -- a CodeArtifact store" $
-    for_ [("a mirror", id), ("a private cache", asCache)] $ \(label, role) ->
+    for_ [("a mirror", id, True), ("a private cache", asCache, False)] $ \(label, role, walks) ->
         it ("builds the deleting and the observing handle of " <> label <> " over the ambient identity") $
             withAmbientAws . withSweeper $ \deadlines -> do
                 cleared <- clearedBackendsFor MirrorPruner codeArtifactEnvVars
@@ -78,6 +78,8 @@ codeArtifactBuildSpec = describe "buildStoreMaintenance -- a CodeArtifact store"
                     deleting <- buildStoreMaintenance (anonymousPorts deadlines) defaultLimits backend
                     observing <- buildStoreObservation (anonymousPorts deadlines) defaultLimits backend
                     [factBackend (storeFacts deleting), factBackend (obFacts observing)] `shouldBe` ["codeArtifact", "codeArtifact"]
+                    -- Only a mirror's walk is remembered between cycles.
+                    isJust (storeCursor deleting) `shouldBe` walks
   where
     asCache backend = case cbControl backend of
         ClearedCodeArtifact store -> backend{cbControl = ClearedCodeArtifactCache store}

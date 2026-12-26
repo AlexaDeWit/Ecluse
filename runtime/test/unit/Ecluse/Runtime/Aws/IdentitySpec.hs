@@ -80,14 +80,16 @@ spec = do
             again <- withEnvOverrides [("AWS_ACCESS_KEY_ID", "AFTER"), ("AWS_SECRET_ACCESS_KEY", "secret")] (provider bare)
             heldKey again `shouldReturn` "AFTER"
 
-        it "asks every provider in turn and finds none where none has any" $
+        it "ends at the metadata service and finds none where no provider has any" $
             withSystemTempDirectory "ecluse-no-aws" $ \home ->
                 withEnvVars credentialVars [("HOME", home)] $ do
-                    bare <- AWS.newEnvNoAuthFromManager =<< newManager defaultManagerSettings{managerRawConnection = pure (\_ _ _ -> throwIO (InvalidUrlException "http://169.254.169.254" "no metadata service"))}
+                    dialled <- newIORef False
+                    bare <- AWS.newEnvNoAuthFromManager =<< newManager defaultManagerSettings{managerRawConnection = pure (\_ _ _ -> writeIORef dialled True >> throwIO (InvalidUrlException "http://169.254.169.254" "no metadata service"))}
                     void (ambientIdentity bare) `shouldThrow` (\case CredentialChainExhausted -> True; _ -> False)
+                    readIORef dialled `shouldReturn` True
 
     describe "logRefreshFaults" $
-        it "warns under the identity's own module" $ do
+        it "warns with the line it is given" $ do
             (logEnv, readLines) <- memorySeverityLogEnv
             logRefreshFaults logEnv "a refresh failed"
             void (closeScribes logEnv)
@@ -165,7 +167,7 @@ credentialVars =
     , "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
     ]
 
--- Due a moment after each grant, which every answer here outlives.
+-- Due a moment after each grant, and never for one already expired.
 soon :: UTCTime -> UTCTime -> Int
 soon now expiry = if expiry > now then 50_000 else maxBound
 

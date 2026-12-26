@@ -124,7 +124,7 @@ exchange divert control client progress request body accept relay respond = do
     case result of
         Left fault -> readIORef opened >>= \hasResponse -> if hasResponse then throwIO fault else pure (Right (UpstreamTransportFailure (unopenedFault fault)))
         Right (Left (FetchCooldown retry)) -> pure (Right (UpstreamCooling retry))
-        -- The one other refusal a control gives: an address it cannot name a host by.
+        -- The only other refusal 'withReadControl' gives is an address with no host and port.
         Right (Left _) -> pure (Right (UpstreamTransportFailure (transportFault TransportProtocol "the address names no host and port to dial")))
         Right (Right received) -> pure received
   where
