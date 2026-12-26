@@ -117,10 +117,10 @@ tag. If you approved one by mistake, treat the token as [leaked](#if-the-token-l
 did.
 
 **Release the gate with the admin bypass on the pending deployment.** Open the run page when
-`publish` shows Waiting; an administrator sees the bypass on the pending deployment. Never zero
-the wait timer to get past it. If the bypass button does not appear, the fallback is to set the
-timer to 0 in the environment settings, run the release, and restore it the same day; the
-restore is mandatory, or the architecture document's description of the gate becomes false.
+`publish` shows Waiting; an administrator sees the bypass on the pending deployment. If the button
+does not appear, open Settings, Environments, `release`, and allow administrators to bypass the
+protection rules again. Setting the wait timer to 0 does not help, because you cannot approve a
+deployment that you started.
 
 After approval, `publish` runs alone: it assembles and pushes one multi-arch index, attaches
 three provenance attestations (index, amd64, arm64) and two SBOM attestations, and creates the
@@ -209,7 +209,7 @@ administrators no implicit bypass).
 | Published image is broken or unsafe | [Recall it](#8-recall-a-version). |
 | `authorize` says a workflow can still push | Nothing published. Set the package's role to Read ([Registry access](#registry-access)), then run the failed job again. |
 | `authorize` or `publish` stops at the checksums | Nothing published. When a checksum or a file is missing, choose Re-run all jobs, which builds again. When a file differs from its checksum, read the logs of the install jobs, because no ordinary fault does that. Do not run it again or approve it until you know what replaced the file. |
-| `publish` stops at the registry login | Nothing published. [Renew the token](#renew-the-token), then run the failed job again. |
+| `publish` stops at the registry login | Nothing published. Do what the message says: [renew](#renew-the-token) a rejected token, or wait out a GHCR fault. Then run the failed job again. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 
 ## 8. Recall a version
@@ -284,9 +284,10 @@ On the package's page, open Package settings.
    decide.
 2. Under "Manage Actions access", give `AlexaDeWit/Ecluse` the role **Read**. Add it first when the
    list does not have it.
-3. Open <https://github.com/settings/tokens/new?scopes=write:packages> and make the token, with an
-   expiry of 90 days. This address leaves out the `repo` scope, which the page adds when you tick
-   `write:packages` by hand. Check that `repo` is not ticked.
+3. Open <https://github.com/settings/tokens/new?scopes=write:packages> and make the token. Put
+   the date in its name, such as `ecluse-ghcr-2026-12`, and choose an expiry of 90 days. This address
+   leaves out the `repo` scope, which the page adds when you tick `write:packages` by hand. Check that
+   `repo` is not ticked.
 4. In the repository, open Settings, Environments, `release`. Save the token as the environment
    secret `GHCR_TOKEN`. A repository secret of that name would reach every workflow.
 5. Rehearse as section 9 says. `authorize` is green only when GHCR refuses a workflow's own token.
@@ -303,12 +304,15 @@ renew it when section 1 says it will not last, or when `publish` rejects it.
 ### If the token leaks
 
 Until it expires or is deleted, whoever has it can push an image to any package of the account from
-anywhere, and read the private ones. It cannot delete an image, change code or sign: what it pushes
-still fails the verify command.
+anywhere, and read the private ones. It cannot delete an image, change code or sign: an Écluse image
+pushed with it still fails the verify command. Another package may have no such check.
 
 1. Delete it on <https://github.com/settings/tokens>, before anything else.
 2. Look through the versions of every package of the account for one that you did not build. For
-   `ecluse`, each version tag needs a Release, and `task verify-release` must pass for it.
+   `ecluse`, `task verify-release` must pass for each version tag. Two kinds of your own image fail
+   it: v0.1.0, whose Release has no attestation files, and a rehearsal, which has no Release. Compare
+   v0.1.0 with the digest in its Release, and the time a rehearsal was pushed with its `release.yml`
+   run. GitHub keeps the run after its log has expired.
 3. Delete an image that you did not build. If somebody can have pulled it, publish a security
    advisory that names its digest ([section 8](#8-recall-a-version), step 4).
 4. Find out how it leaked, then renew it.

@@ -159,8 +159,8 @@ The token has a cost. GHCR takes no personal token but the classic kind, and tha
 package of the account, from anywhere. The maintainer keeps one in the environment, with
 `write:packages` alone, and renews it every 90 days. One token per release would leave less time to
 misuse it, but it adds a manual step that can go wrong at every release, so the owner chose the expiry.
-Until a leaked token expires or is deleted, its holder can push images to the account's packages. Those
-still fail the verify command.
+Until a leaked token expires or is deleted, its holder can push images to the account's packages. An
+Écluse image pushed that way still fails the verify command.
 
 So the approval guards a live token at all times. A run from a `v*` tag with an edited workflow can name
 the environment too, and receives the token once somebody approves it. An administrator's bypass is
