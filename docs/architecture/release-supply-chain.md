@@ -68,9 +68,9 @@ digest), which is the stronger posture in any case. Each GitHub Release carries 
 
 ### The release environment
 
-The `publish` job runs in the GitHub Environment `release`, which holds it until its protection
-rules pass. To reproduce this publishing posture in a fork or a rebuilt repository, recreate three
-protection rules on it.
+The `publish` job of `publish.yml` runs in the GitHub Environment `release`, which holds it until
+its protection rules pass. To reproduce this publishing posture in a fork or a rebuilt repository,
+recreate three protection rules on it.
 
 - **A required reviewer, `AlexaDeWit`, with self-review prevented.** A tag push builds and then
   stops. The `publish` job waits for a human approval before it reaches the registry or mints an
@@ -83,12 +83,31 @@ protection rules on it.
 - **A deployment branch policy** that admits only the `main` branch and the `v*` tag pattern.
   A dispatch from another branch stops at this job.
 
-These rules hold a job only when the workflow names the environment, and a run uses the workflow file
-of its own commit. Someone who can push a branch or a tag can therefore push a workflow that skips
-them. One control limits that today: verification accepts only `release.yml` at a version tag
-([Supply-chain attestations](#supply-chain-attestations)), which rules out a branch. It does not rule
-out a tag. [#1999](https://github.com/AlexaDeWit/Ecluse/issues/1999) proposes to restrict who may
-create one.
+**What signs comes from `main`.** An environment holds a job only when the workflow names it, and a
+tag push runs the workflow files of the tagged commit, so someone who can push a tag can edit the
+name out. The `publish` job therefore lives in its own file,
+[`publish.yml`](../../.github/workflows/publish.yml), and `release.yml` calls the copy on `main`.
+GitHub writes the file and branch of the running job into the signing certificate, and verification
+accepts only that file on `main` ([Supply-chain attestations](#supply-chain-attestations)). An
+edited copy on a branch or a tag signs under another name and fails.
+
+Before the environment is asked, `publish.yml` checks who called it.
+[`publish-guard.sh`](../../scripts/publish-guard.sh), run from `main`, refuses a run unless `main`
+has pointed at the tagged commit, the tag matches the image tag, and the run belongs to this
+repository. So a tag on a commit that nobody merged never reaches the approval, nor does one on a
+commit inside a merged branch, and the workflow files and scripts of any run that does have been
+through a pull request. The rules on `main` let nobody push to it directly, and ask for an approval
+that an administrator can bypass.
+
+Four limits remain. An administrator's credential passes all of this. GitHub prefers a tag to a
+branch of the same name, so someone who pushes a tag named `main` can make the call run their own
+copy, without the check or the environment. That copy's certificate should name the tag and fail
+verification, which has not been observed. Write access can still push an unsigned image to the
+registry, or edit the text of a Release, and only an operator who runs the verify command would
+notice. And GitHub documents that a called job may name an environment, and that a job waits for the
+environment it names, but Écluse has not yet watched the two together. The
+[runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
+that starts without waiting, and to rehearse once before the next tag.
 
 The environment carries no secrets and no variables, and needs none. The only credential a publish
 uses is the ephemeral `GITHUB_TOKEN` that GitHub issues to the job. There is no registry password to
@@ -148,9 +167,11 @@ platform's digest rather than the index.
 
 - **Provenance** (`actions/attest-build-provenance`). SLSA provenance from the run context: source
   repo and commit, the release workflow, and the run. The "who built it" guarantee is the keyless
-  signing identity, the release workflow's OIDC cert. `gh attestation verify --repo` alone accepts
+  signing identity, the publishing job's OIDC cert. `gh attestation verify --repo` alone accepts
   that signature from any workflow in the repository, so the README, the runbook and the notes that
-  `release.yml` writes also pass `--cert-identity` with `release.yml` at the version's tag.
+  `publish.yml` writes also pass `--cert-identity` with `publish.yml` on `main`. That name is the
+  same for every version and for a rehearsal, so they pass `--source-ref` with the version's tag as
+  well. Versions up to 0.4.0 were signed by `release.yml` at their own tag, and keep that identity.
 - **SBOM** (`actions/attest-sbom`, content from `task sbom`).
   [`sbomnix`](https://github.com/tiiuae/sbomnix) generates it from the Nix closure of the exact
   binary the image ships (`.#ecluse-bin`), never from a scan of the image. Such a scan could not see

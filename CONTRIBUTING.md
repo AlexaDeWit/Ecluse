@@ -159,7 +159,8 @@ The first tells them which functions changed, which the diff already shows.
 - **Every Haskell source file carries an SPDX licence header**. `task spdx-fix` stamps it
   ([docs/style.md](docs/style.md#14-licence-headers)).
 - **Pin every GitHub Action to a full commit SHA**, never a tag, with the version in a trailing
-  comment. Renovate bumps them.
+  comment. Renovate bumps them. The one exception is `release.yml`'s call to `publish.yml@main`,
+  whose branch is what image verification checks.
 - **Keep workflows injection-free**. Never interpolate untrusted `${{ github.event.* }}` or
   `${{ github.head_ref }}` into `run:` blocks. Pass them through `env:` or intermediate files.
 - **Semgrep and Stan ignores require the repo owner's approval**. Do not add `.semgrepignore`

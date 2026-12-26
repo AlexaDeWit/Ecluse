@@ -68,13 +68,23 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 fi
 # --exit-code gives 0 for a hit and 2 for no match. Any other status is a transport or
 # auth error, which must never read as "the tag is free".
-ls_remote_rc=0
-git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || ls_remote_rc=$?
-case "$ls_remote_rc" in
-  0) die "tag $tag already exists on origin and is immutable. Ship the next version instead" ;;
-  2) ;;
-  *) die "could not check origin for $tag (git exit $ls_remote_rc). Refusing rather than assuming it is free" ;;
-esac
+on_origin() {
+  local rc=0
+  git ls-remote --exit-code --tags origin "refs/tags/$1" >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    2) return 1 ;;
+    *) die "could not check origin for $1 (git exit $rc). Refusing rather than assuming it is free" ;;
+  esac
+}
+if on_origin "$tag"; then
+  die "tag $tag already exists on origin and is immutable. Ship the next version instead"
+fi
+# release.yml calls publish.yml@main. A tag of that name could be taken for the branch, and the
+# release would then run and sign with whatever the tag holds.
+if on_origin main; then
+  die "origin has a tag named 'main', which can stand in for the branch in release.yml. See runbooks/release.md step 7"
+fi
 
 # Findings arrive with disclosure, not with a change, so they never gate CI. This is the one
 # place a release looks at them. Exit 3 means there is something to decide.
@@ -129,4 +139,4 @@ read -r reply || true
 
 git push origin "$tag"
 tag_created="" # pushed, so the tag stays
-printf '\npushed %s. The publish job now waits on the release environment gate.\n' "$tag"
+printf '\npushed %s. The publish job waits on the release environment gate. Cancel the run if it starts without waiting.\n' "$tag"

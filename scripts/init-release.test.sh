@@ -42,4 +42,7 @@ check "a rehearsal with nothing to decide passes" 0 1 0 "nothing created or push
 check "a rehearsal refuses when the scans are unreadable" 1 1 1 "could not read the vulnerability scans"
 check "a run with no terminal creates no tag" 3 "" 1 "refusing to run without a terminal"
 
+git push --quiet origin main:refs/tags/main
+check "a tag named main on origin stops a rehearsal" 0 1 1 "origin has a tag named 'main'"
+
 exit "$fail"

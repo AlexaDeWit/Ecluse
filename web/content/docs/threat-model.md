@@ -119,7 +119,7 @@ Related threats: [mass deletion](#threat-21), [Dredger authority](#threat-26), [
 ## Building and releasing Écluse
 
 Every package decision depends on the image that makes it, so check that image before you run it.
-Verify its digest against the release workflow's identity at your version's tag. An attestation from
+Verify its digest against the publish workflow on `main` and your version's tag. An attestation from
 this repository alone does not show that a release produced it.
 
 {{ diagram(name="build-and-release", alt="The maintainer, agents and apps push commits to CI and version tags to the release builds. CI shares an unsigned cache that the release builds never read. The builds take inputs pinned by hash and hand image archives to the publish job, which signs and pushes them. The operator checks the digest and the signer identity.") }}

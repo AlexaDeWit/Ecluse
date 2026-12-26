@@ -727,7 +727,7 @@
           # The image contains the static binary's runtime closure and CA roots.
           # tag = null gives local builds a content-hash tag. Releases retag it
           # for the immutable registry, then publish the multi-arch index and
-          # attestations through release.yml.
+          # attestations through publish.yml.
           dockerImage = pkgs.dockerTools.buildLayeredImage {
             name = "ecluse";
             tag = null;
@@ -800,7 +800,7 @@
           buildInputs = ciShellInputs;
         });
 
-        # What release.yml's publish job runs beside its signing token: the tools of
+        # What publish.yml's publish job runs beside its signing token: the tools of
         # scripts/push-multiarch.sh and nothing else. cache.nixos.org has all three, so
         # that job never builds the CI tier.
         release = pkgs.mkShell {

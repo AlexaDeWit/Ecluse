@@ -26,7 +26,7 @@ tag="$release_tag"
 
 repo="$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
 [[ "$repo" == */* ]] || die "could not read an owner/name repository from origin"
-# Matches IMAGE in .github/workflows/release.yml, which lowercases the repository.
+# Matches IMAGE in .github/workflows/publish.yml, which lowercases the repository.
 image="ghcr.io/$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')"
 
 release="$(gh release view "$tag" --repo "$repo" --json body,isDraft,assets,url)" || die "no GitHub Release for $tag"
@@ -69,11 +69,19 @@ echo "ok   all seven attestation and SBOM assets present"
 
 # Without the identity, an attestation from any workflow in the repository passes. The match is
 # exact and case-sensitive, so the owner and name come from the Release's own URL, not from origin.
+# publish.yml on `main` signs every version, so the source ref ties the attestation to this one.
+# The listed releases came before it and were signed by release.yml at their own tag. The list is
+# closed: a later version signed that way must fail.
 # Defaults to the SLSA provenance predicate and reads GitHub's attestations API, so this
 # reaches neither the SBOM attestations nor the registry's own copy. Both stay manual.
-identity="$(jq -r .url <<<"$release" | sed 's#/releases/tag/.*##')/.github/workflows/release.yml@refs/tags/$tag"
-gh attestation verify "oci://$pinned" --repo "$repo" --cert-identity "$identity" >/dev/null 2>&1 ||
-  die "provenance verification failed for $pinned signed by $identity"
-echo "ok   provenance verifies, signed by release.yml at $tag"
+case "$tag" in
+  v0.1.0 | v0.2.0 | v0.3.[0-3] | v0.4.0) signer="release.yml@refs/tags/$tag" ;;
+  *) signer="publish.yml@refs/heads/main" ;;
+esac
+identity="$(jq -r .url <<<"$release" | sed 's#/releases/tag/.*##')/.github/workflows/$signer"
+gh attestation verify "oci://$pinned" --repo "$repo" --cert-identity "$identity" \
+  --source-ref "refs/tags/$tag" >/dev/null 2>&1 ||
+  die "provenance verification failed for $pinned signed by $identity for $tag"
+echo "ok   provenance verifies for $tag, signed by $signer"
 
 printf '\n%s verified. The image carries attestations, not a cosign signature, so never announce it as signed.\n' "$tag"

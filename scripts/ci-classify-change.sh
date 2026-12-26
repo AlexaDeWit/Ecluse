@@ -18,12 +18,13 @@ source_path='^(src|core|runtime|app|gen|manifest|site|test|bench|acceptance|conf
 source_path="$source_path"'|^(\.hlint\.yaml|\.stan\.toml|fourmolu\.yaml|weeder\.toml|codecov\.yml)$'
 
 # Script tests, and scripts that release.yml, release-build.yml, the dry-run jobs, and the
-# Taskfiles' top-level vars never run. A new script runs the dry-run until it is listed here.
+# Taskfiles' top-level vars never run. publish-guard runs only on a release.
+# A new script runs the dry-run until it is listed here.
 tool_scripts=(
   artifact-invalidate artifact-lock ci-gate-verdict ci-runner-policy coverage coverage-tix
   docker-image-config docker-prepull docs-open gen-bench-corpus gen-version-fixtures init-release
   load-cgroup load-sweep metadata-ticks new-worktree perf-baseline process-capture process-group
-  process-status prune-caches reap-hls-caches release-findings rm-worktree sarif-locations
+  process-status prune-caches publish-guard reap-hls-caches release-findings rm-worktree sarif-locations
   source-inventory test-containers verify-release
 )
 tool_path="$(printf '%s|' "${tool_scripts[@]}")"

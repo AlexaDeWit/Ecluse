@@ -4,10 +4,10 @@
 # for `gh release create` to upload. GHCR already holds the same documents as OCI
 # referrers, and GitHub's attestations API serves them too. A release asset is the
 # copy pinned to the release object, and the only copy OpenSSF Scorecard's
-# Signed-Releases check can see. Run by release.yml after the attest steps. See
+# Signed-Releases check can see. Run by publish.yml after the attest steps. See
 # docs/architecture/release-supply-chain.md → "Supply-chain attestations".
 #
-# Every source path arrives through the environment, so release.yml's run script
+# Every source path arrives through the environment, so publish.yml's run script
 # interpolates nothing:
 #   PROVENANCE_INDEX, PROVENANCE_AMD64, PROVENANCE_ARM64  attest-build-provenance bundles
 #   SBOM_BUNDLE_AMD64, SBOM_BUNDLE_ARM64                  attest-sbom bundles
@@ -41,7 +41,7 @@ for entry in "${assets[@]}"; do
   var="${entry#*:}"
   src="${!var-}"
   if [ -z "$src" ]; then
-    echo "error: \$${var} is unset; release.yml must pass every bundle and SBOM path" >&2
+    echo "error: \$${var} is unset; publish.yml must pass every bundle and SBOM path" >&2
     exit 1
   fi
   if [ ! -s "$src" ]; then

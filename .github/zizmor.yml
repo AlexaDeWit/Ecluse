@@ -1,3 +1,10 @@
 rules:
   ref-version-mismatch:
     disable: true
+  # Setting any policy drops zizmor's own `*: hash-pin`, so it is restated. The one exception is
+  # release.yml's call to `main`'s copy of publish.yml, whose branch is what verification checks.
+  unpinned-uses:
+    config:
+      policies:
+        "AlexaDeWit/Ecluse/.github/workflows/publish.yml": ref-pin
+        "*": hash-pin

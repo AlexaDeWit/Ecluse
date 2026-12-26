@@ -73,7 +73,7 @@ for name in "${!want[@]}"; do
 done
 report "$rc" "gives each asset the source its name claims"
 
-# release.yml passes the stripped tag on a rehearsal dispatch and the `v`-prefixed ref
+# publish.yml passes the stripped tag on a rehearsal dispatch and the `v`-prefixed ref
 # on a real tag. Both must name the assets the same way.
 rc=0
 env "${complete[@]}" bash "$script" "$version" "$work/bare" >/dev/null || rc=1

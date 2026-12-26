@@ -1963,7 +1963,7 @@ elements:
   - kind: process
     id: build-publish
     name: Publish job
-    description: "The one job of `release.yml` that can sign and publish. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
+    description: "The one job that can sign and publish a release. It lives in `publish.yml`, and `release.yml` calls the copy on `main`. A check before it refuses a commit that `main` never pointed at. Its shell holds three released tools, and it compiles nothing. It names the `release` environment, so GitHub holds it for an approval. It assembles the index, pushes it, attests the provenance and SBOMs, and creates the GitHub Release."
     outOfScope: false
     reasonOutOfScope: ""
   - kind: store
@@ -2010,7 +2010,7 @@ elements:
   - kind: flow
     id: build-tag
     name: Version tag
-    description: "A `v*` tag starts the release workflow as the tagged commit has it."
+    description: "A `v*` tag starts the release workflow as the tagged commit has it. Only the publish job comes from `main` instead."
     outOfScope: false
     reasonOutOfScope: ""
     protocol: HTTPS
@@ -2088,7 +2088,7 @@ elements:
     name: |-
       Image, provenance
       and SBOMs
-    description: "The job signs in to the registry with its own short-lived token and signs with a certificate that names the workflow and the tag."
+    description: "The job signs in to the registry with its own short-lived token and signs with a certificate that names the publish workflow on `main`, and the tag as its source."
     outOfScope: false
     reasonOutOfScope: ""
     protocol: HTTPS
@@ -2108,7 +2108,7 @@ elements:
     name: |-
       Image by digest,
       signer identity
-    description: "The operator pulls by digest and checks that the release workflow signed that digest at that version's tag."
+    description: "The operator pulls by digest and checks that the publish workflow on `main` signed that digest for that version's tag."
     outOfScope: false
     reasonOutOfScope: ""
     protocol: HTTPS
@@ -2640,20 +2640,20 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-000000000129
   - id: mit-release-approval
     title: Approval before the release workflow publishes
-    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so a tag on a commit whose `release.yml` drops the name does not wait."
+    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so the job lives in `main`'s copy of `publish.yml`, where a tag cannot edit the name out. GitHub documents that a called job may name an environment and that a job waits for the one it names. No release has shown the two together yet, so the runbook asks for one rehearsal before the next tag, and says to cancel a publish job that starts without waiting."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-release-signer-identity
-    title: Verification names the release workflow and the tag
-    prose: "The README, the runbook and the notes that the release workflow writes pass `--cert-identity` with `release.yml` at the version's tag, and `task verify-release` requires it. The Release pages up to v0.4.0 were written before this and still show the command without it. An attestation from another workflow, branch or tag of this repository fails. GitHub writes that identity into the token, so a job cannot choose it. The control works only for an operator who runs the command."
+    title: Verification names the publish workflow on main, and the tag
+    prose: "The README, the runbook and the notes of each release pass `--cert-identity` with `publish.yml` on `main` and `--source-ref` with the version's tag, and `task verify-release` requires both. An attestation from another workflow, branch or tag of this repository fails, and so does one from an edited copy of `publish.yml`. Versions up to v0.4.0 were signed by `release.yml` at their own tag, so the README keeps that identity for them. Their Release pages still show the command without it. GitHub writes that identity into the token, so a job cannot choose it. The control works only for an operator who runs the command."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
-  - id: mit-release-tag-creation
-    title: Only an administrator creates a release tag
-    prose: "A tag ruleset would refuse the creation of a `v*` tag by anyone but an administrator, so write access alone could not reach the identity that verification checks. This is a proposed repository setting ([#1999](https://github.com/AlexaDeWit/Ecluse/issues/1999)), and the threat stays open until it is in place."
-    status: proposed
+  - id: mit-release-commit-on-main
+    title: Only a commit on main can be signed for
+    prose: "Before the approval, `publish.yml` runs a check from `main` that refuses a run whose commit `main` never pointed at, a commit inside a merged branch included, whose tag differs from the image tag, or that another repository started. `main` moves only by merging a pull request, and its rules ask for an approval that an administrator can bypass. So write access alone, with any tag, never reaches the identity that verification checks. GitHub prefers a tag to a branch of the same name, so a pushed tag named `main` can stand in for the branch in the call and skip this check. The certificate should then name that tag, which verification refuses, and `task init-release` stops while such a tag exists."
+    status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-cold-release-builds
@@ -3281,8 +3281,8 @@ threats:
       methodology: STRIDE
       category: spoofing
     severity: high
-    status: open
-    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions, and publish an image with a valid attestation from this repository. An operator who checks only the repository accepts it. A pushed `v*` tag on a commit with an edited `release.yml` goes further, because its attestation also names the release workflow and the tag. The same access can edit the text of a published Release, where operators read the digest to pin. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
+    status: mitigated
+    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions, and publish an image with a valid attestation from this repository. An operator who checks only the repository accepts it. A pushed `v*` tag on a commit with an edited `release.yml` would go further if verification trusted the tagged copy, because its attestation names the workflow and the tag. What remains open to push access carries no accepted signature: it can push an unsigned image under an unused tag, and edit the text of a published Release, where operators read the digest to pin. Only an operator who runs the verify command notices either. An administrator's credential, or an agent session that acts with it, can merge to `main` and approve the publication. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
     elements:
       - build-publish
       - build-image-registry
