@@ -897,7 +897,7 @@ jobs:
     uses: $/.github/workflows/release-install.yml
 
   # A second build of the same commit off pull requests, on separate runners that share no store
-  # with the first. The prefix keeps its archive out of the `image-*` reads above.
+  # with the first. The prefix keeps its archive out of the reads above.
   release-rebuild:
     name: Release rebuild
     needs: changes

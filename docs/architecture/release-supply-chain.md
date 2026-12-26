@@ -124,7 +124,7 @@ waits for the environment it names, but Écluse has not yet watched the two toge
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
 that starts without waiting, and to rehearse once before the next tag.
 
-The environment holds no variables, and one secret, the registry token below, while a release is due.
+The environment holds no variables, and one secret, the registry token below.
 
 ### Who can push to the registry
 
@@ -156,13 +156,18 @@ The login writes the token to a file on the runner, so the job logs out after it
 before it creates the Release.
 
 The token has a cost. GHCR takes no personal token but the classic kind, and that covers every
-package of the account, from anywhere. So the maintainer makes one for each release, with
-`write:packages` alone and a short life, and revokes it afterwards. An image pushed with a stolen one
-would still fail the verify command. A run from a `v*` tag with an edited workflow can name the
-environment too and would receive the token once approved, and an administrator's bypass is such an
-approval. The [runbook](../../runbooks/release.md#registry-access) says what to check first, and
-that the token never passes through an agent. A workflow can still create a package under another
-name in the account.
+package of the account, from anywhere. The maintainer keeps one in the environment, with
+`write:packages` alone, and renews it every 90 days. One token per release would leave less time to
+misuse it, but it adds a manual step that can go wrong at every release, so the owner chose the expiry.
+Until a leaked token expires or is deleted, its holder can push images to the account's packages. Those
+still fail the verify command.
+
+So the approval guards a live token at all times. A run from a `v*` tag with an edited workflow can name
+the environment too, and receives the token once somebody approves it. An administrator's bypass is
+such an approval. The [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says what
+to check before approving, and [what to do](../../runbooks/release.md#if-the-token-leaks) when the
+token leaks. The token never passes through an agent. A workflow can still create a package under
+another name in the account.
 
 The workflow retains both image archives and both SBOMs for seven days from each upload. The
 dry-run keeps its copies for one day.

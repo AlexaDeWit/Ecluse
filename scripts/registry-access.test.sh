@@ -64,7 +64,7 @@ check() {
 check "a token that may push logs in" login 0 "may push ghcr.io/owner/img"
 if [ -e fake/cancelled ]; then echo "ok   - and the upload it started is cancelled"; else echo "FAIL - the upload stays open" && fail=1; fi
 check "a missing token names the secret" login 1 "gave no GHCR_TOKEN secret" REGISTRY_TOKEN=
-check "an expired token is named as one" login 1 "expired, was revoked" LOGIN=403
+check "an expired token is named as one" login 1 "Renew the token" LOGIN=403
 check "a token that may only read is refused" login 1 "may not push" PUSH=403
 check "a workflow token that may not push passes" refused 0 "refuses a push" PUSH=403
 check "so does one refused at the login already" refused 0 "refuses a push" LOGIN_PUSH=403

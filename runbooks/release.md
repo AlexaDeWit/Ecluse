@@ -8,7 +8,7 @@ says only what to do and in what order.
 
 The pipeline is `.github/workflows/release.yml`, triggered by a `v*` tag push. Its last step calls
 `main`'s copy of `.github/workflows/publish.yml`, which signs and publishes. The maintainer's manual
-acts are: the pre-flight checks, the tag, the registry token, one deployment approval, the
+acts are: the pre-flight checks, the tag, one deployment approval, the
 package-visibility check, and the verification.
 
 ## 1. Pre-flight
@@ -58,6 +58,9 @@ Scope must be final before the tag: the `Tag Integrity` ruleset blocks tag delet
 for everyone, administrators included, so a pushed tag cannot be moved. Decide what merges
 first.
 
+Check that `GHCR_TOKEN` will outlast the release, the 72-hour wait included: its expiry is on
+<https://github.com/settings/tokens>. If it will not, [renew it](#renew-the-token) first.
+
 ## 2. Cut and push the tag
 
 ```bash
@@ -91,8 +94,9 @@ misconfiguration.
 If `publish` ever starts without showing Waiting, cancel the run at once: the environment then does
 not hold the called job, and no release should go out until it does.
 
-**Before you approve, check what you are approving.** The approval hands the job `GHCR_TOKEN`, and so
-does the admin bypass. A `v*` tag can carry an edited workflow that shows any job names it likes.
+**Before you approve, check what you are approving.** The approval hands the job a live `GHCR_TOKEN`,
+and so does the admin bypass. The token is there all the time, so these checks are what keeps it from
+an edited workflow, which a `v*` tag can carry and which can show any job names it likes.
 
 - You pushed this tag yourself, minutes or days ago, and the run's commit is the one that
   `task init-release` printed.
@@ -109,9 +113,8 @@ does the admin bypass. A `v*` tag can carry an edited workflow that shows any jo
 - `authorize` and both install jobs are green.
 
 Reject any run on the `release` environment that you cannot account for, and find out who pushed its
-tag. Leave the environment without a token while no release is due, and such a run gets nothing.
-
-**Then give the environment its token**, as [Registry access](#registry-access) describes.
+tag. If you approved one by mistake, treat the token as [leaked](#if-the-token-leaks), whatever the run
+did.
 
 **Release the gate with the admin bypass on the pending deployment.** Open the run page when
 `publish` shows Waiting; an administrator sees the bypass on the pending deployment. Never zero
@@ -125,10 +128,9 @@ GitHub Release with the digest pinned in the body. The Release also carries the 
 bundles and both SPDX documents as assets.
 
 If `publish` stops at "Log in to GitHub Container Registry", nothing was pushed or signed. The
-message says whether `GHCR_TOKEN` is missing, rejected, or not allowed to push. Fix it, then run the
-failed job again. The environment may ask for its approval again.
-
-**Revoke the token** when `publish` ends, whatever its result.
+message says whether `GHCR_TOKEN` is missing, rejected, or not allowed to push. An expired one is
+rejected: [renew it](#renew-the-token), then run the failed job again. The environment may ask for its
+approval again.
 
 ## 4. The package, in a new namespace
 
@@ -206,8 +208,8 @@ administrators no implicit bypass).
 | `authorize` refuses the commit | Nothing published. `main` never pointed at the tagged commit. Merge it, then cut the next patch version. |
 | Published image is broken or unsafe | [Recall it](#8-recall-a-version). |
 | `authorize` says a workflow can still push | Nothing published. Set the package's role to Read ([Registry access](#registry-access)), then run the failed job again. |
-| `authorize` or `publish` stops at the checksums | Nothing published. When a checksum or a file is missing, choose Re-run all jobs, which builds again. When a file differs from its checksum, read the logs of the install jobs first, because no ordinary fault does that. |
-| `publish` stops at the registry login | Nothing published. Replace the token, then run the failed job again. |
+| `authorize` or `publish` stops at the checksums | Nothing published. When a checksum or a file is missing, choose Re-run all jobs, which builds again. When a file differs from its checksum, read the logs of the install jobs, because no ordinary fault does that. Do not run it again or approve it until you know what replaced the file. |
+| `publish` stops at the registry login | Nothing published. [Renew the token](#renew-the-token), then run the failed job again. |
 | Release body wrong | `gh release edit --notes-file`. Safe and repeatable. |
 
 ## 8. Recall a version
@@ -258,11 +260,11 @@ Use a tag string never pushed before: GHCR's immutable tags refuse reuse. Note t
 attestation names `main` as its source, so the published verify command rejects it.
 
 **Rehearse once after `publish.yml`, the `release` environment or the package's access changes,
-before the next tag.** A pushed tag cannot be taken back. Only a run shows that the environment holds
-the called job, and that GHCR refuses the workflow's own token. Dispatch it, wait until `authorize`
-is green and `publish` shows Waiting, then cancel the run. Nothing is signed or pushed, and the tag
-string stays free. Up to there it needs no `GHCR_TOKEN`. A rehearsal that goes on to push needs one,
-like a release. The first release candidate after a change to the login is what proves the token.
+before the next tag.** Renewing the token needs no rehearsal. A pushed tag cannot be taken back. Only
+a run shows that the environment holds the called job, and that GHCR refuses the workflow's own token.
+Dispatch it, wait until `authorize` is green and `publish` shows Waiting, then cancel the run. Nothing
+is signed or pushed, and the tag string stays free. That much does not use `GHCR_TOKEN`. Only a run
+that goes on to push, a full rehearsal or a release candidate, proves the token.
 
 ## Registry access
 
@@ -274,22 +276,39 @@ gives the reasons.
 straight into the environment secret. Never put it in a chat, an issue or a file, or in a shell or a
 browser that an agent controls. An agent must not ask for it, and must decline it.
 
-**Once: take the push away from workflows.** On the package's page, open Package settings.
+### Set it up once
+
+On the package's page, open Package settings.
 
 1. Clear "Inherit access from source repository". While it is set, the repository's own permissions
    decide.
 2. Under "Manage Actions access", give `AlexaDeWit/Ecluse` the role **Read**. Add it first when the
    list does not have it.
-3. Rehearse as section 9 says. `authorize` is green only when GHCR refuses the push.
-
-**For each release: a token that lives as long as the release.** Make it when `publish` shows
-Waiting and you have checked the run, not before.
-
-1. Open <https://github.com/settings/tokens/new?scopes=write:packages>. This address leaves out the
-   `repo` scope, which the page adds when you tick `write:packages` by hand. Check that `repo` is not
-   ticked. Choose the shortest expiry that covers the release.
-2. In the repository, open Settings, Environments, `release`. Save the token as the environment
+3. Open <https://github.com/settings/tokens/new?scopes=write:packages> and make the token, with an
+   expiry of 90 days. This address leaves out the `repo` scope, which the page adds when you tick
+   `write:packages` by hand. Check that `repo` is not ticked.
+4. In the repository, open Settings, Environments, `release`. Save the token as the environment
    secret `GHCR_TOKEN`. A repository secret of that name would reach every workflow.
-3. Approve the release.
-4. When `publish` ends, delete the token on <https://github.com/settings/tokens>, and delete the
-   environment secret.
+5. Rehearse as section 9 says. `authorize` is green only when GHCR refuses a workflow's own token.
+
+### Renew the token
+
+GitHub cannot extend a token that has expired, and `publish` finds out only after the approval. So
+renew it when section 1 says it will not last, or when `publish` rejects it.
+
+1. Make a new token as in step 3 above.
+2. Save it over `GHCR_TOKEN` in the `release` environment.
+3. Delete the old one on <https://github.com/settings/tokens>.
+
+### If the token leaks
+
+Until it expires or is deleted, whoever has it can push an image to any package of the account from
+anywhere, and read the private ones. It cannot delete an image, change code or sign: what it pushes
+still fails the verify command.
+
+1. Delete it on <https://github.com/settings/tokens>, before anything else.
+2. Look through the versions of every package of the account for one that you did not build. For
+   `ecluse`, each version tag needs a Release, and `task verify-release` must pass for it.
+3. Delete an image that you did not build. If somebody can have pulled it, publish a security
+   advisory that names its digest ([section 8](#8-recall-a-version), step 4).
+4. Find out how it leaked, then renew it.

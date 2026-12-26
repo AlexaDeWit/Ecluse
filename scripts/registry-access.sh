@@ -16,7 +16,7 @@ set -euo pipefail
 
 mode="${1:-}"
 image="${2:-}"
-setup='See runbooks/release.md, "Registry access"'
+setup='See "Registry access" in runbooks/release.md'
 
 die() {
   printf 'registry-access: %s\n' "$*" >&2
@@ -61,7 +61,7 @@ status="$(login pull)"
 if [ "$status" = 401 ] || [ "$status" = 403 ]; then
   [ "$mode" = refused ] ||
     die "GHCR rejects GHCR_TOKEN. It has expired, was revoked, was pasted wrongly, or is not a classic" \
-      "token with write:packages. Nothing was pushed or signed. $setup"
+      "token with write:packages. Nothing was pushed or signed. See \"Renew the token\" in runbooks/release.md"
   die "GHCR rejects the workflow's own token, which proves nothing about what it may push"
 fi
 [ "$status" = 200 ] || die "GHCR's login answered $status"
