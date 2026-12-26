@@ -72,7 +72,8 @@ keepIdentityPaced ::
     (AWS.EnvNoAuth -> IO (IdentityProvider, AWS.Env)) ->
     AWS.EnvNoAuth ->
     IO AWS.Env
-keepIdentityPaced dueIn retries report discovery bare = do
+-- The keeper outlives its caller, so it holds the settled reporter and not the thunk that names it.
+keepIdentityPaced dueIn retries !report discovery bare = do
     (provider, found) <- onOwnThread (discovery bare)
     credentials <- heldBy found
     case expiryOf credentials of

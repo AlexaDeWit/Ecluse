@@ -32,7 +32,7 @@ import UnliftIO.Exception (finally, mask, throwIO, try, tryAny)
 import Ecluse.Core.Fault (RetryAfter, TransportCause (TransportProtocol), TransportFault, renderTransportFault, transportFault)
 import Ecluse.Core.Fault.Http (classifyTransport, displayFaultT)
 import Ecluse.Core.Fault.RetryAfter (responseRetryAfter)
-import Ecluse.Core.Registry (FetchFault (FetchCooldown, FetchTransport))
+import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Exchange (drainUnread)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecDeadlines))
 import Ecluse.Core.Registry.FileStore (FileStore, StoreFailure (StoreAnswered, StoreUnreachable), storeClient, storeFailed, storeHeaders, storeRead)
@@ -124,7 +124,7 @@ exchange divert control client progress request body accept relay respond = do
     case result of
         Left fault -> readIORef opened >>= \hasResponse -> if hasResponse then throwIO fault else pure (Right (UpstreamTransportFailure (unopenedFault fault)))
         Right (Left (FetchCooldown retry)) -> pure (Right (UpstreamCooling retry))
-        Right (Left (FetchTransport fault)) -> pure (Right (UpstreamTransportFailure fault))
+        -- The one other refusal a control gives: an address it cannot name a host by.
         Right (Left _) -> pure (Right (UpstreamTransportFailure (transportFault TransportProtocol "the address names no host and port to dial")))
         Right (Right received) -> pure received
   where

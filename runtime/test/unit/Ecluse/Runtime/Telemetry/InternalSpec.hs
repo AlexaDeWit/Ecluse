@@ -44,13 +44,13 @@ shutdownSpec = describe "shutdownWithin" $ do
         Timeout.timeout 5_000_000 (Exception.uninterruptibleMask_ (shutdownWithin logEnv 100_000 (takeMVar blocked))) `shouldReturn` Just ()
         putMVar blocked ()
         void (closeScribes logEnv)
-        map fst <$> readLines `shouldReturn` [WarningS]
+        readLines `shouldReturn` [(WarningS, "telemetry did not finish its last export within 0 seconds of shutdown, so that export is lost")]
 
     it "warns of a shutdown that fails, and does not raise it" $ do
         (logEnv, readLines) <- memorySeverityLogEnv
         shutdownWithin logEnv 5_000_000 (throwIO ExporterStopFailed)
         void (closeScribes logEnv)
-        map fst <$> readLines `shouldReturn` [WarningS]
+        readLines `shouldReturn` [(WarningS, "telemetry shutdown failed, so its last export may be lost: ExporterStopFailed")]
 
     it "waits for a shutdown that finishes in time, and says nothing" $ do
         (logEnv, readLines) <- memorySeverityLogEnv

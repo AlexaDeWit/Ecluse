@@ -18,7 +18,7 @@ import UnliftIO.Exception (throwIO)
 import Ecluse.Composition.BootError (Advisory (PrivateUpstreamUndecided), BootError (PrivateUpstreamProbeFailed, PrivateUpstreamUnsafe, StoreMaintenanceUnavailable), StoreMaintenanceReason (ClientBuildFailed))
 import Ecluse.Composition.Credential (noCredentialProviders)
 import Ecluse.Composition.Maintenance (BudgetPorts (BudgetPorts, bpGateFor, bpNominalPace, bpOverrides), StorePorts (..), buildStoreMaintenance, buildStoreObservation, buildUpstreamProbe, planStoreMaintenance, readUpstreamSafety, resolvedBudget, storeScope, upstreamFindings)
-import Ecluse.Composition.Maintenance.Plan (ClearedBackend (cbFetchManifest, cbUrl), vetStoreBackends)
+import Ecluse.Composition.Maintenance.Plan (ClearedBackend (cbControl, cbFetchManifest, cbUrl), ClearedControl (ClearedCodeArtifact, ClearedCodeArtifactCache), vetStoreBackends)
 import Ecluse.Composition.Maintenance.Support (clearedBackendsFor, mountsFor, noAdapter, privateCaches, refusalsOf, unaddressablePrivateUpstream, verdaccioEnv, vetted, withoutPrivateAuthority)
 import Ecluse.Composition.Support (NoCredentials (NoCredentials), cargoCodeArtifactEnv, clearedUrl, codeArtifactDomain, codeArtifactEnvVars, expectConfig, overrideEnv, rubyGemsCodeArtifactMirrorEnv, staticEnvVars, twoStoreEnv, withObservablePrivate)
 import Ecluse.Composition.Types (RegistryRole (MirrorPreviewer, MirrorPruner))
@@ -44,7 +44,7 @@ import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Core.Text (joinUrlPath, registryPath)
 import Ecluse.Test.Corpus.Cargo (cargoCaptureDiscoveryBytes)
 import Ecluse.Test.Deadline (withExchangeClient, withSweeper)
-import Ecluse.Test.Env (withAmbientAws)
+import Ecluse.Test.Env (withAmbientAws, withUnreachableAws)
 import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance), defaultFakeStoreConfig, newFakeStore, testDeleteGuard)
 import Ecluse.Test.Package (npmVersion, unsafeRegistryUrl, unscopedNpm, unscopedPyPI)
 import Ecluse.Test.Port (passthroughTracingPort)
@@ -58,11 +58,30 @@ spec = do
     absentAdapterSpec
     protocolSpec
     buildSpec
+    codeArtifactBuildSpec
     metadataCredentialSpec
     planSpec
     probeSpec
     previewCachesSpec
     budgetSpec
+
+{- Each handle discovers its AWS identity as it is built, so a boot with none refuses the store
+before any cycle starts. No call goes out until the handle is used. -}
+codeArtifactBuildSpec :: Spec
+codeArtifactBuildSpec = describe "buildStoreMaintenance -- a CodeArtifact store" $
+    for_ [("a mirror", id), ("a private cache", asCache)] $ \(label, role) ->
+        it ("builds the deleting and the observing handle of " <> label <> " over the ambient identity") $
+            withAmbientAws . withSweeper $ \deadlines -> do
+                cleared <- clearedBackendsFor MirrorPruner codeArtifactEnvVars
+                Map.keys cleared `shouldBe` [Npm]
+                for_ (role <$> cleared) $ \backend -> do
+                    deleting <- buildStoreMaintenance (anonymousPorts deadlines) defaultLimits backend
+                    observing <- buildStoreObservation (anonymousPorts deadlines) defaultLimits backend
+                    [factBackend (storeFacts deleting), factBackend (obFacts observing)] `shouldBe` ["codeArtifact", "codeArtifact"]
+  where
+    asCache backend = case cbControl backend of
+        ClearedCodeArtifact store -> backend{cbControl = ClearedCodeArtifactCache store}
+        _ -> backend
 
 buildSpec :: Spec
 buildSpec = describe "buildStoreMaintenance -- a store swept through the ecosystem protocol" $ do
@@ -376,9 +395,13 @@ probeSpec = describe "the private upstream's answer" $ do
             Left [PrivateUpstreamProbeFailed Npm detail] -> detail `shouldSatisfy` T.isPrefixOf "NoCredentials"
             Left errs -> expectationFailure ("expected the probe's own refusal, got: " <> show errs)
 
+    it "answers undecided for a CodeArtifact upstream the ambient identity cannot reach" $ withUnreachableAws $ do
+        endpoint <- privateEndpointFor PyPI twoStoreEnv
+        buildUpstreamProbe PyPI endpoint `shouldReturn` Undecidable NetworkFailure
+
     it "answers undecided for a private upstream whose backend does not report its aggregation" $
         for_ [staticEnvVars, withObservablePrivate staticEnvVars] $ \envVars -> do
-            endpoint <- privateEndpointFor envVars
+            endpoint <- privateEndpointFor Npm envVars
             buildUpstreamProbe Npm endpoint `shouldReturn` Undecidable NoMechanism
 
     it "answers undecided for a codeArtifact endpoint addressing no repository, which no loaded configuration carries" $
@@ -388,12 +411,12 @@ probeSpec = describe "the private upstream's answer" $ do
   where
     evidence = ConfigurationEvidence (RepositoryName "shared") (ExternalConnection "public:npmjs")
 
--- The npm mount's declared private upstream, failing the case where the fixture declares none.
-privateEndpointFor :: [(String, String)] -> IO PrivateEndpoint
-privateEndpointFor envVars = do
+-- The mount's declared private upstream, failing the case where the fixture declares none.
+privateEndpointFor :: Ecosystem -> [(String, String)] -> IO PrivateEndpoint
+privateEndpointFor eco envVars = do
     config <- expectConfig envVars Nothing
     maybe (fail "the fixture declares no private upstream") pure $
-        mntPrivateUpstream =<< Map.lookup Npm (cfgMounts (configApp config))
+        mntPrivateUpstream =<< Map.lookup eco (cfgMounts (configApp config))
 
 clearedBackendName :: ClearedBackend -> IO Text
 clearedBackendName cleared = withSweeper $ \deadlines -> factBackend . obFacts <$> buildStoreObservation (anonymousPorts deadlines) defaultLimits cleared

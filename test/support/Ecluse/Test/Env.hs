@@ -8,10 +8,13 @@ module Ecluse.Test.Env (
     withEnvOverrides,
     ambientAwsEntries,
     withAmbientAws,
+    withUnreachableAws,
 ) where
 
 import System.Environment (setEnv, unsetEnv)
 import UnliftIO.Exception (bracket)
+
+import Ecluse.Test.Stub (closedAuthority)
 
 {- | Clear the named keys, apply entries, then restore every touched key on exit.
 Callers must run serially because the process environment is shared.
@@ -47,3 +50,7 @@ ambientAwsEntries =
 -- | Scope dummy AWS credentials to the action, restoring the caller's values on exit.
 withAmbientAws :: IO a -> IO a
 withAmbientAws = withEnvOverrides ambientAwsEntries
+
+-- | 'withAmbientAws' behind a proxy that refuses every connection, so an AWS call fails at once and never leaves the host.
+withUnreachableAws :: IO a -> IO a
+withUnreachableAws = withAmbientAws . withEnvVars ["NO_PROXY", "no_proxy"] (map (,"http://" <> toString closedAuthority) ["HTTPS_PROXY", "https_proxy"])

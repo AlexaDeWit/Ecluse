@@ -6,20 +6,24 @@
 module Ecluse.Runtime.Aws.IdentitySpec (spec) where
 
 import Amazonka qualified as AWS
-import Amazonka.Auth (fromContainer)
+import Amazonka.Auth (AuthError (CredentialChainExhausted), fromContainer)
 import Amazonka.Types (Auth (Auth, Ref), AuthEnv, authEnv_accessKeyId)
 import Data.Text qualified as T
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
+import Katip (Severity (WarningS), closeScribes)
 import Lens.Micro ((^.))
-import Network.HTTP.Client (defaultManagerSettings, newManager)
+import Network.HTTP.Client (HttpException (InvalidUrlException), ManagerSettings (managerRawConnection), defaultManagerSettings, newManager)
 import Network.HTTP.Types (Status, status200, status500)
 import System.Mem (performMajorGC)
 import Test.Hspec
+import UnliftIO.Exception (throwIO)
+import UnliftIO.Temporary (withSystemTempDirectory)
 
 import Ecluse.Core.Supervision (BackoffSchedule (..))
-import Ecluse.Runtime.Aws.Identity (IdentityProvider, RefreshReport, ambientIdentity, keepIdentityPaced, refreshDelay)
-import Ecluse.Test.Env (withEnvOverrides)
+import Ecluse.Runtime.Aws.Identity (IdentityProvider, RefreshReport, ambientIdentity, keepIdentityPaced, logRefreshFaults, refreshDelay)
+import Ecluse.Test.Env (withEnvOverrides, withEnvVars)
+import Ecluse.Test.Log (memorySeverityLogEnv)
 import Ecluse.Test.Poll (awaitUntil, threadEnded)
 import Ecluse.Test.Stub (Stub, stubBaseUrl, withRoutedStubIO)
 
@@ -68,13 +72,26 @@ spec = do
                         Auth _ -> fail "credentials with an expiry were given no refresh thread"
                 awaitUntil 5_000_000 10_000 (performMajorGC >> threadEnded keeper) `shouldReturn` True
 
-    describe "ambientIdentity" $
+    describe "ambientIdentity" $ do
         it "pairs what the first provider found with that provider, which reads its source again" $ do
             bare <- bareEnv
             (provider, found) <- withEnvOverrides [("AWS_ACCESS_KEY_ID", "BEFORE"), ("AWS_SECRET_ACCESS_KEY", "secret")] (ambientIdentity bare)
             heldKey found `shouldReturn` "BEFORE"
             again <- withEnvOverrides [("AWS_ACCESS_KEY_ID", "AFTER"), ("AWS_SECRET_ACCESS_KEY", "secret")] (provider bare)
             heldKey again `shouldReturn` "AFTER"
+
+        it "asks every provider in turn and finds none where none has any" $
+            withSystemTempDirectory "ecluse-no-aws" $ \home ->
+                withEnvVars credentialVars [("HOME", home)] $ do
+                    bare <- AWS.newEnvNoAuthFromManager =<< newManager defaultManagerSettings{managerRawConnection = pure (\_ _ _ -> throwIO (InvalidUrlException "http://169.254.169.254" "no metadata service"))}
+                    void (ambientIdentity bare) `shouldThrow` (\case CredentialChainExhausted -> True; _ -> False)
+
+    describe "logRefreshFaults" $
+        it "warns under the identity's own module" $ do
+            (logEnv, readLines) <- memorySeverityLogEnv
+            logRefreshFaults logEnv "a refresh failed"
+            void (closeScribes logEnv)
+            readLines `shouldReturn` [(WarningS, "a refresh failed")]
 
     describe "refreshDelay"
         $ for_
@@ -132,9 +149,25 @@ keepAt dueIn report stub = keepIdentityPaced dueIn brisk report (fmap (container
 bareEnv :: IO AWS.EnvNoAuth
 bareEnv = AWS.newEnvNoAuthFromManager =<< newManager defaultManagerSettings
 
--- Due a moment after each grant, so a test needs no expiry to pass.
+-- What an identity provider reads, cleared so that a developer's own identity is never found.
+credentialVars :: [String]
+credentialVars =
+    [ "AWS_ACCESS_KEY_ID"
+    , "AWS_ACCESS_KEY"
+    , "AWS_SECRET_ACCESS_KEY"
+    , "AWS_SECRET_KEY"
+    , "AWS_SESSION_TOKEN"
+    , "AWS_PROFILE"
+    , "AWS_CONFIG_FILE"
+    , "AWS_SHARED_CREDENTIALS_FILE"
+    , "AWS_WEB_IDENTITY_TOKEN_FILE"
+    , "AWS_ROLE_ARN"
+    , "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
+    ]
+
+-- Due a moment after each grant, which every answer here outlives.
 soon :: UTCTime -> UTCTime -> Int
-soon _ _ = 50_000
+soon now expiry = if expiry > now then 50_000 else maxBound
 
 brisk :: BackoffSchedule
 brisk = BackoffSchedule{bsBaseMicros = 10_000, bsCapMicros = 10_000}

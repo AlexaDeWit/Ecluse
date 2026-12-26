@@ -22,6 +22,7 @@ import Ecluse.Composition.Credential (
     providerLabel,
  )
 import Ecluse.Composition.Support (
+    codeArtifactEnvVars,
     expectConfig,
     expectProviders,
     staticEnvVars,
@@ -34,6 +35,7 @@ import Ecluse.Core.Fault (TransportCause (TransportUnreachable), renderTransport
 import Ecluse.Core.Telemetry.Metrics (Label (LProvider), renderLabel)
 import Ecluse.Runtime.Credential.CodeArtifact (CodeArtifactConfig (..))
 import Ecluse.Runtime.Test.CodeArtifact (refusedMint)
+import Ecluse.Test.Env (withUnreachableAws)
 import Ecluse.Test.Stub (closedAuthority, requestSecrets)
 
 spec :: Spec
@@ -101,6 +103,14 @@ mintFailureSpec = describe "CodeArtifact mint failure attribution" $ do
                     renderBootError failure `shouldSatisfy` T.isInfixOf ("(" <> renderTransportCause TransportUnreachable <> ")")
                     for_ requestSecrets $ \secret -> renderBootError failure `shouldNotSatisfy` T.isInfixOf secret
                 _ -> expectationFailure "expected the one mint refusal"
+
+    it "refuses once, naming every mount on the shared identity, when AWS cannot be reached for the first mint" $ withUnreachableAws $ do
+        config <- expectConfig codeArtifactEnvVars Nothing
+        let backends = [((eco, MirrorCredential), backend) | (_, backend) <- mirrorBackends (Map.elems (configMounts config)), eco <- [Npm, PyPI]]
+        initTargetCredentialProviders (const pass) (const (const noCredentialReporters)) backends >>= \case
+            Left [CodeArtifactMintFailed mounts _] -> length mounts `shouldBe` 2
+            Left errors -> expectationFailure ("expected one shared refusal, got: " <> show errors)
+            Right _ -> expectationFailure "expected the unreachable mint to refuse the boot"
 
 -- The label every credential signal carries derives from the mount's own tag, so a second minting store cannot report under the first one's name.
 providerLabelSpec :: Spec
