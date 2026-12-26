@@ -12,10 +12,16 @@ cat >"$work/bin/gh" <<'STUB'
 path="${!#}"
 path="${path#repos/owner/repo/code-scanning/}"
 case "$path" in
-  analyses\?*tool_name=grype*) cat "$TEST_WORK/analyses-grype" ;;
-  analyses\?*tool_name=osv-scanner*) cat "$TEST_WORK/analyses-osv" ;;
-  alerts\?*state=open*tool_name=grype*) jq -c '[.[] | select(.tool.name == "grype") | del(.rule.help)]' "$TEST_WORK/alerts" ;;
-  alerts\?*state=open*tool_name=osv-scanner*) jq -c '[.[] | select(.tool.name == "osv-scanner") | del(.rule.help)]' "$TEST_WORK/alerts" ;;
+  analyses\?ref=refs/heads/main\&tool_name=grype*) cat "$TEST_WORK/analyses-grype" ;;
+  analyses\?ref=refs/heads/main\&tool_name=osv-scanner*)
+    cat "$TEST_WORK/analyses-osv"
+    ! grep -q '"message"' "$TEST_WORK/analyses-osv"
+    ;;
+  alerts\?ref=refs/heads/main\&state=open\&tool_name=grype*)
+    [[ " $* " == *" --paginate "* ]] || exit 1
+    jq -c '[.[] | select(.tool.name == "grype") | del(.rule.help)]' "$TEST_WORK/alerts"
+    ;;
+  alerts\?ref=refs/heads/main\&state=open\&tool_name=osv-scanner*) jq -c '[.[] | select(.tool.name == "osv-scanner") | del(.rule.help)]' "$TEST_WORK/alerts" ;;
   alerts/*) jq -ce --argjson n "${path#alerts/}" '.[] | select(.number == $n)' "$TEST_WORK/alerts" ;;
   *) echo "unexpected: $*" >&2 && exit 1 ;;
 esac
@@ -87,8 +93,20 @@ echo '[]' >"$work/analyses-osv"
 check "asks when a scan never ran" 3 "no scan of main found"
 
 fresh
+echo '{"message":"no analysis found"}' >"$work/analyses-osv"
+check "asks when GitHub answers that a tool has no scan" 3 "no scan of main found"
+
+fresh
+echo '{"message":"Not Found"}' >"$work/analyses-osv"
+check "fails on any other error from GitHub" 1 "could not read the osv-hsec scans"
+
+fresh
+: >"$work/analyses-osv"
+check "fails on an empty answer" 1 "could not read the osv-hsec scans"
+
+fresh
 printf '[%s]' "$(scan osv-hsec 3600 'bad upload')" >"$work/analyses-osv"
-check "asks when the newest scan failed to upload" 3 "error: bad upload"
+check "asks when GitHub could not process the newest scan" 3 "error: bad upload"
 
 fresh
 osv_alert 9 null $'## Remediation\n\n### Fixed Versions\n' | jq '.rule.description = "a\u001b[2Jb"' | alerts

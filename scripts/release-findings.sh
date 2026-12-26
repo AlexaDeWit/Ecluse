@@ -14,7 +14,7 @@ set -euo pipefail
 
 repo="${1:?usage: release-findings.sh <owner/name>}"
 ref="refs/heads/main"
-# The scans run daily. Two days allows one late or failed night.
+# The scans run daily. Two days lets one failed night pass.
 max_age_seconds=$((48 * 3600))
 
 die() {
@@ -24,13 +24,26 @@ die() {
 
 api() { gh api "${@:2}" "repos/$repo/code-scanning/$1"; }
 
+# GitHub answers a list with nothing in it with a 404 that says so. Any other error, and any
+# answer that is not a list, fails.
+api_list() {
+  local body rc=0
+  body="$(api "$@")" || rc=$?
+  if [ "$rc" != 0 ]; then
+    [ "$(jq -r '.message? // empty' <<<"$body" 2>/dev/null)" = "no analysis found" ] || return "$rc"
+    body='[]'
+  fi
+  # Pages can arrive as one array each.
+  jq -ces 'if length > 0 and all(type == "array") then add else error("not a list") end' <<<"$body"
+}
+
 decide=0
 now="$(date -u +%s)"
 
 # $1 tool name, $2 the category its workflow uploads under.
 report_scan() {
   local answer newest state
-  answer="$(api "analyses?ref=$ref&tool_name=$1&per_page=100")" || die "could not read the $2 scans"
+  answer="$(api_list "analyses?ref=$ref&tool_name=$1&per_page=100")" || die "could not read the $2 scans"
   newest="$(jq -c --arg category "$2" \
     '[.[] | select(.category == $category)] | max_by(.created_at) // empty' <<<"$answer")" ||
     die "could not parse the $2 scans"
@@ -40,7 +53,7 @@ report_scan() {
     return 0
   fi
   state="$(jq -r --argjson now "$now" --argjson max "$max_age_seconds" '
-    if (.error // "") != "" then "error: \(.error)"
+    if (.error // "") != "" then "error: \(.error | gsub("\\p{Cc}"; " "))"
     elif $now - (.created_at | fromdateiso8601) > $max then "out of date"
     else "ok" end' <<<"$newest")" || die "could not read the newest $2 scan"
   [ "$state" = ok ] || decide=1
@@ -63,9 +76,10 @@ def fix:
     else "none" end;
 # Advisory text is third-party, so no control character of it reaches the terminal.
 def plain: gsub("\\p{Cc}"; " ");
-fix as $fix
-| select($fix != "none")
-| "  #\(.number)  \(.rule.security_severity_level // "unrated")  \(.rule.description | plain)\n"
+(.rule.security_severity_level // "unrated") as $severity
+| fix as $fix
+| select(($severity | IN("critical", "high", "unrated")) and $fix != "none")
+| "  #\(.number)  \($severity)  \(.rule.description | plain)\n"
   + "       fix: \($fix | plain)  \(.html_url)"
 JQ
 
@@ -76,11 +90,9 @@ report_scan osv-scanner osv-hsec
 
 findings=""
 for tool in grype osv-scanner; do
-  answer="$(api "alerts?ref=$ref&state=open&tool_name=$tool&per_page=100" --paginate)" ||
+  answer="$(api_list "alerts?ref=$ref&state=open&tool_name=$tool&per_page=100" --paginate)" ||
     die "could not read the open $tool alerts"
-  numbers="$(jq -r '.[]
-    | select((.rule.security_severity_level // "unrated") | IN("critical", "high", "unrated"))
-    | .number' <<<"$answer")" || die "could not parse the open $tool alerts"
+  numbers="$(jq -r '.[].number' <<<"$answer")" || die "could not parse the open $tool alerts"
   # The list omits the rule help, which names the fix, so each alert is read on its own.
   for number in $numbers; do
     answer="$(api "alerts/$number")" || die "could not read alert $number"
@@ -90,10 +102,10 @@ for tool in grype osv-scanner; do
 done
 
 if [ -n "$findings" ]; then
-  printf '\nOpen, high or worse, with a fix\n%s' "$findings"
+  printf '\nOpen, rated high or critical or not rated, with a fix\n%s' "$findings"
   decide=1
 else
-  printf '\nNothing open that is high or worse and has a fix\n'
+  printf '\nNothing open that is rated high or critical, or not rated, and has a fix\n'
 fi
 
 [ "$decide" = 0 ] || exit 3
