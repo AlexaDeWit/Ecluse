@@ -43,7 +43,7 @@ import Ecluse.Runtime.Log (moduleLog)
 type IdentityProvider = AWS.EnvNoAuth -> IO AWS.Env
 
 {- | The first provider of the SDK's default chain that finds credentials, with what it found. A refresh asks
-that provider alone: the whole chain would answer a container endpoint's outage with the host's own role.
+that provider alone: the whole chain would answer an unreadable reply from a container endpoint with the host's own role.
 -}
 ambientIdentity :: AWS.EnvNoAuth -> IO (IdentityProvider, AWS.Env)
 ambientIdentity = runCredentialChain [fmap (provider,) . provider | provider <- providers]

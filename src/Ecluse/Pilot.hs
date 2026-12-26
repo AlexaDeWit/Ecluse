@@ -108,7 +108,7 @@ runExportLoop telemetry s3Endpoint config = \case
 -- | One supervised cycle loop per ecosystem, side by side, each with its own backoff, so one failing feed holds back no other.
 superviseExportCycles :: (MonadUnliftIO m, KatipContext m) => BackoffSchedule -> NonEmpty ExportTarget -> (ExportTarget -> m ()) -> m ()
 superviseExportCycles schedule targets runCycle =
-    -- A cycle discovers its own AWS credentials, and that failure would otherwise render its request.
+    -- A backstop: an AWS or credential failure that escapes a cycle never renders its request.
     mapConcurrently_ (\target -> superviseLoop (policyFor target) (retypeAmazonkaEscapes (runCycle target))) targets
   where
     policyFor target = transientPolicy ("pilot-export-" <> ecosystemName (etEcosystem target)) schedule

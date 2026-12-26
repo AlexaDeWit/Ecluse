@@ -144,7 +144,7 @@ The exit status states how a run ended, so an orchestrator can branch without pa
 
 | Code | Meaning |
 |---|---|
-| `0` | Graceful shutdown: the drain completed and the services returned. |
+| `0` | Graceful shutdown: the drain completed and the services returned. A `dredger --once` stopped before its cycle finished exits `1` instead. |
 | `1` | A service exited abnormally. The last `ecluse: service exited:` line on standard error carries the detail. |
 | `2` | The boot aborted, and Écluse reported every problem. |
 | `3` | Something outside cancelled the run: a kill that bypassed the graceful path. |
@@ -508,8 +508,9 @@ upstream body, credentials, or URL query. A public registry's throttling logs
 
 A file or companion download whose upstream refuses it or never answers records the same
 `upstream_status`, `timeout` and `connection` causes, and logs the host at `WARN`. An absent file
-records nothing here. A refused public package file counts as a relay anomaly instead, and a
-download that breaks after the upstream answered logs at `ERROR` and is not counted.
+records nothing here, nor does a private `401` or `403`, which is that caller's denial. A refused
+public package file counts as a relay anomaly instead, and a download that breaks after the upstream
+answered logs at `ERROR` and is not counted.
 
 Telemetry stays off until you ask for it. Set `ECLUSE_OBSERVABILITY__TELEMETRY=on`, then give the
 instance its identity: `DD_*` (`DD_SERVICE`, `DD_ENV`, `DD_VERSION`, `DD_AGENT_HOST`) for

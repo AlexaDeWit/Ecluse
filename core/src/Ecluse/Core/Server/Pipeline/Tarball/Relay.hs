@@ -28,12 +28,12 @@ module Ecluse.Core.Server.Pipeline.Tarball.Relay (
     relayVerdict,
     observeRelayAnomaly,
 
-    -- * A read that relayed nothing
+    -- * A read that failed
     observeRelayFailure,
 ) where
 
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (RequestHeaders, ResponseHeaders, Status, hContentType, methodHead, status404, statusCode, statusIsSuccessful)
+import Network.HTTP.Types (RequestHeaders, ResponseHeaders, Status, hContentType, methodHead, status404, status429, statusCode, statusIsSuccessful)
 
 import Data.ByteString qualified as BS
 import Data.Text qualified as T
@@ -191,8 +191,8 @@ observeRelayAnomaly metrics name version = \case
             <> sl "package" (renderPackageName name)
             <> sl "version" (renderVersion version)
 
-{- | Count a file read that relayed no answer, and warn with the host it went to. The caller answers the client. A 404 is
-an absence, and a cooling host has already been reported. The file store's own failures warn where they are seen.
+{- | Count a file read the upstream refused or never answered, and warn with the host it went to. A 404 is an absence, and
+a cooling host has already been reported. A public 429 and the file store's own failures warn where they are seen.
 -}
 observeRelayFailure :: forall m a. (KatipContext m) => MetricsPort -> Metric.Upstream -> PackageName -> Version -> HTTP.Request -> UpstreamResult a -> m ()
 observeRelayFailure metrics upstream name version request = \case
@@ -202,7 +202,8 @@ observeRelayFailure metrics upstream name version request = \case
         | status == status404 -> pass
         | otherwise -> do
             count Metric.UpstreamStatus
-            warn (sl "status" (statusCode status)) "the upstream refused a file read, so the download failed"
+            unless (upstream == Metric.Public && status == status429) $
+                warn (sl "status" (statusCode status)) "the upstream refused a file read, so the download failed"
     UpstreamTransportFailure fault -> do
         count (transportErrorCause (tfCause fault))
         warn

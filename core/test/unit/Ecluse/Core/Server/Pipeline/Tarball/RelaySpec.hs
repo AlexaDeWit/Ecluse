@@ -8,7 +8,7 @@ module Ecluse.Core.Server.Pipeline.Tarball.RelaySpec (spec) where
 import Data.Text qualified as T
 import Ecluse.Core.Server.Stream (RelayResponder (..), UpstreamResult (..))
 import Network.HTTP.Client (parseRequest)
-import Network.HTTP.Types (hContentLength, hContentType, status200, status304, status401, status403, status404, status500, status503)
+import Network.HTTP.Types (hContentLength, hContentType, status200, status304, status401, status403, status404, status429, status500, status503)
 import Test.Hspec
 
 import Ecluse.Core.Fault (RetryAfter (RetryAfter), TransportCause (TransportTimeout, TransportUnreachable), transportFault)
@@ -104,16 +104,22 @@ failureLogSpec = describe "observeRelayFailure" $ do
             it ("counts a file store's " <> label <> " without a second line, since the store's own report names it") $
                 observing result `shouldReturn` ([(Metric.Private, cause)], "")
 
+    it "counts a public 429 without a second line, since the cooldown it starts is logged" $
+        observingFrom Metric.Public (UpstreamRejected status429 Nothing) `shouldReturn` ([(Metric.Public, Metric.UpstreamStatus)], "")
+
     for_ [("an absent file", UpstreamRejected status404 Nothing), ("a cooling host", UpstreamCooling (RetryAfter 5)), ("a relayed answer", UpstreamRelayed ())] $ \(label, result) ->
         it ("says nothing of " <> label) $
             observing result `shouldReturn` ([], "")
   where
     observing :: UpstreamResult () -> IO ([(Metric.Upstream, Metric.Cause)], Text)
-    observing result = do
+    observing = observingFrom Metric.Private
+
+    observingFrom :: Metric.Upstream -> UpstreamResult () -> IO ([(Metric.Upstream, Metric.Cause)], Text)
+    observingFrom origin result = do
         counted <- newIORef []
         request <- parseRequest "https://registry.example:8443/files/thing-1.0.0.tgz"
         let metrics = noopMetricsPort{mpUpstreamFetchError = \upstream cause -> modifyIORef' counted (<> [(upstream, cause)])}
-        logged <- runJsonLog (observeRelayFailure metrics Metric.Private thingName (npmVersion "1.0.0") request result)
+        logged <- runJsonLog (observeRelayFailure metrics origin thingName (npmVersion "1.0.0") request result)
         (,logged) <$> readIORef counted
 
 forwardedHeadersSpec :: Spec
