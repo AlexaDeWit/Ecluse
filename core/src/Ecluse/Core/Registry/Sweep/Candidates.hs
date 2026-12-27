@@ -13,11 +13,11 @@ module Ecluse.Core.Registry.Sweep.Candidates (
 ) where
 
 import Data.Set qualified as Set
-import Data.Text qualified as T
 
 import Ecluse.Core.Cve (CveLookup (cveCoveredNames))
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.Adapter.Capability (ProjectName)
+import Ecluse.Core.Rules.Identity (splitIdentity)
 import Ecluse.Core.Rules.Types (Rule (DenyByIdentity))
 
 {- | Canonical names let the artifact and store use different display spellings.
@@ -34,18 +34,9 @@ candidateSet project rules mLookup = do
     covered <- maybe (pure []) cveCoveredNames mLookup
     pure (CandidateSet (Set.fromList (mapMaybe project covered <> identityDenyNames project rules)))
 
-{- | The package names a rule set's identity denies pin. A deny spells @name@ or
-@name\@version@, and a name may itself carry an @\@@, so the split is at the __last__ one.
--}
+-- | The package names a rule set's identity denies pin, whether a deny spells @name@ or @name\@version@.
 identityDenyNames :: ProjectName -> [Rule] -> [PackageName]
-identityDenyNames project rules = mapMaybe (project . beforeLastAt) [ident | DenyByIdentity ident <- rules]
-
-{- Everything before the last @, where that leaves anything. A bare name has no @ to split on,
-and a bare scoped name's only @ leads it, so both stand whole. -}
-beforeLastAt :: Text -> Text
-beforeLastAt raw = case T.stripSuffix "@" (fst (T.breakOnEnd "@" raw)) of
-    Just name | not (T.null name) -> name
-    _ -> raw
+identityDenyNames project rules = mapMaybe (project . fst . splitIdentity) [ident | DenyByIdentity ident <- rules]
 
 -- | Whether a name the store listed is one this cycle decides.
 inCandidates :: CandidateSet -> PackageName -> Bool

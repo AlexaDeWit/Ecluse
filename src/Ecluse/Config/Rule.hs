@@ -24,13 +24,15 @@ module Ecluse.Config.Rule (
 
 import Prelude hiding (universe)
 
+import Data.Char (isControl, isSpace)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Time (NominalDiffTime)
 import Data.Universe.Class (Universe (universe))
 import Validation (eitherToValidation, validationToEither)
 
-import Ecluse.Core.Package (mkScope)
+import Ecluse.Core.Package (Scope, mkScope, unScope)
+import Ecluse.Core.Rules.Identity (splitIdentity)
 import Ecluse.Core.Rules.Types (
     AllowIfRemediatesCveParams (..),
     DenyIfCveParams (..),
@@ -223,11 +225,11 @@ buildRule name ty entry = case ty of
         AllowIfOlderThan
             <$> requireField name "AllowIfOlderThan" "ageSeconds" (validateAgeSeconds name) (entryAgeSeconds entry)
     "AllowScope" ->
-        AllowScope . mkScope <$> requireField name "AllowScope" "scope" Right (entryScope entry)
+        AllowScope <$> requireField name "AllowScope" "scope" (validateScope name) (entryScope entry)
     "DenyByIdentity" ->
-        DenyByIdentity <$> requireField name "DenyByIdentity" "identity" Right (entryIdentity entry)
+        DenyByIdentity <$> requireField name "DenyByIdentity" "identity" (validateIdentity name) (entryIdentity entry)
     "AllowByIdentity" ->
-        AllowByIdentity <$> requireField name "AllowByIdentity" "identity" Right (entryIdentity entry)
+        AllowByIdentity <$> requireField name "AllowByIdentity" "identity" (validateIdentity name) (entryIdentity entry)
     "AllowIfRemediatesCve" -> AllowIfRemediatesCve <$> remediationParams name entry Nothing
     "DenyIfKnownMalicious" -> DenyIfKnownMalicious <$> parseOnUnavailable name (entryOnUnavailable entry)
     "DenyIfCve" -> DenyIfCve <$> buildDenyIfCveParams name entry
@@ -264,9 +266,9 @@ patchRuleValue name entry rule =
     case rule of
         AllowIfOlderThan d ->
             AllowIfOlderThan <$> maybe (Right d) (validateAgeSeconds name) (entryAgeSeconds entry)
-        AllowScope s -> Right (AllowScope (maybe s mkScope (entryScope entry)))
-        DenyByIdentity i -> Right (DenyByIdentity (fromMaybe i (entryIdentity entry)))
-        AllowByIdentity i -> Right (AllowByIdentity (fromMaybe i (entryIdentity entry)))
+        AllowScope s -> AllowScope <$> maybe (Right s) (validateScope name) (entryScope entry)
+        DenyByIdentity i -> DenyByIdentity <$> maybe (Right i) (validateIdentity name) (entryIdentity entry)
+        AllowByIdentity i -> AllowByIdentity <$> maybe (Right i) (validateIdentity name) (entryIdentity entry)
         AllowIfRemediatesCve params -> AllowIfRemediatesCve <$> remediationParams name entry (Just params)
         DenyIfKnownMalicious alignment ->
             DenyIfKnownMalicious <$> maybe (Right alignment) (parseAlignment name) (entryOnUnavailable entry)
@@ -284,6 +286,26 @@ patchRuleValue name entry rule =
         DenyIfDeprecated -> Right DenyIfDeprecated
         DenyInstallTimeExecution -> Right DenyInstallTimeExecution
         DenyExternalDependencies -> Right DenyExternalDependencies
+
+-- A name no package can carry would leave the rule loaded and never matching. Only the shape is
+-- read here, because a shared rule can name a package that only one mount's ecosystem spells.
+validateIdentity :: Text -> Text -> Either [PolicyError] Text
+validateIdentity name raw
+    | any unmatchable (package : maybeToList version) = Left [MalformedRule name ("\"identity\" must be a package name, or a name and a version joined by @, not " <> quote raw)]
+    | otherwise = Right raw
+  where
+    (package, version) = splitIdentity raw
+
+validateScope :: Text -> Text -> Either [PolicyError] Scope
+validateScope name raw
+    | unmatchable (unScope scope) = Left [MalformedRule name ("\"scope\" must be an npm scope, not " <> quote raw)]
+    | otherwise = Right scope
+  where
+    scope = mkScope raw
+
+-- Empty, or holding a character that no package name, scope or version carries.
+unmatchable :: Text -> Bool
+unmatchable part = T.null part || T.any (\c -> isSpace c || isControl c) part
 
 -- A publish-age threshold: a non-negative number of seconds.
 validateAgeSeconds :: Text -> Integer -> Either [PolicyError] NominalDiffTime
