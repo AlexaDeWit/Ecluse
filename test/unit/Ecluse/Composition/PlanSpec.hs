@@ -14,6 +14,7 @@ import Ecluse.Composition.BootError (
         AwsEndpointMalformed,
         MemoryPlanOverrideUnsafe,
         MirrorRoleWithoutMirroring,
+        PilotWithoutEcosystem,
         QueueUrlUnrecognised,
         SplitRoleNeedsDurableQueue
     ),
@@ -30,6 +31,7 @@ import Ecluse.Composition.Plan (
     BootReport (brAdvisories, brOutcome, brProvenance),
     configDocumentPath,
     defaultConfigPath,
+    pilotRefusalWarnings,
     resolveBootPlan,
     roleRefusalWarnings,
  )
@@ -320,6 +322,14 @@ spec = describe "resolveBootPlan" $ do
                 Left [MemoryPlanOverrideUnsafe violations] ->
                     violations `shouldSatisfy` any (T.isInfixOf "cache.maxBytes")
                 other -> expectationFailure ("expected the measured posture to refuse, got: " <> show other)
+
+    describe "pilotRefusalWarnings -- the one refusal past the shared plan" $
+        for_ [([], [wouldRefuse "ecluse pilot" PilotWithoutEcosystem]), (staticEnvVars, [])] $ \(mounts, expected) ->
+            it ("reports " <> show (length expected) <> " for an advisory store with " <> (if null mounts then "no mount" else "a mount")) $ do
+                let envVars = overrideEnv "ECLUSE_ADVISORIES__URL" "s3://advisories/store" mounts
+                config <- expectConfig envVars Nothing
+                plan <- expectPlan envVars Nothing config noCeiling
+                pilotRefusalWarnings plan `shouldBe` expected
 
     describe "roleRefusalWarnings -- what a checker with no subcommand still reports" $ do
         it "names both split roles the in-memory queue strands, which its own pass boots" $ do

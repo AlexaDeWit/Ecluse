@@ -14,7 +14,8 @@ module Ecluse.Config.Aeson (
 import Data.Aeson (Value (..), withObject, (.!=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, explicitParseFieldMaybe)
+import Data.Aeson.Types (JSONPathElement (Key), Parser, explicitParseFieldMaybe, (<?>))
+import Data.Char (isControl)
 import Data.IP (IPRange)
 import Data.Map.Strict qualified as Map
 import Data.Scientific (Scientific, base10Exponent, toBoundedInteger)
@@ -42,7 +43,7 @@ import Ecluse.Core.Text (readDecimalText)
 import Ecluse.Runtime.Log (parseLogFormat, parseLogLevel)
 import Ecluse.Runtime.Telemetry (parseTelemetrySwitch)
 
--- A mount's refusals name the bare key, because "Ecluse.Config" reports the mount around them.
+-- A mount's refusals name the bare key, because 'parseMountEntry' puts the mount on the error path.
 -- The ecosystem comes from the mounts key, so a per-ecosystem value reads in its own shape.
 mountDecoder :: Ecosystem -> GroupDecoder MountConfig
 mountDecoder eco =
@@ -291,7 +292,7 @@ parseMounts km = Map.fromList <$> traverse parseMountEntry (KeyMap.toList km)
 parseMountEntry :: (Key.Key, Value) -> Parser (Ecosystem, MountConfig)
 parseMountEntry (k, v) = do
     eco <- ecosystemKey "" k
-    mcfg <- withObject "MountConfig" (decodeBareGroup "mount" (mountDecoder eco)) v
+    mcfg <- withObject "MountConfig" (decodeBareGroup "mount" (mountDecoder eco)) v <?> Key k
     pure (eco, mcfg)
 
 -- A map key spelled as a mounts key is, so an unknown ecosystem fails the load rather than
@@ -301,8 +302,13 @@ ecosystemKey location k = maybe (fail refusal) pure (parseEcosystem (Key.toText 
   where
     refusal = "Invalid ecosystem" <> location <> ": " <> T.unpack (Key.toText k)
 
+-- An unset template variable or a stray line ending would otherwise boot a credential that every
+-- request fails on. The refusal never quotes the value.
 parseSecret :: String -> Value -> Parser Secret
-parseSecret field = expectString field (pure . mkSecret)
+parseSecret field = expectString field $ \raw ->
+    if T.any isControl raw || T.null (T.strip raw)
+        then fail (field <> " must be a credential on one line, but it is empty or holds a control character. Set the credential, or remove the key")
+        else pure (mkSecret raw)
 
 -- An entry no scope, name or prefix can equal (an empty one, a wrong separator) fails the load,
 -- so a typo cannot seed a privilege that covers nothing. The mount's adapter reads each entry.
@@ -402,7 +408,7 @@ parseRulePatch :: Value -> Parser RulePatch
 parseRulePatch = withObject "rules" $ \o ->
     RulePatch . Map.fromList <$> traverse decodeEntry (KeyMap.toList o)
   where
-    decodeEntry (k, v) = (Key.toText k,) <$> parseRuleEntry v
+    decodeEntry (k, v) = (Key.toText k,) <$> parseRuleEntry v <?> Key k
 
 -- | Refuse secret keys before decoding a rule's fields.
 parseRuleEntry :: Value -> Parser RuleEntry

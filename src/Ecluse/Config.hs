@@ -358,18 +358,19 @@ resolvedKeyProvenance config envVars mBytes = fromRight [] $ do
     docAst <- parseDocumentAst mBytes
     let envAst = buildEnvAst envVars
         merged = deepMerge defaultAst (deepMerge docAst envAst)
-    pure (map (renderResolvedLeaf config envAst docAst) (sortOn fst (leafPaths [] merged)))
+    pure (map (renderResolvedLeaf config envAst docAst) (sortOn (T.intercalate "." . fst) (leafPaths [] merged)))
 
-leafPaths :: [Text] -> Value -> [(Text, Value)]
+-- A key can hold a dot of its own, as a store URL does, so a path stays a list of keys.
+leafPaths :: [Text] -> Value -> [([Text], Value)]
 leafPaths path (Object o) =
     concatMap (\(k, v) -> leafPaths (path <> [Key.toText k]) v) (KeyMap.toList o)
-leafPaths path v = [(T.intercalate "." path, v)]
+leafPaths path v = [(path, v)]
 
-renderResolvedLeaf :: Config -> Value -> Value -> (Text, Value) -> Text
-renderResolvedLeaf config envAst docAst (path, v) =
+renderResolvedLeaf :: Config -> Value -> Value -> ([Text], Value) -> Text
+renderResolvedLeaf config envAst docAst (segments, v) =
     "config: " <> path <> " = " <> renderLeafValue path v <> " (" <> source <> maybe "" inactiveMarker (leafInactivity config segments) <> ")"
   where
-    segments = T.splitOn "." path
+    path = T.intercalate "." segments
     source
         | pathPresentIn envAst = "environment"
         | pathPresentIn docAst = "document"

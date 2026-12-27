@@ -70,6 +70,7 @@ import Ecluse.Config (
     loadConfig,
     renderConfigError,
  )
+import Ecluse.Config.Document (repeatedKeys)
 import Ecluse.Config.Resolve (secretEnvSpellings)
 import Ecluse.Core.Deadline (Deadlines, newDeadlines, sweepTick)
 import Ecluse.Core.Queue (MirrorQueue (deadLetterTerminus, deliveryBudget))
@@ -119,7 +120,7 @@ loadBootConfig decorate = do
     config <- orExit (decorate . T.unlines . map renderConfigError) (loadConfig envVars docBlob)
     pure (envVars, docBlob, config)
 
--- | Resolve secret files, strip trailing newlines, and refuse conflicting direct values.
+-- | Resolve secret files, strip trailing line endings, and refuse conflicting direct values.
 applySecretFileIndirection :: [(String, String)] -> IO (Either Text [(String, String)])
 applySecretFileIndirection envVars = do
     reads' <- traverse readSecretFile fileVars
@@ -144,7 +145,7 @@ readSecretFile (name, path) = do
         Left err ->
             Left (T.pack name <> " points at " <> T.pack path <> ", which cannot be read: " <> displayExceptionT err)
         Right bytes ->
-            Right (baseVarOf name, T.unpack (T.dropWhileEnd (== '\n') (decodeUtf8 bytes)))
+            Right (baseVarOf name, T.unpack (T.dropWhileEnd (`elem` ['\n', '\r']) (decodeUtf8 bytes)))
 
 isSecretFileVar :: String -> Bool
 isSecretFileVar name =
@@ -161,16 +162,16 @@ baseVarOf name = maybe name T.unpack (T.stripSuffix "_FILE" (T.pack name))
 secretFileSuffixes :: [Text]
 secretFileSuffixes = map (<> "_FILE") secretEnvSpellings
 
--- | Accept a missing default document, but refuse an explicit path that does not exist.
+-- | Accept a missing default document, but refuse an explicit path that does not exist, and a document that writes a key twice.
 readConfigDocument :: [(String, String)] -> IO (Either Text (Maybe ByteString))
 readConfigDocument envVars = do
     let docPath = configDocumentPath envVars
     mDocBlob <- tryIO (BS.readFile docPath)
-    pure $ case mDocBlob of
-        Right bytes -> Right (Just bytes)
+    case mDocBlob of
+        Right bytes -> refuseRepeats docPath bytes <$> repeatedKeys bytes
         Left err
             | isDoesNotExistError err ->
-                case explicitConfigPath envVars of
+                pure $ case explicitConfigPath envVars of
                     Nothing -> Right Nothing
                     Just path ->
                         Left
@@ -180,12 +181,22 @@ readConfigDocument envVars = do
                                 <> T.pack defaultConfigPath
                             )
             | otherwise ->
-                Left
-                    ( "config document at "
+                pure . Left $
+                    "config document at "
                         <> T.pack docPath
                         <> " cannot be read: "
                         <> T.pack (ioeGetErrorString err)
-                    )
+  where
+    refuseRepeats docPath bytes = \case
+        [] -> Right (Just bytes)
+        repeats ->
+            Left
+                ( "config document at "
+                    <> T.pack docPath
+                    <> " writes a key more than once, and only the last one would count: "
+                    <> T.intercalate ", " repeats
+                    <> ". Merge each into one"
+                )
 
 -- | Drain the process logger after role work and telemetry cleanup, on normal or exceptional exit.
 withBootEnv :: BootRole -> (BootEnv -> IO a) -> IO a

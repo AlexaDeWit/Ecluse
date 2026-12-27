@@ -21,7 +21,7 @@ module Ecluse.Composition.Validate (
 import Data.Map.Strict qualified as Map
 
 import Ecluse.Composition.BootError (
-    Advisory (DredgerQuotaOverrideUnmatched, RemediationSkipsWithoutStore),
+    Advisory (AdvisoriesExpireBetweenCompiles, DredgerQuotaOverrideUnmatched, RemediationSkipsWithoutStore),
     BootError (
         AdvisoryDenyWithoutStore,
         DredgerChunkPauseBeneathFloor,
@@ -50,7 +50,8 @@ import Ecluse.Composition.Maintenance.Plan (ClearedBackend, ResolveMaintenanceAd
 import Ecluse.Composition.Types (BootRole, MirrorRole (MirrorOnly, ServeAndMirror, ServeOnly), pipelineRoleOf)
 import Ecluse.Composition.Vet (Severity (Advise, Ignore, Refuse), Vet, byStoreRole, decided, rule)
 import Ecluse.Config (
-    AppConfig (cfgDredger, cfgLimits, cfgMounts, cfgServer),
+    AdvisoriesSettings (advCompileInterval),
+    AppConfig (cfgAdvisories, cfgDredger, cfgLimits, cfgMounts, cfgServer),
     Config (configApp, configMounts),
     DredgerSettings (drgChunkPause, drgQuotaOverrides),
     FirstParty,
@@ -68,6 +69,7 @@ import Ecluse.Config (
     Target (tgtTag, tgtUrl),
     advisorySourced,
     meTarget,
+    mountAdvisoryAge,
     mountAdvisoryDenials,
     mountPolicy,
     mountRegistries,
@@ -84,12 +86,14 @@ import Ecluse.Core.Registry.Adapter.Capability (
  )
 import Ecluse.Core.Registry.Request (ServicePresentation, StoreOperation (StoreWrite), nativePresentation, sendsCredentialUsername)
 import Ecluse.Core.Registry.Sweep.Types (minimumChunkPause)
+import Ecluse.Core.Rules.Freshness (MaxAdvisoryAge (maxAdvisoryAge))
 import Ecluse.Core.Rules.Types (
     AllowIfRemediatesCveParams (aircOnUnavailable),
     FailureAlignment (FailNoDecision),
     PrecededRule (prRule, ruleReach),
     Rule (AllowIfRemediatesCve),
     RuleReach (AdmissionAndRevocation, ReachUnstated),
+    readsAdvisories,
     ruleType,
  )
 import Ecluse.Core.Security (
@@ -178,6 +182,7 @@ vetBootWith resolveAdapter config =
         <* vetSweepPacing app
         <* vetAdvisoryStore config
         <* vetRemediationStore config
+        <* vetAdvisoryCadence config
         <* vetRuleBlocks resolveAdapter config
         <* vetQuotaOverrides config
         <* vetQuotaScopes app
@@ -241,6 +246,22 @@ vetRemediationStore config = traverse_ (rule (const (Advise RemediationSkipsWith
     skips = \case
         AllowIfRemediatesCve params -> aircOnUnavailable params == FailNoDecision
         _ -> False
+
+{- A push can never outlive the wait for the next one, so the outage would come round on schedule.
+It advises rather than refuses, because a separate job can publish and leave this interval unread. -}
+vetAdvisoryCadence :: Config -> Vet ()
+vetAdvisoryCadence config =
+    traverse_ (rule (const (Advise expires)) outlived) (Map.toAscList (configMounts config))
+  where
+    advisories = cfgAdvisories (configApp config)
+    interval = advCompileInterval advisories
+    expires (eco, maxAge) = AdvisoriesExpireBetweenCompiles eco interval maxAge
+
+    outlived (eco, mount) = do
+        let maxAge = maxAdvisoryAge (mountAdvisoryAge advisories mount)
+        guard (advisorySourced (configApp config) && any (readsAdvisories . prRule) (mountPolicy mount))
+        guard (interval >= maxAge)
+        pure (eco, maxAge)
 
 -- A blocked declaration refuses every role, even when another rule outranks it.
 vetRuleBlocks :: ResolveMaintenanceAdapter -> Config -> Vet ()

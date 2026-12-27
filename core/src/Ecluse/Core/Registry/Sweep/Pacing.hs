@@ -26,7 +26,7 @@ import Ecluse.Core.Registry.Maintenance.Budget (
     QuotaOrigin (QuotaDerived),
     QuotaScope,
     RequestTally,
-    StoreBudget (bgOrigin, bgQuotas, bgScope),
+    StoreBudget (bgCosts, bgOrigin, bgQuotas, bgScope),
     budgetDeclared,
     oneRequest,
     paceOf,
@@ -52,10 +52,12 @@ import Ecluse.Core.Registry.Sweep.Types (
 defaultCycleWindow :: NominalDiffTime -> NominalDiffTime
 defaultCycleWindow cyclePause = 3 * cyclePause
 
--- | Use the nominal package pace where the backend declares no capacity.
+{- | Use the nominal package pace where no declared quota is one the store's requests draw on. A
+quota they never draw on limits nothing, so it must not replace the pace that would.
+-}
 derivedCapacity :: Rational -> StoreBudget -> StoreBudget
 derivedCapacity pace budget
-    | budgetDeclared budget = budget
+    | any (`Map.member` bgQuotas budget) (foldMap Map.keys (bgCosts budget)) = budget
     | otherwise = budget{bgQuotas = Map.singleton StoreRequests pace, bgOrigin = QuotaDerived}
 
 -- | What one scope's next cycle runs at, and what it cannot reach inside the window.

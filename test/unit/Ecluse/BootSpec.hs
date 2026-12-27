@@ -220,6 +220,13 @@ spec = sequential $ do
                         message `shouldSatisfy` T.isInfixOf (T.pack dir)
                         message `shouldSatisfy` T.isInfixOf "cannot be read"
 
+        it "refuses a document that writes a key twice, naming each by its path" $
+            withDocument "rules:\n  a: {enabled: false}\nmounts:\n  npm:\n    enabled: true\n    enabled: false\nrules:\n  b: {enabled: false}\n" $ \path -> do
+                outcome <- readConfigDocument [("ECLUSE_CONFIG", path)]
+                case outcome of
+                    Right r -> expectationFailure ("expected a typed refusal, got " <> show r)
+                    Left message -> message `shouldSatisfy` T.isInfixOf "only the last one would count: mounts.npm.enabled, rules."
+
         it "aborts fast at boot when the queue URL names the unbuilt pubsub backend" $
             abortsBoot ["proxy"] (overrideEnv "ECLUSE_QUEUE__URL" "projects/acme/topics/mirror" runEnv)
 
@@ -289,6 +296,14 @@ spec = sequential $ do
                                 Right cfg ->
                                     (unSecret <$> srvAuthToken (cfgServer (configApp cfg)))
                                         `shouldBe` Just payload
+
+        for_ ["token\n", "token\r\n", "token\n\n"] $ \(contents :: Text) ->
+            it ("drops the line ending of a secret file holding " <> show contents) $
+                withSystemTempDirectory "ecluse-bootspec" $ \dir -> do
+                    let secretPath = dir </> "token"
+                    writeFileText secretPath contents
+                    applySecretFileIndirection [("ECLUSE_SERVER__AUTH_TOKEN_FILE", secretPath)]
+                        `shouldReturn` Right [("ECLUSE_SERVER__AUTH_TOKEN", "token")]
 
         it "refuses a *_FILE secret whose file cannot be read" $
             abortsBoot ["proxy"] (readingTokenFile "/nonexistent/ecluse/secret" (withoutMirrorTargetToken runEnv))

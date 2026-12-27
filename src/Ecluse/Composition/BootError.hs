@@ -40,6 +40,7 @@ import Ecluse.Core.Registry.Maintenance.Upstream (
     UndecidabilityReason (ChainBoundExceeded, NetworkFailure, NoMechanism),
     UnsafeReason (ConfigurationEvidence, InsufficientPermissions),
  )
+import Ecluse.Core.Rules.Render (renderDuration)
 import Ecluse.Core.Rules.Types (RuleType)
 import Ecluse.Core.Security (authorityLabel)
 import Ecluse.Core.Security.Egress (RegistryUrl, registryUrlText)
@@ -153,6 +154,8 @@ data Advisory
       DredgerQuotaOverrideUnmatched Text
     | -- | A mount's remediation rule skips with no advisory store, so it admits no fix and every admission logs the skip.
       RemediationSkipsWithoutStore Ecosystem
+    | -- | A mount's advisories expire before the next scheduled compile replaces them. Carries the interval and the maximum age.
+      AdvisoriesExpireBetweenCompiles Ecosystem NominalDiffTime NominalDiffTime
     | -- | Whether the private upstream serves public content stayed open, so verifying it stays the operator's. Carries why.
       PrivateUpstreamUndecided Ecosystem UndecidabilityReason
     deriving stock (Eq, Show)
@@ -425,6 +428,14 @@ renderAdvisory = \case
         "mount \""
             <> ecosystemName eco
             <> "\" enables AllowIfRemediatesCve with onUnavailable: skip, but ECLUSE_ADVISORIES__URL (advisories.url) is unset: the rule admits no fix, and every admitted artifact logs a skipped remediation check. Set the advisory store, or disable the rule"
+    AdvisoriesExpireBetweenCompiles eco interval maxAge ->
+        "mount \""
+            <> ecosystemName eco
+            <> "\": ECLUSE_ADVISORIES__COMPILE_INTERVAL (advisories.compileInterval) is "
+            <> renderDuration interval
+            <> ", and this mount stops trusting an advisory push after "
+            <> renderDuration maxAge
+            <> ". Each push therefore expires before the next one, and the advisory rules refuse every public version they reach until it lands. Compile more often than that, or set advisories.maxAgeSeconds above the interval"
     PrivateUpstreamUndecided eco reason ->
         mountKeyRef eco "privateUpstream"
             <> " was not checked for a connection to a public registry: "

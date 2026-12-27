@@ -29,7 +29,7 @@ spec = describe "native mirror declarations" $ do
         for_ [("REGISTRY", "https://publish.example.test/legacy/"), ("CODE_ARTIFACT", codeArtifactHost <> "/pypi/cache/")] $ \(tag, url) ->
             it ("refuses a username without a token for " <> tag) $
                 loadConfig (overrideEnv (publicationPrefix tag <> "USERNAME") "aws" (publicationEnv tag url)) Nothing
-                    `shouldBe` Left [ParseError "publicationTarget.username requires a static token"]
+                    `shouldBe` Left [ParseError "mounts.pypi.publicationTarget: username requires a static token"]
         it "preserves a generic credential pair" $ do
             config <-
                 expectConfig
@@ -43,7 +43,7 @@ spec = describe "native mirror declarations" $ do
             fmap (fmap unSecret . peToken) target `shouldBe` Just (Just "publish-token")
         it "refuses a non-aws CodeArtifact username with a token" $
             loadConfig (overrideEnv (publicationPrefix "CODE_ARTIFACT" <> "USERNAME") "publisher" codeArtifactPublicationEnv) Nothing
-                `shouldBe` Left [ParseError "CodeArtifact requires the aws credential username"]
+                `shouldBe` Left [ParseError "mounts.pypi.publicationTarget: CodeArtifact requires the aws credential username"]
         it "accepts CodeArtifact publication without static credentials" $ do
             config <- expectConfig (publicationEnv "CODE_ARTIFACT" (codeArtifactHost <> "/pypi/cache/")) Nothing
             let target = mntPublicationTarget =<< Map.lookup PyPI (cfgMounts (configApp config))
@@ -72,7 +72,7 @@ spec = describe "native mirror declarations" $ do
             $ \(identityPart, upload) ->
                 it ("refuses an upload to another " <> identityPart) $
                     loadConfig (codeArtifactEnv upload) Nothing
-                        `shouldBe` Left [ParseError "CodeArtifact uploadUrl must address the same mirror repository"]
+                        `shouldBe` Left [ParseError "mounts.pypi.mirrorTarget: CodeArtifact uploadUrl must address the same mirror repository"]
         for_ ["/pypi/cache/simple/", "/pypi/cache/legacy/extra/", "/npm/cache/legacy/", "/legacy/"] $ \path ->
             it ("refuses an unsupported upload path " <> path) $
                 loadConfig (codeArtifactEnv (codeArtifactHost <> path)) Nothing

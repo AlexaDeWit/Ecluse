@@ -77,6 +77,10 @@ derivedSpec = describe "the capacity a backend publishing no quota is derived" $
     it "leaves a store that declares its own capacity alone" $
         derivedCapacity 25 (declaredAt 10) `shouldBe` declaredAt 10
 
+    it "keeps the derived pace beside a declared quota no request of the store draws on" $ do
+        let unread = (declaredAt 10){bgQuotas = Map.singleton AccountReads 400}
+        bgQuotas (derivedCapacity 25 unread) `shouldBe` Map.singleton StoreRequests 25
+
     it "yields half the derived capacity as the ceiling, so 12.5 a second at the defaults" $ do
         let derived = derivedCapacity (nominalPackagePace 50 2) undeclaredBudget
         budgetFraction shipped derived `shouldBe` 1 % 2

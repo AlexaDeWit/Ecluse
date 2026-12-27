@@ -26,6 +26,8 @@ module Ecluse.Composition.Plan (
     ),
     resolveBootPlan,
     roleRefusalWarnings,
+    pilotExportPlan,
+    pilotRefusalWarnings,
 
     -- * Locating the configuration document
     defaultConfigPath,
@@ -38,7 +40,7 @@ import Data.Map.Strict qualified as Map
 
 import Ecluse.Composition.BootError (
     Advisory,
-    BootError (AwsEndpointMalformed, MemoryPlanOverrideUnsafe),
+    BootError (AwsEndpointMalformed, MemoryPlanOverrideUnsafe, PilotWithoutEcosystem),
     renderBootError,
  )
 import Ecluse.Composition.MemoryPlan (
@@ -56,7 +58,7 @@ import Ecluse.Composition.MirrorQueue (
 import Ecluse.Composition.MirrorRole (mirrorRoleRefusal)
 import Ecluse.Composition.Sizing (resolvePrivateConnections, resolvePublicConnections)
 import Ecluse.Composition.Types (BootRole (BootWithoutPipeline), bootInvocation, everyBootRole, pipelineRoleOf, registryRoleOf)
-import Ecluse.Composition.Validate (ValidatedPlan (vpProgressFloor), vetBoot, vetMirrorCapabilities)
+import Ecluse.Composition.Validate (ValidatedPlan (vpMounts, vpProgressFloor, vpSettings), VettedMount (vmEcosystem, vmMount), vetBoot, vetMirrorCapabilities)
 import Ecluse.Composition.Vet (decided, runVet)
 import Ecluse.Config (
     AppConfig (cfgAdvisories, cfgCache, cfgLimits, cfgMounts, cfgQueue, cfgRuntime),
@@ -68,6 +70,7 @@ import Ecluse.Config (
     advisoryAgeLines,
     advisoryEpssLines,
     advisorySourced,
+    mountEpssRequirement,
     mountPostureLines,
     resolvedKeyProvenance,
  )
@@ -77,7 +80,7 @@ import Ecluse.Core.Rules (renderBootOrder)
 import Ecluse.Core.Security (Limits (..), defaultLimits)
 import Ecluse.Core.Server.Cache (CacheConfig)
 import Ecluse.Core.Text (nonBlank)
-import Ecluse.Pilot.Plan (pilotPostureLines)
+import Ecluse.Pilot.Plan (ExportLoopPlan, ExportTarget (ExportTarget, etEcosystem, etEpss), exportLoopPlan, pilotPostureLines)
 import Ecluse.Rts (EffectiveRuntimePlan)
 import Ecluse.Runtime.Aws.Env (AwsEndpoint)
 import Ecluse.Runtime.Queue.Sqs (SqsConfig (sqsQueueUrl, sqsRegion))
@@ -135,7 +138,8 @@ data BootPlan = BootPlan
     }
 
 {- | Decide everything one role's boot settles from the configuration alone. @ecluse check-config@
-runs this whole tier, and a boot adds no pure refusal of its own past it.
+runs this whole tier. The one pure refusal past it is 'pilotExportPlan', which holds for the
+scheduled Pilot alone, and the checker reports that one as a warning.
 -}
 resolveBootPlan :: BootRole -> BootInputs -> BootReport
 resolveBootPlan role inputs =
@@ -152,11 +156,31 @@ resolveBootPlan role inputs =
 -- | Every refusal a role other than @own@ earns, named by its command. A checker picks no subcommand, so it reports these too.
 roleRefusalWarnings :: BootRole -> BootInputs -> [Text]
 roleRefusalWarnings own inputs =
-    [ bootInvocation role <> " would refuse to boot: " <> renderBootError err
+    [ wouldRefuse role err
     | role <- everyBootRole
     , role /= own
     , err <- fromLeft [] (brOutcome (resolveBootPlan role inputs))
     ]
+
+{- | What the scheduled @ecluse pilot@ compiles: one artifact per vetted mount, under the EPSS
+requirement its consumers hold it to. A store with no mount leaves nothing to compile, and a role
+with no work refuses rather than idles. A one-shot compile names its own ecosystem and never asks.
+-}
+pilotExportPlan :: ValidatedPlan -> Either [BootError] ExportLoopPlan
+pilotExportPlan validated = maybeToRight [PilotWithoutEcosystem] (exportLoopPlan advisories targets)
+  where
+    advisories = cfgAdvisories (vpSettings validated)
+    targets =
+        [ ExportTarget{etEcosystem = vmEcosystem vetted, etEpss = mountEpssRequirement (vmMount vetted)}
+        | vetted <- vpMounts validated
+        ]
+
+-- | What stops the scheduled Pilot on a configuration the checker's pass cleared, named as 'roleRefusalWarnings' names it.
+pilotRefusalWarnings :: BootPlan -> [Text]
+pilotRefusalWarnings plan = map (wouldRefuse BootWithoutPipeline) (fromLeft [] (pilotExportPlan (bpValidated plan)))
+
+wouldRefuse :: BootRole -> BootError -> Text
+wouldRefuse role err = bootInvocation role <> " would refuse to boot: " <> renderBootError err
 
 -- Every decision past the provenance block, joined by '<*>' so every group reports.
 planDecisions :: BootRole -> BootInputs -> ([Advisory], Either [BootError] BootPlan)

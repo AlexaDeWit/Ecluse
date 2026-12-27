@@ -69,13 +69,23 @@ spec = describe "decodeDocument" $ do
             let entry = object ["token" .= ("redacted" :: Text), "typo" .= True, "precedence" .= False]
                 refusal = "secret key(s) are not allowed in the config document (use environment variables): \"token\""
             parseEither parseRuleEntry entry `shouldBe` Left ("Error in $: " <> refusal)
-            parseEither parseRulePatch (object ["example" .= entry]) `shouldBe` Left ("Error in $: " <> refusal)
+            parseEither parseRulePatch (object ["example" .= entry]) `shouldBe` Left ("Error in $.example: " <> refusal)
 
     it "decodes a document with one mount and a rule patch" $
         mountKeysOf pubUrlEnv (Just singleMountDoc) `shouldReturn` [Npm]
 
     it "decodes a document carrying only a rule policy (no mounts)" $
         mountKeysOf [] (Just "{\"rules\":{\"min-age\":{\"ageSeconds\":1209600}}}") `shouldReturn` []
+
+    it "names the mount and the key of a value it refuses" $
+        loadConfig [] (Just "{\"mounts\":{\"npm\":{\"tarballHost\":[]}}}")
+            `shouldSatisfy` decodeErrorMentions "$.mounts.npm.tarballHost"
+
+    for_ ["", "  ", "line\r", "two\nlines"] $ \secret ->
+        it ("refuses the credential " <> show secret <> " by its key, without quoting it") $ do
+            let outcome = loadConfig [("ECLUSE_SERVER__AUTH_TOKEN", secret)] Nothing
+            outcome `shouldSatisfy` decodeErrorMentions "server.authToken must be a credential on one line"
+            outcome `shouldSatisfy` not . decodeErrorMentions "line\\r"
 
     it "rejects an unparseable JSON body" $
         loadConfig [] (Just "{not json") `shouldSatisfy` isLeft

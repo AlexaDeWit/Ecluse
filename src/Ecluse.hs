@@ -15,23 +15,25 @@ module Ecluse (
     run,
 ) where
 
-import GHC.IO.Encoding (setLocaleEncoding)
-import System.IO (hSetEncoding, utf8)
+import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
+import System.IO (hSetEncoding, mkTextEncoding, utf8)
 
 import Ecluse.CLI (execCLI)
 import Ecluse.Service (mountBindingFor)
 import Ecluse.Startup (runWith)
 
--- | Set UTF-8 output whatever the host locale, then parse the command line and run that command.
+-- | Set UTF-8 input and output whatever the host locale, then parse the command line and run that command.
 run :: IO ()
 run = do
     useUtf8
     execCLI >>= runWith mountBindingFor
 
 -- A host with no locale leaves GHC on ASCII, which fails on the first non-ASCII character written.
--- The locale encoding also reaches each handle opened later.
+-- The locale encoding also reaches each handle opened later. GHC reads environment variables with
+-- the file system encoding, and one variable that is not UTF-8 must not stop the read of the rest.
 useUtf8 :: IO ()
 useUtf8 = do
     setLocaleEncoding utf8
+    setFileSystemEncoding =<< mkTextEncoding "UTF-8//ROUNDTRIP"
     hSetEncoding stdout utf8
     hSetEncoding stderr utf8

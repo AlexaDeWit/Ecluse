@@ -30,7 +30,7 @@ import Ecluse.Composition (
  )
 import Ecluse.Composition.BootError (
     Advisory,
-    BootError (AdvisorySyncUnavailable, MirrorQueueUnavailable, PilotWithoutEcosystem, StoreMaintenanceUnavailable),
+    BootError (AdvisorySyncUnavailable, MirrorQueueUnavailable, StoreMaintenanceUnavailable),
     StoreMaintenanceReason (PrivateCacheUnavailable),
     refuseOnThrow,
  )
@@ -48,6 +48,7 @@ import Ecluse.Composition.MirrorQueue (
 import Ecluse.Composition.MirrorRole (mirrorMintPlan)
 import Ecluse.Composition.Plan (
     BootPlan (bpLimits, bpMemoryPlan, bpMirrorRuntime, bpRole, bpS3Endpoint, bpValidated),
+    pilotExportPlan,
  )
 import Ecluse.Composition.Types (
     BootRole (BootMirrorPipeline, BootStorePreview, BootStorePruner, BootWithoutPipeline),
@@ -84,7 +85,7 @@ import Ecluse.Core.Server.Admission.Bytes (newByteAdmission)
 import Ecluse.Core.Telemetry.Metrics (BreakerSource (CredentialMint, EffectfulRule))
 import Ecluse.Core.Telemetry.Span (TracingPort)
 import Ecluse.Cve.Sync (AdvisoryNeed (AdvisoryNeed, anDatabase, anEcosystem, anEpss, anMaxAge), CveSyncHandle, cveRuleDepsFor, katipOutageReporter, planCveSync)
-import Ecluse.Pilot.Plan (ExportLoopPlan, ExportTarget (ExportTarget, etEcosystem, etEpss), exportLoopPlan)
+import Ecluse.Pilot.Plan (ExportLoopPlan)
 import Ecluse.Runtime.Aws.Identity (logRefreshFaults)
 import Ecluse.Runtime.Log (logLine, moduleField)
 import Ecluse.Runtime.Telemetry.Reporters (
@@ -388,17 +389,6 @@ prunerWiringFrom deferredMetrics budgetPort policies cveSync stores =
         , pwDeferredMetrics = deferredMetrics
         , pwBudget = budgetPort
         }
-
-{- One artifact per vetted mount, under the EPSS requirement 'planAdvisorySync' gives its consumers.
-A store with no mount leaves nothing to compile, and a role with no work refuses rather than idles. -}
-pilotExportPlan :: ValidatedPlan -> Either [BootError] ExportLoopPlan
-pilotExportPlan validated = maybeToRight [PilotWithoutEcosystem] (exportLoopPlan advisories targets)
-  where
-    advisories = cfgAdvisories (vpSettings validated)
-    targets =
-        [ ExportTarget{etEcosystem = vmEcosystem vetted, etEpss = mountEpssRequirement (vmMount vetted)}
-        | vetted <- vpMounts validated
-        ]
 
 {- The mirror pipeline's arm: the advisory sync, the queue backend, and the mount wiring. The three
 refusable steps accumulate, so one launch reports every one rather than the earliest alone. -}
