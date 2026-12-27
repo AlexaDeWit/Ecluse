@@ -56,7 +56,7 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 
 **To go back to 0.4.0**
 
-Stop the new workers. Finish or delete every half copy made since the upgrade, because 0.4.0 would hide its missing files for good. Set `mirrorState.url` again where 0.4.0 needs it. Start the older proxies, then the older workers. So keep the old state bucket and its grants until you are sure that you will not go back.
+Stop the new workers. Finish or delete every half copy made since the upgrade, because 0.4.0 would hide its missing files for good. Set `mirrorState.url` again where 0.4.0 needs it, and write each identity rule in [the spelling that 0.4.0 matches](@/docs/configuration.md#rule-policy), because it ignores the others without a message. Start the older proxies, then the older workers. So keep the old state bucket and its grants until you are sure that you will not go back.
 
 ## 0.4.0 {#v0-4-0}
 

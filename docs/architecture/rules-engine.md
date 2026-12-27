@@ -34,7 +34,8 @@ This configuration check does not change the engine's treatment of evidence.
 
 Dredger keeps the store listing's exact package and version identity when it adds manifest facts.
 PyPI metadata association also accepts the canonical PEP 440 key.
-The native deletion identifier and exact identity-rule matching stay unchanged.
+The native deletion identifier stays as the store spells it. An identity rule compares the spelling
+that its public registry treats as unique, so the listing's own spelling does not decide a match.
 
 A `Rule` is closed `Eq`/`Show` data with no evaluation. `verdictSource` is the single dispatch
 over it ([`Ecluse.Core.Rules`](../../core/src/Ecluse/Core/Rules.hs)). Keeping `Rule` closed is a
