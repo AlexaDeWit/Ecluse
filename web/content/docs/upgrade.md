@@ -66,7 +66,7 @@ Stop the new workers. Finish or delete every half copy made since the upgrade, b
 - Give a PyPI `publicationTarget` and `mirrorTarget` both addresses, in every role's settings: `url` is read and `uploadUrl` is written. `ecluse dredger` now refuses a publication target that names the same registry as its mount's `privateUpstream` ([Endpoint collisions](@/docs/configuration.md#endpoint-collisions)).
 - Remove `uploadUrl` from every npm target. That protocol derives the upload address from `url`, so check that `url` names the registry you write to.
 - State `appliesTo` on every `DenyIfYanked` and `DenyIfDeprecated` rule. `[admission]` refuses new versions and keeps every stored copy. Adding `revocation` lets the Dredger delete a stored copy when its publisher withdraws the version. In 0.3 a rule that stated nothing also deleted a copy whose own stored metadata carried the flag ([Where a rule applies](@/docs/configuration.md#where-a-rule-applies)).
-- Look for public npm packages with a git, tarball URL or `jsr:` dependency. The new default rule `deny-external-dependencies` stops them resolving, and copies you already hold keep serving. Publishing such a package of your own through Écluse answers `400`. To keep admitting one, add an `AllowByIdentity` rule at a precedence above 300 ([Rule policy](@/docs/configuration.md#rule-policy)).
+- Look for public npm packages with a git, tarball URL or `jsr:` dependency. The new default rule `deny-external-dependencies` stops them resolving, and copies you already hold keep serving. To keep admitting one, add an `AllowByIdentity` rule at a precedence above 300 ([Rule policy](@/docs/configuration.md#rule-policy)). Publishing such a package of your own through Écluse answers `400`, whatever the rules say.
 - Add a `preStop` sleep on Kubernetes. A stopping proxy refuses every new connection at once, and `/readyz` no longer reports that it is draining ([Graceful shutdown](@/docs/operations.md#graceful-shutdown-and-pod-drain)).
 
 **Order**
@@ -81,7 +81,7 @@ Update every worker before you enable a Cargo or RubyGems mount, because an olde
 
 **To go back to 0.3.3**
 
-Turn off the Cargo and RubyGems mounts, and let the new workers finish their jobs or clear them, because 0.3.3 knows neither ecosystem's jobs. Start 0.3.3 with the settings it had. It refuses the keys that 0.4.0 added, such as `dredger.withdrawalCheckInterval` and a PyPI publication `uploadUrl`, whose address goes back into `url`.
+Turn off the Cargo and RubyGems mounts on the proxies, and let the new workers finish the jobs in the queue, because 0.3.3 knows neither ecosystem's jobs. Start 0.3.3 with the settings it had. It refuses the keys that 0.4.0 added, such as `dredger.withdrawalCheckInterval` and a PyPI publication `uploadUrl`, whose address goes back into `url`.
 
 ## 0.3.1, 0.3.2 and 0.3.3 {#v0-3-patches}
 

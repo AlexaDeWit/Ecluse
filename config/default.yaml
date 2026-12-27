@@ -785,9 +785,8 @@ rules:
   # Opt-in identity pin, absent from this shipped policy. It admits one package, or one
   # package@version, past the quarantine. `identity` is one whole name, or a name and a
   # version joined by an @: no prefix, glob, or range. A PyPI or Cargo name matches in any
-  # spelling its registry treats as the same, as does a version: any PEP 440 spelling on
-  # PyPI, and with or without build metadata on Cargo.
-  # Everywhere else each character counts.
+  # spelling its registry treats as the same, and so does a version: any PEP 440 spelling
+  # on PyPI, and with build metadata ignored on Cargo. Elsewhere each character counts.
   # At precedence 250 it overrides the scored DenyIfCve and DenyIfEpss rules.
   # It stays below DenyIfKnownMalicious, DenyIfYanked, DenyIfDeprecated,
   # DenyInstallTimeExecution, DenyExternalDependencies and DenyByIdentity. Override MAL

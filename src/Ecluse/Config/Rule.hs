@@ -291,10 +291,12 @@ patchRuleValue name entry rule =
 -- read here, because a shared rule can name a package that only one mount's ecosystem spells.
 validateIdentity :: Text -> Text -> Either [PolicyError] Text
 validateIdentity name raw
-    | raw == "@" || any unmatchable (package : maybeToList version) = Left [MalformedRule name ("\"identity\" must be a package name, or a name and a version joined by @, not " <> quote raw)]
+    | raw == "@" || any unmatchable (package : maybeToList version) || any isRange version = Left [MalformedRule name ("\"identity\" must be a package name, or a name and a version joined by @, not " <> quote raw)]
     | otherwise = Right raw
   where
     (package, version) = splitIdentity raw
+    -- An old npm name can hold a tilde or an asterisk, so these refuse a version alone.
+    isRange = T.any (`elem` ("~*|" :: String))
 
 validateScope :: Text -> Text -> Either [PolicyError] Scope
 validateScope name raw
