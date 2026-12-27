@@ -21,7 +21,7 @@ docker run --rm --env-file ecluse.env \
   ghcr.io/alexadewit/ecluse:0.4.0 check-config
 ```
 
-It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
+Mount your secret files too when you use the `_FILE` settings, and pass the memory and CPU limits of your deployment. It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
 
 ## After 0.4.0 {#next}
 
@@ -31,8 +31,8 @@ These changes are on `main` and ship with the next release.
 
 - Merge any key that your YAML document writes twice. The last one used to win in silence. The boot now refuses the document and names each repeated key.
 - Check that no secret is empty or holds a line break. The boot now refuses one, and drops a Windows line ending from a `_FILE` secret.
-- Read your `DenyByIdentity` and `AllowByIdentity` rules again. A Python or Cargo name now matches in any spelling, such as `PyYAML` and `pyyaml`, and a Python version does too, such as `1.0.0` and `1`. A deny that never matched starts to match, so the Dredger deletes the copies it names. Preview that with [`ecluse dredger --dry-run`](@/docs/remove.md).
-- Correct any `identity` or `scope` that is empty or holds a space. The boot now refuses it, because no package can match it.
+- Read your `DenyByIdentity` and `AllowByIdentity` rules again. A Python or Cargo name now matches in any spelling, such as `PyYAML` and `pyyaml`, and a Python version does too, such as `1.0.0` and `1`. A deny that never matched starts to match, so new requests are refused and the Dredger deletes the copies it names. Preview that with [`ecluse dredger --dry-run`](@/docs/remove.md). An allow that never matched starts to admit versions past the minimum age.
+- Correct any `identity` or `scope` that no package can carry, such as an empty one or `pyyaml==6.0`. The boot now refuses it.
 - Let the proxy reach its region's [CodeArtifact file bucket](@/docs/private-reads.md#file-bucket) when it reads files from CodeArtifact.
 - Raise the response timeout of your load balancer. A file download can now run for 300 seconds, up from 60 ([What the edge provides](@/docs/deployment.md#edge-and-listener)).
 - Verify the image against its new signer, `publish.yml` on `main`. The [README](https://github.com/AlexaDeWit/Ecluse#verifying-the-image) has the command for each version.
@@ -46,7 +46,9 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 - Écluse keeps no record beside the mirror repository, and `mirrorState.url` is no longer read. A config that still sets it loads. No copy needs migrating. A half-finished copy is finished by the next download of a missing file.
 - A mirrored PyPI, Cargo or RubyGems release is described by the public registry's rows while that registry can be read. A later yank shows, and so does a file published after the copy. During a public outage the listing shows the files, yank marks and publication times that the private registry holds ([Mirror completion and recovery](@/docs/mirror-behaviour.md#partial)).
 - A private release that shares no file with its public namesake gains none of that release's files.
-- Monitors move. A missing package or version now has the value `not_found`, where it had `unavailable` or `upstream_status`. A metadata read answered `408`, `429` or `5xx` logs at `warn`, not `error`. `ecluse.upstream.fetch.errors` also counts failed file reads. [What to alert on](@/docs/alerting.md) has the current queries.
+- Monitors move. A missing package or version now has the value `not_found`, where it had `unavailable` or `upstream_status`. A metadata read answered `408`, `429` or `5xx` logs at `warn`, not `error`. `ecluse.upstream.fetch.errors` also counts failed file reads, and names a timeout `timeout`, where it had `connection`. [What to alert on](@/docs/alerting.md) has the current queries.
+- A listing whose every version is refused logs one `info` line for each request.
+- A Dredger with a `quotaOverrides` entry that its store never uses now sweeps at the default pace, where it had no limit.
 - `/livez` on a process that runs the mirror worker fails after 660 to 960 seconds without progress, where it was 660.
 - A shutdown can take 5 seconds longer when telemetry is on, for the last export.
 - `ecluse dredger --once` exits with `1` when it is stopped early.
@@ -61,10 +63,10 @@ Stop the new workers. Finish or delete every half copy made since the upgrade, b
 **Before you roll**
 
 - Remove `limits.maxArtifactCount` from the document and `ECLUSE_LIMITS__MAX_ARTIFACT_COUNT` from the environment. No key replaces it.
-- Give a PyPI `publicationTarget` both addresses: `url` is read and `uploadUrl` is written. `ecluse dredger` now refuses a publication target that names the same registry as its mount's `privateUpstream` ([Endpoint collisions](@/docs/configuration.md#endpoint-collisions)).
+- Give a PyPI `publicationTarget` and `mirrorTarget` both addresses, in every role's settings: `url` is read and `uploadUrl` is written. `ecluse dredger` now refuses a publication target that names the same registry as its mount's `privateUpstream` ([Endpoint collisions](@/docs/configuration.md#endpoint-collisions)).
 - Remove `uploadUrl` from every npm target. That protocol derives the upload address from `url`, so check that `url` names the registry you write to.
-- State `appliesTo` on every `DenyIfYanked` and `DenyIfDeprecated` rule. `[admission]` keeps the behaviour of 0.3. Adding `revocation` lets the Dredger delete a stored copy when its publisher withdraws the version ([Where a rule applies](@/docs/configuration.md#where-a-rule-applies)).
-- Look for public npm packages with a git, tarball URL or `jsr:` dependency. The new default rule `deny-external-dependencies` stops them resolving, and copies you already hold keep serving. To keep admitting one, add an `AllowByIdentity` rule at a precedence above 300 ([Rule policy](@/docs/configuration.md#rule-policy)).
+- State `appliesTo` on every `DenyIfYanked` and `DenyIfDeprecated` rule. `[admission]` refuses new versions and keeps every stored copy. Adding `revocation` lets the Dredger delete a stored copy when its publisher withdraws the version. In 0.3 a rule that stated nothing also deleted a copy whose own stored metadata carried the flag ([Where a rule applies](@/docs/configuration.md#where-a-rule-applies)).
+- Look for public npm packages with a git, tarball URL or `jsr:` dependency. The new default rule `deny-external-dependencies` stops them resolving, and copies you already hold keep serving. Publishing such a package of your own through Écluse answers `400`. To keep admitting one, add an `AllowByIdentity` rule at a precedence above 300 ([Rule policy](@/docs/configuration.md#rule-policy)).
 - Add a `preStop` sleep on Kubernetes. A stopping proxy refuses every new connection at once, and `/readyz` no longer reports that it is draining ([Graceful shutdown](@/docs/operations.md#graceful-shutdown-and-pod-drain)).
 
 **Order**
@@ -76,6 +78,10 @@ Update every worker before you enable a Cargo or RubyGems mount, because an olde
 - A failed private read no longer falls back to the public package. It answers `503` when the private registry is unavailable and `502` when its reply is unusable ([Why private reads behave differently](@/docs/private-reads.md)).
 - A listing whose every version is refused answers `404`, where it was `403`. A refused download still answers `403`.
 - `limits.maxVersionCount` no longer bounds served npm and PyPI listings ([Upgrade existing limits and admission pins](@/docs/operations.md#upgrade-existing-limits-and-admission-pins)).
+
+**To go back to 0.3.3**
+
+Turn off the Cargo and RubyGems mounts, and let the new workers finish their jobs or clear them, because 0.3.3 knows neither ecosystem's jobs. Start 0.3.3 with the settings it had. It refuses the keys that 0.4.0 added, such as `dredger.withdrawalCheckInterval` and a PyPI publication `uploadUrl`, whose address goes back into `url`.
 
 ## 0.3.1, 0.3.2 and 0.3.3 {#v0-3-patches}
 
@@ -92,20 +98,24 @@ Update every worker before you enable a Cargo or RubyGems mount, because an olde
 - Rename `publicationAllow` to `firstParty`. These names now read only from the private registry, so a name it lacks answers `404` and never comes from the public one. The boot refuses first-party names on a mount with no `privateUpstream` ([First-party namespaces](@/docs/configuration.md#first-party-namespaces)).
 - Remove `divergencePolicy`. `warn` still loads and does nothing, and `fail-closed` refuses.
 - Set `advisories.url` when a `DenyIfCve` or `DenyIfEpss` rule is active, or remove the rule. The boot refuses it without a store.
+- Look for public npm packages that run install scripts. The new default rule `deny-scripts` refuses them, and copies you already hold keep serving. To keep admitting one, add an `AllowByIdentity` rule at a precedence above 300, or turn the rule off under `mounts.npm.rules`.
+- Remove a `publicUpstream` that names the same registry as the mount's `privateUpstream`, and use one tag for a registry that two endpoints share. The boot refuses both.
 - State `onUnavailable` and `remainingAdvisories` on an `AllowIfRemediatesCve` rule of your own ([The remediation fast lane](@/docs/configuration.md#the-remediation-fast-lane)).
 - Give every role that reads a CodeArtifact `privateUpstream` the grant `codeartifact:DescribeRepository`, on that repository and on each repository upstream of it. The boot refuses a private repository that draws on a public registry.
+- Give Pilot the same mounts as the proxy. It now compiles one file for each enabled mount, and refuses to boot when it has a store and no mount.
 - Give Pilot `s3:GetObject` and `s3:ListBucket` on its prefix beside `s3:PutObject`. The object store must enforce `If-Match` and `If-None-Match` on writes.
 
 **Order**
 
 1. Run the new Pilot first. It publishes schema 5 under new names, such as `npm-osv-schema5.db`. New consumers never read an older file, and older consumers keep reading theirs.
 2. Update every worker, and stop the old ones. A new worker reads both job schemas, and an old one cannot read schema 2.
-3. Update the proxies, which write schema 2 jobs.
+3. Update the proxies, which write schema 2 jobs. A proxy with an embedded worker does both, so stop every old one before you start a new one on the same queue.
 
 **What changes**
 
-- The npm mount refuses versions that run install scripts, by the default rule `deny-scripts`. Copies you already hold keep serving.
-- With an advisory store set, two more default rules start: `deny-known-malicious` and `remediation-fast-track`. A mount is then not ready until its first advisory file arrives, and refuses public versions once that file is too old ([What happens when advisory data is missing](@/docs/advisory-behaviour.md)).
+- With an advisory store set, the default rule `deny-known-malicious` starts. `remediation-fast-track` can now admit a version that fixes some of its advisories and not all.
+- Both rules refuse while advisory data is unavailable. A mount with a store is not ready until its first advisory file arrives, and refuses public versions once that file is too old ([What happens when advisory data is missing](@/docs/advisory-behaviour.md)).
+- `DenyIfEpss` passes an advisory that has no score, where it refused one. Add `DenyIfCve` to cover those.
 - Listings are compressed when the client accepts gzip. Turn that off with `server.metadataGzip` if your load balancer already compresses.
 
 **To go back to 0.2.0**
@@ -114,4 +124,4 @@ Stop the new proxies, and let the new workers finish the queue or clear it. Olde
 
 ## 0.2.0 {#v0-2-0}
 
-The boot refuses a `mirrorTarget` or `publicationTarget` that names a public registry, or an endpoint of another mount.
+The boot refuses a `mirrorTarget` or `publicationTarget` on the host of a public upstream, and a `publicationTarget` that is another mount's endpoint.

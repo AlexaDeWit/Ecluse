@@ -78,14 +78,14 @@ spec = describe "decodeDocument" $ do
         mountKeysOf [] (Just "{\"rules\":{\"min-age\":{\"ageSeconds\":1209600}}}") `shouldReturn` []
 
     it "names the mount and the key of a value it refuses" $
-        loadConfig [] (Just "{\"mounts\":{\"npm\":{\"tarballHost\":[]}}}")
-            `shouldSatisfy` decodeErrorMentions "$.mounts.npm.tarballHost"
+        loadConfig [] (Just "{\"mounts\":{\"npm\":{\"maxRequestBytes\":[]}}}")
+            `shouldSatisfy` decodeErrorMentions "$.mounts.npm.maxRequestBytes"
 
-    for_ ["", "  ", "line\r", "two\nlines"] $ \secret ->
+    for_ ["", "  ", "hunter2\r", "hunter2\nmore"] $ \secret ->
         it ("refuses the credential " <> show secret <> " by its key, without quoting it") $ do
             let outcome = loadConfig [("ECLUSE_SERVER__AUTH_TOKEN", secret)] Nothing
             outcome `shouldSatisfy` decodeErrorMentions "server.authToken must be a credential on one line"
-            outcome `shouldSatisfy` not . decodeErrorMentions "line\\r"
+            outcome `shouldSatisfy` not . decodeErrorMentions "hunter2"
 
     it "rejects an unparseable JSON body" $
         loadConfig [] (Just "{not json") `shouldSatisfy` isLeft

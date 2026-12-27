@@ -93,7 +93,7 @@ import Ecluse.Core.Rules.Types (
     PrecededRule (prRule, ruleReach),
     Rule (AllowIfRemediatesCve),
     RuleReach (AdmissionAndRevocation, ReachUnstated),
-    readsAdvisories,
+    deniesOnAdvisories,
     ruleType,
  )
 import Ecluse.Core.Security (
@@ -259,7 +259,7 @@ vetAdvisoryCadence config =
 
     outlived (eco, mount) = do
         let maxAge = maxAdvisoryAge (mountAdvisoryAge advisories mount)
-        guard (advisorySourced (configApp config) && any (readsAdvisories . prRule) (mountPolicy mount))
+        guard (advisorySourced (configApp config) && any (deniesOnAdvisories . prRule) (mountPolicy mount))
         guard (interval >= maxAge)
         pure (eco, maxAge)
 

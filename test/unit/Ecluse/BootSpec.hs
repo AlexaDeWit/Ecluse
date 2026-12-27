@@ -220,6 +220,10 @@ spec = sequential $ do
                         message `shouldSatisfy` T.isInfixOf (T.pack dir)
                         message `shouldSatisfy` T.isInfixOf "cannot be read"
 
+        it "accepts a document that merges an anchor and overrides one of its keys" $
+            withDocument "rules:\n  a: &off {enabled: false, precedence: 1}\n  b:\n    <<: *off\n    precedence: 2\n" $ \path ->
+                readConfigDocument [("ECLUSE_CONFIG", path)] >>= (`shouldSatisfy` isRight)
+
         it "refuses a document that writes a key twice, naming each by its path" $
             withDocument "rules:\n  a: {enabled: false}\nmounts:\n  npm:\n    enabled: true\n    enabled: false\nrules:\n  b: {enabled: false}\n" $ \path -> do
                 outcome <- readConfigDocument [("ECLUSE_CONFIG", path)]

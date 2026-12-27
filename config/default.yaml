@@ -3,8 +3,9 @@
 # document < environment. ECLUSE_CACHE__TTL spells cache.ttl. A commented key is
 # INACTIVE: it documents the schema, and names the computed or derived default that
 # applies while it stays unset. Put secrets in environment variables, never here. An
-# integer key takes a positive integer unless its comment says otherwise. Write each key
-# once: a document that repeats one in the same block refuses the boot.
+# integer key takes a positive integer unless its comment says otherwise, in plain digits
+# without quotes. Write each key once: a document that repeats one in the same block
+# refuses the boot.
 #
 # The loader owns the whole ECLUSE_ prefix: every ECLUSE_* variable is read as a key of
 # this schema, and one that names no key aborts the boot. Two families are consumed
@@ -356,9 +357,9 @@ dredger:
   # accountWrites, tokenReads, or storeRequests. `requestWeights` scale what one request
   # costs, keyed by listingPage, versionPage, manifestRead, deleteBatch, permissionRead,
   # cursorRead, or cursorWrite. A quota or a weight that no request of the store draws on
-  # changes nothing: a verdaccio store draws on storeRequests alone. An entry naming a store no mount declares warns at boot and paces
-  # nothing. Two entries that give one `scope` different quotas or weights refuse the
-  # boot, naming both.
+  # changes nothing: a verdaccio store draws on storeRequests alone. An entry naming a
+  # store no mount declares warns at boot and paces nothing. Two entries that give one
+  # `scope` different quotas or weights refuse the boot, naming both.
   # quotaOverrides:
   #   https://verdaccio.example.com/:
   #     quotas:
@@ -784,7 +785,8 @@ rules:
   # Opt-in identity pin, absent from this shipped policy. It admits one package, or one
   # package@version, past the quarantine. `identity` is one whole name, or a name and a
   # version joined by an @: no prefix, glob, or range. A PyPI or Cargo name matches in any
-  # spelling its registry treats as the same, and a PyPI version in any PEP 440 spelling.
+  # spelling its registry treats as the same, as does a version: any PEP 440 spelling on
+  # PyPI, and with or without build metadata on Cargo.
   # Everywhere else each character counts.
   # At precedence 250 it overrides the scored DenyIfCve and DenyIfEpss rules.
   # It stays below DenyIfKnownMalicious, DenyIfYanked, DenyIfDeprecated,

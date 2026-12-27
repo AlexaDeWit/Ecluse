@@ -143,7 +143,7 @@ rulePolicySpec = describe "rulePolicySpec" $ do
             resolveJson "{\"rules\":{\"pinned-fix\":{\"type\":\"AllowByIdentity\"}}}"
                 `shouldBe` Left [MalformedRule "pinned-fix" "\"AllowByIdentity\" requires \"identity\""]
 
-        for_ ["", " ", "left pad", "left-pad@", "left-pad@1.0 "] $ \ident ->
+        for_ ["", " ", "@", "left pad", "left-pad@", "left-pad@1.0 ", "left-pad@^1.0", "pyyaml==6.0"] $ \ident ->
             it ("refuses the identity " <> show ident <> ", which no package can carry") $
                 resolveJson ("{\"rules\":{\"revoked\":{\"type\":\"DenyByIdentity\",\"identity\":\"" <> ident <> "\"}}}")
                     `shouldBe` Left [MalformedRule "revoked" ("\"identity\" must be a package name, or a name and a version joined by @, not \"" <> decodeUtf8 ident <> "\"")]

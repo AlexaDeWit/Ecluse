@@ -39,10 +39,13 @@ A derived image lets you deploy the same configuration with every role. Copy the
 
 ```dockerfile
 FROM ghcr.io/alexadewit/ecluse:0.4.0
+ENV LANG=C.UTF-8
 COPY --chown=65532:65532 config.yaml /etc/ecluse/config.yaml
 ```
 
 Pin the base image by its verified release digest for production. Build and publish the derived image through your normal pipeline.
+
+Version 0.4.0 and older need the `LANG` line to read accented letters in an environment variable.
 
 Keep the base image's entrypoint and non-root user. Set the role as the container arguments. The same image can run `proxy`, `mirror`, `pilot`, or `dredger`.
 

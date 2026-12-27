@@ -256,7 +256,7 @@ parseQuotaOverrides km = Map.fromList <$> traverse parseQuotaOverrideEntry (KeyM
 
 parseQuotaOverrideEntry :: (Key.Key, Value) -> Parser (Text, QuotaOverride)
 parseQuotaOverrideEntry (k, v) =
-    (Key.toText k,) <$> withObject "QuotaOverride" (decodeBareGroup entryPath (quotaOverrideDecoder entryPath)) v
+    (Key.toText k,) <$> withObject "QuotaOverride" (decodeBareGroup entryPath (quotaOverrideDecoder entryPath)) v <?> Key k
   where
     entryPath = "dredger.quotaOverrides." <> Key.toString k
 

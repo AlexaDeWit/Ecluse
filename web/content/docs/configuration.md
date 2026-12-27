@@ -583,11 +583,12 @@ the ecosystem:
 | Ecosystem | Name | Version |
 | --- | --- | --- |
 | PyPI | Any spelling that PEP 503 treats as one name, such as `PyYAML` and `pyyaml` | Any PEP 440 spelling, such as `1.0.0` and `1` |
-| Cargo | Any case, with `-` and `_` alike | As published |
+| Cargo | Any case, with `-` and `_` alike | As published, with or without the build metadata after `+` |
 | npm, RubyGems | As published | As published |
 
-An `identity` or a `scope` that is empty or holds a space refuses the boot, because it could never
-match.
+Version 0.4.0 and older match only the spelling that the registry's own index uses, so write a Python
+name in lower case with `-`, and `1.0.0` as `1`. An `identity` or a `scope` that no package can carry,
+such as an empty one or `pyyaml==6.0`, refuses the boot.
 
 Precedence defaults per type, and an integer `precedence` overrides it. The policy below patches
 `min-age`, suppresses the fast-track, and adds named rules:

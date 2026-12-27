@@ -291,7 +291,7 @@ patchRuleValue name entry rule =
 -- read here, because a shared rule can name a package that only one mount's ecosystem spells.
 validateIdentity :: Text -> Text -> Either [PolicyError] Text
 validateIdentity name raw
-    | any unmatchable (package : maybeToList version) = Left [MalformedRule name ("\"identity\" must be a package name, or a name and a version joined by @, not " <> quote raw)]
+    | raw == "@" || any unmatchable (package : maybeToList version) = Left [MalformedRule name ("\"identity\" must be a package name, or a name and a version joined by @, not " <> quote raw)]
     | otherwise = Right raw
   where
     (package, version) = splitIdentity raw
@@ -303,9 +303,9 @@ validateScope name raw
   where
     scope = mkScope raw
 
--- Empty, or holding a character that no package name, scope or version carries.
+-- Empty, or holding a character that no package name, scope or version carries, such as a range's.
 unmatchable :: Text -> Bool
-unmatchable part = T.null part || T.any (\c -> isSpace c || isControl c) part
+unmatchable part = T.null part || T.any (\c -> isSpace c || isControl c || c `elem` ("=<>^,;" :: String)) part
 
 -- A publish-age threshold: a non-negative number of seconds.
 validateAgeSeconds :: Text -> Integer -> Either [PolicyError] NominalDiffTime
