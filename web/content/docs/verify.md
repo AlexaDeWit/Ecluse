@@ -24,6 +24,8 @@ Readiness does not prove that every repository operation works. After the first 
 
 ## Check an allowed and a denied request {#policy}
 
+Set `ECLUSE_OBSERVABILITY__LOG_LEVEL=debug` for these checks and restore `info` afterwards. At `info`, a served package writes no log line.
+
 From a disposable project, install a known older package with fresh client state. Confirm the request appears in proxy logs.
 
 In a trial deployment, add an explicit deny for that exact version:

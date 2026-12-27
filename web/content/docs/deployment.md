@@ -280,11 +280,10 @@ names exact object keys must name these keys. The artifact stores canonical pack
 names for PyPI) and canonical version bounds and points. A consumer rejects an artifact from any other epoch and waits for its first
 compatible sync. Nothing rewrites an old artifact.
 
-**Epoch 5 rollout.** Run the new Pilot to rebuild and publish `npm-osv-schema5.db` and each other
-enabled ecosystem's artifact before rolling out consumers. Epoch 4 files are incompatible even
-when their tables have the same columns. New consumers select only epoch 5 keys and never migrate
-or alias an old artifact. Old consumers continue selecting epoch 4 during a mixed rollout. If
-an epoch 5 artifact is absent, the existing first-sync, readiness and alarm behaviour applies.
+**A new schema.** New consumers read only the new keys, and old consumers keep reading the old ones.
+Run the new Pilot first, so that the new artifacts exist before a consumer needs them
+([Upgrade notes](@/docs/upgrade.md#v0-3-0)). If one is absent, the first-sync, readiness and alarm
+behaviour applies.
 
 Each enabled mount reads its own ecosystem's artifact under the `advisories.url` prefix:
 `pypi-osv-schema5.db` for `pypi`, `cargo-osv-schema5.db` for `cargo` and `rubygems-osv-schema5.db`

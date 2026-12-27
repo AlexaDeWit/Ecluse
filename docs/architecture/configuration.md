@@ -447,7 +447,8 @@ not-ready until its first artifact syncs.
 ### Validation: fail fast, reject the unknown
 
 Écluse validates the whole config at startup and refuses to start on any problem, never running in
-a degraded state. It aggregates the errors, so one run reports every issue. An unknown name is an
+a degraded state. Decoding stops at the first value it cannot read and names its path. Once every
+value decodes, the policy and boot checks report all their errors together. An unknown name is an
 error, not a silent skip:
 
 - Écluse rejects an unknown rule `type`, and an unknown field or key. An operator authors the

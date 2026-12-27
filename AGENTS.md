@@ -43,6 +43,8 @@ durable memory: load detailed guidance only when the task needs it. See
 - Update the Project structure table in `README.md` when a change adds a top-level area or moves a
   responsibility between areas. A module's own purpose belongs in its Haddock header, not in the
   README.
+- A change an operator must act on, or would notice after an update, adds its line to the
+  next-release section of [`web/content/docs/upgrade.md`](web/content/docs/upgrade.md).
 
 ## Implementation coordination
 
