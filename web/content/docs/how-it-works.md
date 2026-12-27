@@ -166,7 +166,7 @@ external-dependency deny sit above every allow by default.
 | `min-age` | Allow | Yes | Admits a public version older than seven days: the quarantine |
 | `remediation-fast-track` | Allow | With an advisory source | Admits a version a synced advisory names as the exact fix for a vulnerability. A fix that another advisory still affects passes only when that advisory's stored scores sit inside the limits. Refuses while advisory evidence is unavailable |
 | `AllowScope` | Allow | No | Allow-lists every package under a scope you name |
-| `AllowByIdentity` | Allow | No | Pins a package or a `package@version` by exact name |
+| `AllowByIdentity` | Allow | No | Pins a package or a `package@version` that you name in full |
 | `DenyByIdentity` | Deny | No | Revokes a package or version |
 | `DenyInstallTimeExecution` | Deny | npm only | `deny-scripts` denies npm install scripts at admission, leaving stored copies in place |
 | `DenyExternalDependencies` | Deny | npm and Cargo | `deny-external-dependencies` denies, at admission, a public npm version whose installable dependency names a git source, a remote tarball URL or an unsupported scheme such as `jsr:`, which a client would fetch past Écluse. On Cargo it denies a public crate whose dependency names a registry other than crates.io. Stored copies stay |

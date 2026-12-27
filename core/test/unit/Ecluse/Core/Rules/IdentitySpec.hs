@@ -27,6 +27,7 @@ spec = do
         $ for_
             [ (PyPI, Nothing, "PyYAML", "6.0.1", ["PyYAML", "pyyaml", "PyYAML@6.0.1", "pyyaml@6.0.1.0"], ["pyyaml@6.0.2", "yaml"])
             , (PyPI, Nothing, "typing_extensions", "4.12.0", ["typing-extensions", "Typing.Extensions@4.12"], ["typingextensions"])
+            , (PyPI, Nothing, "torch", "1!2.0.0+cu121", ["torch@1!2+cu121"], ["torch@1!2.0.0", "torch@2.0.0+cu121", "torch@1!2.0.0.post1+cu121"])
             , (Cargo, Nothing, "serde_json", "1.0.0", ["serde_json@1.0.0", "Serde-JSON"], ["serde_json@1.0", "serde"])
             , (Cargo, Nothing, "openssl-src", "300.0.0+3.0.0", ["openssl-src@300.0.0+3.0.0", "openssl-src@300.0.0"], ["openssl-src@300.0.1"])
             , (RubyGems, Nothing, "rack", "3.0.0", ["rack", "rack@3.0.0"], ["Rack", "rack@3.0"])
