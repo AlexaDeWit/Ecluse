@@ -791,26 +791,24 @@ canonicalMetadataSpec = describe "native PyPI versions and canonical metadata" $
 nativeIdentitySpec :: Spec
 nativeIdentitySpec = describe "native PyPI identity with and without metadata" $
     for_ [False, True] $ \hasMetadata ->
-        for_ ["requests@1.0.0", "requests@1"] $ \identityText -> do
-            it ("keeps exact identity denials, metadata=" <> show hasMetadata <> ", identity=" <> toString identityText) $ do
+        for_ [("requests@1.0.0", True), ("requests@1", True), ("requests@1.0.1", False)] $ \(identityText, named) -> do
+            it ("deletes only the release an identity deny names, metadata=" <> show hasMetadata <> ", identity=" <> toString identityText) $ do
                 storedManifest <- if hasMetadata then Just <$> yankedPyPIManifest "1.0.0" else pure Nothing
                 let nativeVersion = pypiVersion "1.0.0"
-                    removed = identityText == "requests@1.0.0"
                 (recorded, remaining) <- revocationStep inertRuleDeps [atDefaultPrecedence (DenyByIdentity identityText)] requestsName nativeVersion storedManifest
-                recResults recorded `shouldReturn` [SweepExamined, if removed then SweepDeleted else SweepKept]
-                remaining `shouldBe` [nativeVersion | not removed]
+                recResults recorded `shouldReturn` [SweepExamined, if named then SweepDeleted else SweepKept]
+                remaining `shouldBe` [nativeVersion | not named]
 
-            it ("keeps exact identity allow overrides, metadata=" <> show hasMetadata <> ", identity=" <> toString identityText) $ do
+            it ("keeps only the release an identity allow names, metadata=" <> show hasMetadata <> ", identity=" <> toString identityText) $ do
                 storedManifest <- if hasMetadata then Just <$> yankedPyPIManifest "1.0.0" else pure Nothing
                 let nativeVersion = pypiVersion "1.0.0"
-                    kept = identityText == "requests@1.0.0"
                     policy =
                         [ PrecededRule 1000 AdmissionAndRevocation (AllowByIdentity identityText)
                         , atDefaultPrecedence (DenyByIdentity "requests")
                         ]
                 (recorded, remaining) <- revocationStep inertRuleDeps policy requestsName nativeVersion storedManifest
-                recResults recorded `shouldReturn` [SweepExamined, if kept then SweepKept else SweepDeleted]
-                remaining `shouldBe` [nativeVersion | kept]
+                recResults recorded `shouldReturn` [SweepExamined, if named then SweepKept else SweepDeleted]
+                remaining `shouldBe` [nativeVersion | named]
 
 -- A remediation allow is no deletion authority: whatever its choices, rank, and source, it never
 -- condemns a version the denies would keep.

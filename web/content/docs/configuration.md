@@ -586,8 +586,9 @@ the ecosystem:
 | Cargo | Any case, with `-` and `_` alike | As published. Build metadata after `+` is ignored |
 | npm, RubyGems | As published | As published |
 
-Version 0.4.0 and older match one spelling only. Write a Python name in lower case with `-`, a Python
-`1.0.0` as `1`, and a Cargo name as published. An `identity` or a `scope` that no package can carry,
+Version 0.4.0 and older match one spelling only. Write a Python name in lower case with `-`, and a
+Cargo name as published. For a Python version write two rules, such as one for `1` and one for
+`1.0.0`, because the proxy compares the first and the Dredger the second. An `identity` or a `scope` that no package can carry,
 such as an empty one or `pyyaml==6.0`, refuses the boot.
 
 Precedence defaults per type, and an integer `precedence` overrides it. The policy below patches
