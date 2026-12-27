@@ -17,13 +17,13 @@ import Data.Set qualified as Set
 import Ecluse.Core.Cve (CveLookup (cveCoveredNames))
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.Adapter.Capability (ProjectName)
-import Ecluse.Core.Rules.Identity (splitIdentity)
+import Ecluse.Core.Rules.Identity (identityNameKey, splitIdentity)
 import Ecluse.Core.Rules.Types (Rule (DenyByIdentity))
 
 {- | Canonical names let the artifact and store use different display spellings.
-The ecosystem parser preserves their shared identity.
+The ecosystem parser preserves their shared identity. A denied name is held by the key the rule compares.
 -}
-newtype CandidateSet = CandidateSet (Set PackageName)
+data CandidateSet = CandidateSet {covered :: Set PackageName, denied :: Set Text}
     deriving stock (Eq, Show)
 
 {- | Every name a pinned lookup covers, plus the identity-denied names.
@@ -31,8 +31,12 @@ Later rule evaluations acquire their own lookups and can use a newer generation.
 -}
 candidateSet :: ProjectName -> [Rule] -> Maybe CveLookup -> IO CandidateSet
 candidateSet project rules mLookup = do
-    covered <- maybe (pure []) cveCoveredNames mLookup
-    pure (CandidateSet (Set.fromList (mapMaybe project covered <> identityDenyNames project rules)))
+    advised <- maybe (pure []) cveCoveredNames mLookup
+    pure
+        CandidateSet
+            { covered = Set.fromList (mapMaybe project advised)
+            , denied = Set.fromList (map identityNameKey (identityDenyNames project rules))
+            }
 
 -- | The package names a rule set's identity denies pin, whether a deny spells @name@ or @name\@version@.
 identityDenyNames :: ProjectName -> [Rule] -> [PackageName]
@@ -40,4 +44,4 @@ identityDenyNames project rules = mapMaybe (project . fst . splitIdentity) [iden
 
 -- | Whether a name the store listed is one this cycle decides.
 inCandidates :: CandidateSet -> PackageName -> Bool
-inCandidates (CandidateSet names) = (`Set.member` names)
+inCandidates candidates name = Set.member name (covered candidates) || Set.member (identityNameKey name) (denied candidates)

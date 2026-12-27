@@ -12,11 +12,13 @@ import Test.Hspec
 
 import Ecluse.Core.Cve (AdvisoryRange (..), CveLookup)
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
-import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, PyPI))
 import Ecluse.Core.Osv.Types (UpperBound (FixedBefore))
 import Ecluse.Core.Package (PackageName, mkPackageName)
 import Ecluse.Core.Registry.Adapter (adapterProjectName)
 import Ecluse.Core.Registry.Adapter.Capability (ProjectName)
+import Ecluse.Core.Registry.Cargo.Adapter (cargoAdapter)
+import Ecluse.Core.Registry.Cargo.Metadata (cargoChargeFactors)
 import Ecluse.Core.Registry.Npm.Adapter (npmAdapter)
 import Ecluse.Core.Registry.PyPI.Adapter (pypiAdapter)
 import Ecluse.Core.Registry.Sweep.Candidates (candidateSet, identityDenyNames, inCandidates)
@@ -82,6 +84,10 @@ intersectionSpec = describe "candidateSet" $ do
     it "carries a name no advisory covers only when a deny pins it" $ do
         candidates <- candidateSet project [DenyByIdentity "lodash@4.17.0"] (Just (coveringLookup ["left-pad"]))
         map (inCandidates candidates) [unscopedNpm "lodash", unscopedNpm "underscore"] `shouldBe` [True, False]
+
+    it "carries a crate whose deny swaps its hyphen and underscore, as the rule matches it" $ do
+        candidates <- candidateSet (adapterProjectName (cargoAdapter cargoChargeFactors)) [DenyByIdentity "Serde-JSON@1.0.0"] Nothing
+        map (inCandidates candidates . mkPackageName Cargo Nothing) ["serde_json", "serde"] `shouldBe` [True, False]
 
     it "intersects a differently spelled advisory name, because both sides are canonicalised" $ do
         -- OSV records a scoped name inline and a store lists it the same way, but the parser is
