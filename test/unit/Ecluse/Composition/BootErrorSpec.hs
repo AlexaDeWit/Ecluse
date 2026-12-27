@@ -11,7 +11,7 @@ import Test.Hspec
 import UnliftIO.Exception (throwIO)
 
 import Ecluse.Composition.BootError (
-    Advisory (DredgerQuotaOverrideUnmatched, MirrorTargetOnOwnPublicationTarget, MirrorTargetOnPrivateUpstream, PrivateUpstreamUndecided, RemediationSkipsWithoutStore),
+    Advisory (AdvisoriesExpireBetweenCompiles, DredgerQuotaOverrideUnmatched, MirrorTargetOnOwnPublicationTarget, MirrorTargetOnPrivateUpstream, PrivateUpstreamUndecided, RemediationSkipsWithoutStore),
     BootError (..),
     StoreMaintenanceReason (ClientBuildFailed, NoControlPlane),
     refuseOnThrow,
@@ -280,5 +280,9 @@ renderAdvisorySpec = describe "renderAdvisory" $ do
     it "names the mount whose remediation rule skips without a store, and what that costs" $
         advisoryBytes (RemediationSkipsWithoutStore PyPI)
             `shouldBe` "mount \"pypi\" enables AllowIfRemediatesCve with onUnavailable: skip, but ECLUSE_ADVISORIES__URL (advisories.url) is unset: the rule admits no fix, and every admitted artifact logs a skipped remediation check. Set the advisory store, or disable the rule"
+
+    it "gives both durations of a compile interval that outlasts the advisories" $
+        renderAdvisory (AdvisoriesExpireBetweenCompiles Npm 259200 172800)
+            `shouldSatisfy` T.isInfixOf "is 3 days, and this mount stops trusting an advisory push after 2 days"
   where
     advisoryBytes = TE.encodeUtf8 . renderAdvisory

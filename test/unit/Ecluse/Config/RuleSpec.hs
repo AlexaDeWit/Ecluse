@@ -143,6 +143,16 @@ rulePolicySpec = describe "rulePolicySpec" $ do
             resolveJson "{\"rules\":{\"pinned-fix\":{\"type\":\"AllowByIdentity\"}}}"
                 `shouldBe` Left [MalformedRule "pinned-fix" "\"AllowByIdentity\" requires \"identity\""]
 
+        for_ ["", " ", "@", "left pad", "left-pad@", "left-pad@1.0 ", "left-pad@^1.0", "left-pad@~1.3.0", "left-pad@*", "pyyaml==6.0"] $ \ident ->
+            it ("refuses the identity " <> show ident <> ", which no package can carry") $
+                resolveJson ("{\"rules\":{\"revoked\":{\"type\":\"DenyByIdentity\",\"identity\":\"" <> ident <> "\"}}}")
+                    `shouldBe` Left [MalformedRule "revoked" ("\"identity\" must be a package name, or a name and a version joined by @, not \"" <> decodeUtf8 ident <> "\"")]
+
+        for_ ["", "@", "my org"] $ \scope ->
+            it ("refuses the scope " <> show scope <> ", which no package can carry") $
+                resolveJson ("{\"rules\":{\"ours\":{\"type\":\"AllowScope\",\"scope\":\"" <> scope <> "\"}}}")
+                    `shouldBe` Left [MalformedRule "ours" ("\"scope\" must be an npm scope, not \"" <> decodeUtf8 scope <> "\"")]
+
     describe "DenyIfKnownMalicious validation" $
         it "rejects malformed unavailable handling on a manual rule declaration" $
             resolveJson "{\"rules\":{\"manual-mal\":{\"type\":\"DenyIfKnownMalicious\",\"onUnavailable\":\"maybe\"}}}"

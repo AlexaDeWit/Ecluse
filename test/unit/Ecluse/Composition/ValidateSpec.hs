@@ -12,7 +12,7 @@ import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
 import Ecluse.Composition.BootError (
-    Advisory (RemediationSkipsWithoutStore),
+    Advisory (AdvisoriesExpireBetweenCompiles, RemediationSkipsWithoutStore),
     BootError (
         AdvisoryDenyWithoutStore,
         DredgerChunkPauseBeneathFloor,
@@ -504,6 +504,11 @@ advisoryStoreSpec = describe "vetBoot -- an advisory deny with no advisory store
     it "advises nothing for a skipping remediation rule once a store is configured" $ do
         config <- expectConfig (withAdvisoryStore (denyingWith "AllowIfRemediatesCve" "skip" staticEnvVars)) Nothing
         fst (runVet MirrorWriter (vetBoot config)) `shouldSatisfy` notElem (RemediationSkipsWithoutStore Npm)
+
+    for_ [(518400, True), (518399, False)] $ \(interval :: Int, advised) ->
+        it ("says whether a compile every " <> show interval <> " seconds outlasts the default maximum age") $ do
+            config <- expectConfig (overrideEnv "ECLUSE_ADVISORIES__COMPILE_INTERVAL" (show interval) (withAdvisoryStore staticEnvVars)) Nothing
+            (AdvisoriesExpireBetweenCompiles Npm 518400 518400 `elem` fst (runVet MirrorWriter (vetBoot config))) `shouldBe` advised
 
 privatePublicationSpec :: Spec
 privatePublicationSpec = describe "vetBoot private upstream and publication target collision" $ do

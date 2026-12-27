@@ -62,11 +62,11 @@ import Ecluse.Core.Rules.Effectful (
     runResilient,
  )
 import Ecluse.Core.Rules.Freshness (AdvisoryFreshness (AdvisoryAging, AdvisoryFresh, AdvisoryStale, AdvisoryUndated))
+import Ecluse.Core.Rules.Identity (identityMatcher)
 import Ecluse.Core.Rules.Outage (SourceHealth (..), SourceReporter (..), noSourceReporter)
 import Ecluse.Core.Rules.Remediation (remediationVerdict)
 import Ecluse.Core.Rules.Types
 import Ecluse.Core.Text (displayExceptionT)
-import Ecluse.Core.Version (renderVersion)
 
 -- | One ecosystem's boot-bound rule capabilities: its advisory database and the rules' observers.
 data RuleDeps = RuleDeps
@@ -146,14 +146,8 @@ verdictSource = \case
         Known DependencySourcesUnknown -> NoDecision DependencySourcesUndetermined
     DenyIfYanked -> availabilityVerdict Yanked VersionYanked VersionNotYanked
     DenyIfDeprecated -> availabilityVerdict Deprecated VersionDeprecated VersionNotDeprecated
-    DenyByIdentity ident -> FromEvidence $ \_ ev ->
-        if matchesIdentity ident ev
-            then Deny Nothing (IdentityRevoked ident)
-            else NoDecision (IdentityNotRevoked ident)
-    AllowByIdentity ident -> FromEvidence $ \_ ev ->
-        if matchesIdentity ident ev
-            then Allow (IdentityAllowListed ident)
-            else NoDecision (IdentityNotAllowListed ident)
+    DenyByIdentity ident -> identityVerdict ident (Deny Nothing (IdentityRevoked ident)) (IdentityNotRevoked ident)
+    AllowByIdentity ident -> identityVerdict ident (Allow (IdentityAllowListed ident)) (IdentityNotAllowListed ident)
     -- The remediation allow's one choice governs every unavailability, an expired push included.
     AllowIfRemediatesCve params ->
         let alignment = aircOnUnavailable params
@@ -179,6 +173,13 @@ availabilityVerdict flag denied absent = FromEvidence $ \_ ev -> case evAvailabi
     Known actual
         | actual == flag -> Deny Nothing denied
         | otherwise -> NoDecision absent
+
+-- The matcher is built once for the rule, not for each version.
+identityVerdict :: Text -> RuleVerdict -> Reason -> VerdictSource
+identityVerdict ident matched absent = FromEvidence $ \_ ev ->
+    if isIdentity (evName ev) (evVersion ev) then matched else NoDecision absent
+  where
+    isIdentity = identityMatcher ident
 
 -- The quarantine gives the registry time to yank a malicious publish.
 ageVerdict :: NominalDiffTime -> NominalDiffTime -> RuleVerdict
@@ -216,14 +217,6 @@ affectedVerdict etag affectedReason absentReason advisories
     | otherwise = const absent
   where
     absent = NoDecision absentReason
-
--- The one identity test the by-identity twins share: the exact rendered package
--- name, or the exact package@version.
-matchesIdentity :: Text -> RuleEvidence -> Bool
-matchesIdentity ident ev =
-    let pkgStr = renderPackageName (evName ev)
-        pkgAtVer = pkgStr <> "@" <> renderVersion (evVersion ev)
-     in ident == pkgStr || ident == pkgAtVer
 
 -- | Config obtains evaluators only through 'prepare', never from arbitrary code.
 data PreparedRule = PreparedRule

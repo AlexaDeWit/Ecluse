@@ -380,6 +380,7 @@ library ecluse-core
     Ecluse.Core.Rules
     Ecluse.Core.Rules.Effectful
     Ecluse.Core.Rules.Freshness
+    Ecluse.Core.Rules.Identity
     Ecluse.Core.Rules.Outage
     Ecluse.Core.Rules.Outage.Internal
     Ecluse.Core.Rules.Remediation
@@ -627,6 +628,7 @@ library
     Ecluse.Config.AdvisoryStore
     Ecluse.Config.Ambient
     Ecluse.Config.DefaultConfig
+    Ecluse.Config.Document
     Ecluse.Config.Parser
     Ecluse.Config.Mirror
     Ecluse.Config.QueueTarget
@@ -646,6 +648,7 @@ library
     , crypton                         >=2.2.1 && <2.3
     , cvss                            ^>=0.3
     , yaml                            ^>=0.11
+    , libyaml                         ^>=0.1.4
     , directory                       ^>=1.3
     , exceptions                      ^>=0.10
     , filepath                        ^>=1.5
@@ -1373,6 +1376,7 @@ test-suite ecluse-core-unit
     Ecluse.Core.Registry.WireSupportSpec
     Ecluse.Core.Rules.EffectfulSpec
     Ecluse.Core.Rules.FreshnessSpec
+    Ecluse.Core.Rules.IdentitySpec
     Ecluse.Core.Rules.Outage.InternalSpec
     Ecluse.Core.Rules.OutageSpec
     Ecluse.Core.Rules.RemediationSpec

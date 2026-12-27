@@ -436,7 +436,7 @@ budgetSpec = describe "the request capacity a boot resolves for a store" $ do
         bgScope resolved `shouldBe` mkQuotaScope "verdaccio.example.com:443"
 
     it "takes an operator's declared capacity, matching the URL past case and a trailing slash" $ do
-        let resolved = resolvedBudget (overriding "HTTPS://Verdaccio.Example.com" capacity) verdaccio undeclaredBudget
+        let resolved = resolvedBudget (overriding "HTTPS://Verdaccio.Example.com" capacity) verdaccio protocolCosts
         bgQuotas resolved `shouldBe` Map.singleton StoreRequests 100
         bgOrigin resolved `shouldBe` QuotaDeclared
 

@@ -165,7 +165,7 @@ bundle config set --local mirror.https://rubygems.org https://packages.example.c
 ```
 
 When Bundler does not find this setting, it downloads from rubygems.org without a warning, so check the proxy's logs
-after an install. Two common setups hide it:
+at `debug` level after an install. Two common setups hide it:
 
 - Many Ruby projects list `.bundle` in `.gitignore`. Check that `.bundle/config` holds no credential or personal
   setting, then add it with `git add -f .bundle/config`.

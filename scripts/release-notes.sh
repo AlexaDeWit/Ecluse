@@ -23,6 +23,9 @@ identity="https://github.com/${repo}/.github/workflows/publish.yml@refs/heads/ma
 changelog=$(gh api "repos/$repo/releases/generate-notes" -f tag_name="$tag" --jq '.body' 2>/dev/null || true)
 
 cat <<EOF
+Upgrading? Read the [upgrade notes](https://ecluse-proxy.com/docs/upgrade/) for every release
+between yours and this one.
+
 ## Image
 
 Pin deployments **by digest** (immutable; the tag is just a convenience pointer):

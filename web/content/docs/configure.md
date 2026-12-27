@@ -45,7 +45,7 @@ COPY --chown=65532:65532 config.yaml /etc/ecluse/config.yaml
 
 Pin the base image by its verified release digest for production. Build and publish the derived image through your normal pipeline.
 
-The UTF-8 locale lets configuration output include non-ASCII text. Without it, the configuration check can fail while printing a warning.
+Version 0.4.0 and older need the `LANG` line to read accented letters in an environment variable.
 
 Keep the base image's entrypoint and non-root user. Set the role as the container arguments. The same image can run `proxy`, `mirror`, `pilot`, or `dredger`.
 

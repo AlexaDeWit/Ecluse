@@ -17,7 +17,7 @@ reference = "/docs/"
 
 {{ task_link(path="@/docs/advisory-behaviour.md", title="What happens when advisory data is missing", description="Freshness, skipped checks, partial fixes, and readiness.") }}
 
-{{ task_link(path="@/docs/mirror-behaviour.md", title="When a mirrored version becomes readable", description="Whole-version completion, partial uploads, and public outages.") }}
+{{ task_link(path="@/docs/mirror-behaviour.md", title="When a mirrored version becomes readable", description="Partial copies, their recovery, and public outages.") }}
 
 {{ task_link(path="@/docs/revocation.md", title="Why a denied version is still available", description="Admission versus revocation, retained copies, and policy rollout.") }}
 

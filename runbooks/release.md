@@ -54,6 +54,10 @@ Take the fix first when a `flake.lock` refresh carries it. When a finding does n
 it in the Security tab with the reason, and later releases stop asking about that version. Your `gh` login
 needs to read code scanning alerts, and `task init-release` refuses when it cannot.
 
+Give the [upgrade notes](../web/content/docs/upgrade.md) a section for this version: rename "After
+X.Y.Z" to the new version, and keep its steps in the order an operator does them. Without a section,
+an operator cannot tell a release that needs nothing from one whose notes are missing.
+
 Scope must be final before the tag: the `Tag Integrity` ruleset blocks tag deletion and update
 for everyone, administrators included, so a pushed tag cannot be moved. Decide what merges
 first.
@@ -239,8 +243,7 @@ exposes a credential. Do these in order. Nothing here needs a new release to exi
 
 The warning names a version to use now. That is the newest good one before the fault, unless an
 operator cannot go back to it: read
-[Compatibility changes to check](https://ecluse-proxy.com/docs/operate/#compatibility)
-for the versions in between, and say what has to be undone first.
+the [upgrade notes](https://ecluse-proxy.com/docs/upgrade/) for the versions in between, and say what has to be undone first.
 
 ## 9. Rehearsal
 

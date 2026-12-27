@@ -327,9 +327,9 @@ declares a static publication token.
 The secret-typed variables also accept the container-secret file pattern. Set the `_FILE` form
 (`ECLUSE_SERVER__AUTH_TOKEN_FILE`, `ECLUSE_MOUNTS__NPM__MIRROR_TARGET__VERDACCIO__TOKEN_FILE`,
 `ECLUSE_MOUNTS__NPM__PUBLICATION_TARGET__CODE_ARTIFACT__TOKEN_FILE`) to a file path, and the file's
-contents, with trailing newlines stripped, become the value, so the token never enters the
-environment. Setting both a variable and its `_FILE` form, or naming an unreadable file, is a
-fail-loud boot error.
+contents, with trailing line endings stripped, become the value, so the token never enters the
+environment. Setting both a variable and its `_FILE` form, naming an unreadable file, or supplying a
+secret that is empty or spans lines refuses the boot, and the error never quotes the value.
 
 A registry URL never carries a token either. Écluse refuses an endpoint written with userinfo
 (`https://user:token@host/`), a query string, or a fragment at boot, and the error names the key.
@@ -344,7 +344,8 @@ in full. What Écluse does with a client's own token is under
 
 Écluse validates the configuration in full at startup and refuses to start on any problem. An
 unknown rule type, a bad URL, or an unresolved policy reference all stop the boot, so a
-misconfiguration is a loud, immediate failure rather than a quietly mis-enforced policy.
+misconfiguration is a loud, immediate failure rather than a quietly mis-enforced policy. A document
+that writes one key twice stops it too, because only the last one would count.
 `ecluse check-config` runs the same validation without starting anything, once for every role, so a
 refusal only one command earns prints as a warning naming that command instead of failing the
 check. It decides everything the configuration alone decides and makes no cloud call. The
@@ -576,8 +577,22 @@ The advisory rules carry details the table leaves out:
 Before you enable `DenyIfCve` or `DenyIfEpss`, read
 [Onboarding the advisory denies](@/docs/configuration.md#onboarding-the-advisory-denies).
 
-A `package@version` identity matches the version as Écluse keys it. For PyPI that is the canonical
-PEP 440 spelling, which drops trailing zeros, so the release published as `1.0.0` is written `1`.
+An `identity` names one package, or one `package@version`. How exactly you must spell it depends on
+the ecosystem:
+
+| Ecosystem | Name | Version |
+| --- | --- | --- |
+| PyPI | Any spelling that PEP 503 treats as one name, such as `PyYAML` and `pyyaml` | Any PEP 440 spelling, such as `1.0.0` and `1` |
+| Cargo | Any case, with `-` and `_` alike | As published. Build metadata after `+` is ignored |
+| npm, RubyGems | As published | As published |
+
+An `identity` or a `scope` that no package can carry, such as an empty one or `pyyaml==6.0`, refuses
+the boot.
+
+Version 0.4.0 and older match one spelling only and refuse none. Write a Python name in lower case
+with `-`, and a Cargo name and version as published, with any build metadata. A Python version needs
+two rules, because the proxy compares the canonical form, such as `1`, and the Dredger compares the
+store's own spelling, such as `1.0.0`.
 
 Precedence defaults per type, and an integer `precedence` overrides it. The policy below patches
 `min-age`, suppresses the fast-track, and adds named rules:

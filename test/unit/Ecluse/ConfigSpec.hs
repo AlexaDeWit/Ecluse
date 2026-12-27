@@ -461,6 +461,10 @@ spec = do
             provenance `shouldSatisfy` elem "config: server.helpMessage = ask platform-eng (document)"
             provenance `shouldSatisfy` elem "config: observability.logFormat = json (default)"
 
+        it "names the document as the source of a key that holds a dot of its own" $
+            provenanceOf [] (Just "{\"dredger\":{\"quotaOverrides\":{\"https://store.example.test/\":{\"quotas\":{\"storeRequests\":9}}}}}")
+                >>= (`shouldSatisfy` elem "config: dredger.quotaOverrides.https://store.example.test/.quotas.storeRequests = 9 (document)")
+
         it "names the source path recording and the layer that set it" $ do
             provenanceOf [] Nothing >>= (`shouldSatisfy` elem "config: advisories.recordSourcePath = false (default)")
             provenanceOf [("ECLUSE_ADVISORIES__RECORD_SOURCE_PATH", "true")] Nothing

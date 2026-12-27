@@ -15,6 +15,7 @@ import Ecluse.Composition.Plan (
     BootInputs (BootInputs, biConfig, biDocument, biEnvVars, biFdLimit, biRuntimePlan),
     BootPlan (bpLines, bpWarnings),
     BootReport (brAdvisories, brOutcome, brProvenance),
+    pilotRefusalWarnings,
     resolveBootPlan,
     roleRefusalWarnings,
  )
@@ -65,7 +66,7 @@ runCheckConfig = do
     traverse_ (warn . renderAdvisory) (brAdvisories report)
     -- A configuration one role refuses and another boots is a normal deployment, so the other
     -- roles' refusals report as warnings rather than deciding the exit status.
-    traverse_ warn (roleRefusalWarnings BootWithoutPipeline inputs)
+    traverse_ warn (roleRefusalWarnings BootWithoutPipeline inputs <> pilotRefusalWarnings bootPlan)
     TIO.putStrLn "configuration: valid"
   where
     -- Standard output carries no severity field, so the prefix stands in for the boot's

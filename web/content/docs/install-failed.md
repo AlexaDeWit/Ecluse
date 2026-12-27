@@ -23,7 +23,7 @@ reference = "/docs/operations/"
 | 502 | Whether the private registry answers with a [redirect Écluse does not follow](@/docs/private-reads.md#file-bucket), an unexpected status, or a document Écluse cannot use, such as one for another package or one past its bound. An invalid private reply refuses every package on the mount. When the mount has no private registry, or the private registry answers `404` or a document that admits no version of the package, check the same of the public registry. Écluse reads the public registry anonymously, so a public `401` or `403` answers 502 too. A listing whose every version entry from the registries is malformed, such as a Cargo or RubyGems row with no checksum, answers 502 as well. The proxy's warning log names each dropped entry and its reason. |
 | A first-party package is missing | The private repository and declared names. First-party requests never fall back to public. |
 | The package downloads from a public host | Client overrides, lockfiles, the configured public URL, and the network boundary. |
-| The proxy logs no request | Client caches and registry selection before changing policy. |
+| The proxy logs no request | The log level first: a served request writes a line only at `debug`. Then client caches and registry selection, before you change policy. |
 
 ## Find the request {#request}
 

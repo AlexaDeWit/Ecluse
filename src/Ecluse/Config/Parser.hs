@@ -41,7 +41,7 @@ module Ecluse.Config.Parser (
     parseCodeArtifactDuration,
 ) where
 
-import Data.Aeson (FromJSON, Value (..), parseJSON, (.!=), (.:), (.:?))
+import Data.Aeson (FromJSON, Value (..), parseJSON, (.!=), (.:))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (JSONPathElement (Key), Parser, modifyFailure, (<?>))
@@ -101,12 +101,12 @@ requiredKey k parse = GroupDecoder [k] present
 -- | 'requiredKey' for an optional key: an absent or @null@ one yields 'Nothing'.
 optionalKey :: (FromJSON b) => Key.Key -> (String -> b -> Parser a) -> GroupDecoder (Maybe a)
 optionalKey k parse =
-    GroupDecoder [k] (\input -> readOptionalKey input k >>= traverse (parse (labelOf input k)))
+    GroupDecoder [k] (\input -> (readOptionalKey input k >>= traverse (parse (labelOf input k))) <?> Key k)
 
 -- | 'requiredKey' for an optional key whose absence reads as @fallback@ before @parse@ sees it.
 optionalKeyOr :: (FromJSON b) => Key.Key -> b -> (String -> b -> Parser a) -> GroupDecoder a
 optionalKeyOr k fallback parse =
-    GroupDecoder [k] (\input -> readOptionalKey input k .!= fallback >>= parse (labelOf input k))
+    GroupDecoder [k] (\input -> (readOptionalKey input k .!= fallback >>= parse (labelOf input k)) <?> Key k)
 
 -- | A required key its own 'FromJSON' instance decodes whole, with no further refusal.
 plainKey :: (FromJSON a) => Key.Key -> GroupDecoder a
@@ -171,9 +171,12 @@ writtenTags = \case
 parseAt :: (FromJSON a) => String -> Value -> Parser a
 parseAt label = modifyFailure ((label <> ": ") <>) . parseJSON
 
+-- The caller adds the key to the path, around this read and its own refinement.
 readOptionalKey :: (FromJSON a) => GroupInput -> Key.Key -> Parser (Maybe a)
 readOptionalKey input k =
-    giObject input .:? k >>= traverse (\v -> parseAt (labelOf input k) v <?> Key k)
+    traverse (parseAt (labelOf input k)) (nonNull =<< KeyMap.lookup k (giObject input))
+  where
+    nonNull v = v <$ guard (v /= Null)
 
 labelOf :: GroupInput -> Key.Key -> String
 labelOf input k = giPrefix input <> Key.toString k

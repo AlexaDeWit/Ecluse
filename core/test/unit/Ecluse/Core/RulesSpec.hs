@@ -1261,6 +1261,9 @@ spec = do
         it "AllowByIdentity matches a package@version exactly" $
             evalRule inertRuleDeps ctx (AllowByIdentity "thing@1.0.0") (pkg Nothing 0)
                 >>= (`shouldSatisfy` isAllow)
+        for_ [(DenyByIdentity, isDeny), (AllowByIdentity, isAllow)] $ \(rule, matched) ->
+            it (toString (ruleName (rule "")) <> " matches a PyPI project in another spelling") $
+                evalRule inertRuleDeps ctx (rule "flask.thing@1.0") (pypiPkg 0) >>= (`shouldSatisfy` matched)
         it "AllowByIdentity yields no decision on a non-match" $
             evalRule inertRuleDeps ctx (AllowByIdentity "other") (pkg Nothing 0)
                 >>= (`shouldSatisfy` isNoDecision)

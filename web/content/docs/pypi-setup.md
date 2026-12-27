@@ -108,26 +108,6 @@ Those reads need no new public admission. Project listings still discover public
 These guarantees cover reads through Écluse. Direct repository reads can observe partial uploads.
 The [mirror design](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/architecture/cloud-backends.md#mirror-queue) explains recovery and retries.
 
-## Upgrade the queue schema
+## Upgrade a proxy older than 0.3.0
 
-Schema 2 jobs carry no source URL. Workers resolve current metadata and policy instead.
-Deploy dual-reading workers and the new read visibility support first.
-Stop old workers before deploying schema 2 producers and enabling PyPI mirroring.
-Old workers must not consume schema 2 jobs.
-For rollback, stop producers and drain or quarantine schema 2 messages before reverting workers.
-New workers accept schema 1 jobs but discard their source URLs.
-See the [queue contract](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/architecture/cloud-backends.md#mirror-queue).
-
-## Optional cleanup and evidence limits
-
-PyPI Dredger uses CodeArtifact's inventory and deletion APIs for the mirror and private cache.
-The PyPI adapter supplies no protocol listing or deletion operation for generic registries or Verdaccio.
-Those maintenance configurations refuse startup. They can still serve supported read and write roles.
-Keep the publication repository distinct from both maintained repositories.
-Attach consent independently to each maintained repository and preview before deleting.
-[Dredger](@/docs/dredger.md) owns consent, refill classification, deletion caps, recovery and permissions.
-
-The fixed PyPI E2E suite covers the full ecosystem contract, including whole-version mirrors, companions, publication, Dredger and telemetry.
-Cross-target tests prove wheel selection and installed contents. They do not execute foreign architecture code.
-CodeArtifact adapter tests use deterministic control-plane responses. They do not establish live AWS permissions or service guarantees.
-The [testing contract](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/test-contracts.md#fixed-e2e-entrypoints) records the required independent lower-tier evidence.
+Update every worker and stop the old ones before a new proxy writes jobs, because an old worker cannot read them. The [upgrade notes](@/docs/upgrade.md#v0-3-0) give the order and the way back.
