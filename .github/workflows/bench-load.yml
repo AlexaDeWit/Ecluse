@@ -98,7 +98,7 @@ jobs:
             https://files.pythonhosted.org/packages/py3/p/pip/pip-24.0-py3-none-any.whl \
             https://files.pythonhosted.org/packages/py3/r/requests/requests-2.31.0-py3-none-any.whl \
             https://noaa-ghcn-pds.s3.amazonaws.com/ghcnd-stations.txt
-          for pump in shipped; do
+          for pump in 'grow 32768' 'join 32768' 'join 65536'; do
             EXP_PUMP="$pump" GHCRTS=-T timeout 240 nix develop .#ci --command bin/proxy-exp --exp-probe +RTS -N2 -RTS || echo "@@FAILED $pump"
           done
 

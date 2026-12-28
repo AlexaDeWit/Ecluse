@@ -9,7 +9,7 @@ if [ "$TRANSPORT" != plain ]; then
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost \
     -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout exp-tls/key.pem -out exp-tls/cert.pem 2>/dev/null
   export EXP_TLS="$PWD/exp-tls"
-  ARMS=(main nocheck copy grow32 grow64)
+  ARMS=(main grow32 join32 join64)
 else
   ARMS=(main nocheck copy grow64 read64)
 fi
@@ -20,6 +20,8 @@ run() { # run <label> <arm> <scenarios>
     nocheck) bin=send ;;
     copy) pump=copy ;;
     grow32) pump='grow 32768' ;;
+    join32) pump='join 32768' ;;
+    join64) pump='join 65536' ;;
     grow64) pump='grow 65536' ;;
     grow128) pump='grow 131072' ;;
     timed64) pump='timed 65536 50' ;;

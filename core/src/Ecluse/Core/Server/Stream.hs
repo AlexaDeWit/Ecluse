@@ -169,6 +169,7 @@ pumpBody readChunk write flush = do
             PumpCopy -> copied
             PumpGrow size -> grown size
             PumpGrowTimed size held -> timed size held
+            PumpJoin size -> joined size
   where
     -- Every chunk is copied into the sink's own buffer, which warp makes 16 KiB.
     copied = do
@@ -191,6 +192,16 @@ pumpBody readChunk write flush = do
             now <- getMonotonicTimeNSec
             write (byteStringCopy chunk)
             if now - since > held then flush >> timedRest held now else timedRest held since
+    -- Chunks are held here until they reach the size, then written as one piece.
+    joined size = do
+        piece <- gather size 0 []
+        unless (BS.null piece) (write (byteString piece))
+        when (BS.length piece >= size) (joined size)
+    gather size held chunks
+        | held >= size = pure (BS.concat (reverse chunks))
+        | otherwise = do
+            chunk <- readChunk
+            if BS.null chunk then pure (BS.concat (reverse chunks)) else gather size (held + BS.length chunk) (chunk : chunks)
     rest :: IO ()
     rest = do
         chunk <- readChunk
@@ -199,7 +210,7 @@ pumpBody readChunk write flush = do
             rest
 
 -- Experiment only: which pump this process runs, from EXP_PUMP.
-data ExpPump = PumpShipped | PumpCopy | PumpGrow Int | PumpGrowTimed Int Word64
+data ExpPump = PumpShipped | PumpCopy | PumpGrow Int | PumpGrowTimed Int Word64 | PumpJoin Int
 
 expPump :: ExpPump
 expPump = unsafePerformIO $ do
@@ -208,6 +219,7 @@ expPump = unsafePerformIO $ do
         Just ["copy"] -> PumpCopy
         Just ["grow", size] -> maybe (error "EXP_PUMP") PumpGrow (readMaybe (toString size))
         Just ["timed", size, ms] -> maybe (error "EXP_PUMP") (\(s, m) -> PumpGrowTimed s (m * 1_000_000)) ((,) <$> readMaybe (toString size) <*> readMaybe (toString ms))
+        Just ["join", size] -> maybe (error "EXP_PUMP") PumpJoin (readMaybe (toString size))
         Just ["shipped"] -> PumpShipped
         Nothing -> PumpShipped
         _ -> error "EXP_PUMP"
