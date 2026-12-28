@@ -90,8 +90,8 @@ drip piece count gap = do
         departures <- reverse <$> readIORef sent
         let first' upTo = listToMaybe [at | (total, at) <- arrivals, total >= upTo]
             lags = [at - left | (upTo, left) <- departures, Just at <- [first' upTo]]
-            longest = maximum (0 :| zipWith (-) (drop 1 (map snd arrivals)) (map snd arrivals))
-        say ("DRIP piece " <> show piece <> " every_ms " <> show (round (gap * 1000) :: Int) <> " mean_lag_ms " <> ms (sum lags / fromIntegral (max 1 (length lags))) <> " max_lag_ms " <> ms (maximum (0 :| lags)) <> " longest_silence_ms " <> ms longest <> " first_lag_ms " <> ms (fromMaybe 0 (listToMaybe lags)))
+            longest = highest (zipWith (-) (drop 1 (map snd arrivals)) (map snd arrivals))
+        say ("DRIP piece " <> show piece <> " every_ms " <> show (round (gap * 1000) :: Int) <> " mean_lag_ms " <> ms (sum lags / fromIntegral (max 1 (length lags))) <> " max_lag_ms " <> ms (highest (lags)) <> " longest_silence_ms " <> ms longest <> " first_lag_ms " <> ms (fromMaybe 0 (listToMaybe lags)))
 
 -- 100 kB at once, three seconds of nothing, then the rest: what the client holds during the silence.
 burst :: IO ()
@@ -99,14 +99,14 @@ burst = withUpstream 200_000 (\send -> send (BS.replicate 100_000 0x61) >> threa
     testWithApplication (relay 200_000 upstream) $ \port -> do
         started <- getMonotonicTime
         arrivals <- withClient port (received 200_000)
-        say ("BURST sent 100000 client_had " <> show (maximum (0 :| [total | (total, at) <- arrivals, at - started < 2.5])))
+        say ("BURST sent 100000 client_had " <> show (highest ([total | (total, at) <- arrivals, at - started < 2.5])))
 
 -- An upstream that ends short: what the client got before the relay cut it off.
 cut :: IO ()
 cut = withUpstream 200_000 (\send -> send (BS.replicate 100_000 0x61) >> threadDelay 500_000) $ \upstream ->
     testWithApplication (relay 200_000 upstream) $ \port -> do
         arrivals <- withClient port (received 200_000)
-        say ("CUT sent 100000 client_got " <> show (maximum (0 :| map fst arrivals)))
+        say ("CUT sent 100000 client_got " <> show (highest (map fst arrivals)))
 
 -- Body bytes so far with their arrival times, oldest first, to the promised length or the peer's close.
 received :: Int -> Socket -> IO [(Int, Double)]
@@ -133,3 +133,7 @@ say :: Text -> IO ()
 say line = do
     pump <- lookupEnv "EXP_PUMP"
     putTextLn ("@@PROBE " <> maybe "shipped" toText pump <> " | " <> line)
+
+-- The largest of these, or zero with none.
+highest :: (Ord a, Num a) => [a] -> a
+highest = foldl' max 0
