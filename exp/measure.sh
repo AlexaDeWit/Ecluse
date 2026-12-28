@@ -3,12 +3,13 @@
 set -uo pipefail
 chmod +x bin/*
 export BENCH_LOAD_PASSES=loaded BENCH_LOAD_PROBE_RTT=0 BENCH_LOAD_UPSTREAM_LATENCY_MS=20
-if [ "$TRANSPORT" = tls ]; then
+if [ "$TRANSPORT" != plain ]; then
+  export EXP_RECORDS="$TRANSPORT"
   mkdir -p exp-tls
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=localhost \
     -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout exp-tls/key.pem -out exp-tls/cert.pem 2>/dev/null
   export EXP_TLS="$PWD/exp-tls"
-  ARMS=(main nocheck grow32 grow64 grow128 timed64)
+  ARMS=(main nocheck copy grow32 grow64)
 else
   ARMS=(main nocheck copy grow64 read64)
 fi

@@ -31,6 +31,8 @@ import Control.Concurrent (threadDelay)
 
 import Data.Aeson (Key, Value, encode, (.:))
 import Data.ByteString qualified as BS
+import Data.ByteString.Builder (toLazyByteString)
+import Data.ByteString.Builder.Extra (byteStringInsert)
 import Data.ByteString.Lazy qualified as LBS
 import Data.List qualified as List
 import Data.Map.Strict qualified as Map
@@ -41,9 +43,9 @@ import GHC.IO.Exception (IOErrorType (UnsupportedOperation))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (Header, Status, status200, status304, status404)
-import Network.HTTP.Types.Header (hETag, hIfNoneMatch)
+import Network.HTTP.Types.Header (hContentLength, hETag, hIfNoneMatch)
 import Network.Socket (Socket, close, setCloseOnExecIfNeeded, withFdSocket)
-import Network.Wai (Application, responseLBS)
+import Network.Wai (Application, responseLBS, responseStream, responseToStream)
 import Network.Wai.Handler.WarpTLS (OnInsecure (AllowInsecure), onInsecure, runTLSSocket, tlsSettings)
 import Network.Wai.Handler.Warp (Port, defaultSettings, defaultShouldDisplayException, runSettingsSocket)
 import System.IO.Error (ioeGetErrorType, isAlreadyInUseError)
@@ -107,8 +109,14 @@ withLoopbackStub app use = do
             link server >> use port
 
 -- Experiment only: with EXP_TLS set to a directory, the stub answers TLS and plain HTTP on one port.
+-- EXP_RECORDS shapes each large body's TLS records: cdn sends 16 KiB records, s3 alternates 16 KiB and 1 KiB.
 serveStub :: Socket -> Application -> IO ()
-serveStub listener app =
+serveStub listener plain = do
+    records <- lookupEnv "EXP_RECORDS"
+    let app = case records of
+            Just "cdn" -> rechunked [16384] plain
+            Just "s3" -> rechunked [16384, 1024] plain
+            _ -> plain
     lookupEnv "EXP_TLS" >>= \case
         Nothing -> runSettingsSocket defaultSettings listener app
         Just dir -> runTLSSocket (tlsSettings (dir <> "/cert.pem") (dir <> "/key.pem")){onInsecure = AllowInsecure} defaultSettings listener app
@@ -246,3 +254,21 @@ probeLiveFetch enabled names fetch =
                         Nothing -> NoLiveFetch
                         Just values -> LiveFetch (fromIntegral (round (sum values / fromIntegral (length values)) :: Int)) (length values)
         _ -> pure NoLiveFetch
+
+-- Each write is inserted whole, so warp hands it to one TLS send, which makes one record.
+rechunked :: [Int] -> Application -> Application
+rechunked sizes app request respond = app request $ \response ->
+    let (status, headers, withBody) = responseToStream response
+     in withBody $ \stream -> do
+            held <- newIORef mempty
+            stream (\piece -> modifyIORef' held (<> piece)) pass
+            body <- toStrict . toLazyByteString <$> readIORef held
+            if BS.length body < 65536
+                then respond response
+                else respond (responseStream status ((hContentLength, show (BS.length body)) : filter ((/= hContentLength) . fst) headers) (\write _ -> cut write (List.cycle sizes) body))
+  where
+    cut _ [] _ = pass
+    cut write (size : rest) left = unless (BS.null left) $ do
+        let (piece, more) = BS.splitAt size left
+        write (byteStringInsert piece)
+        cut write rest more

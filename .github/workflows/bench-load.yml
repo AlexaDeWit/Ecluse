@@ -16,7 +16,7 @@ on:
       transports:
         description: "Upstream transports, a JSON list"
         required: false
-        default: '["plain","tls"]'
+        default: '["cdn","s3"]'
 
 permissions:
   contents: read
@@ -90,43 +90,17 @@ jobs:
       - name: Probe memory and lag
         run: |
           chmod +x bin/*; ulimit -n 16384
-          for pump in shipped copy 'grow 32768' 'grow 65536' 'grow 131072' 'timed 65536 50'; do
+          nix develop .#ci --command bin/proxy-exp --exp-sizes \
+            https://registry.npmjs.org/react-dom/-/react-dom-18.3.1.tgz \
+            https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz \
+            https://static.crates.io/crates/syn/syn-2.0.60.crate \
+            https://static.crates.io/crates/libc/libc-0.2.153.crate \
+            https://files.pythonhosted.org/packages/py3/p/pip/pip-24.0-py3-none-any.whl \
+            https://files.pythonhosted.org/packages/py3/r/requests/requests-2.31.0-py3-none-any.whl \
+            https://noaa-ghcn-pds.s3.amazonaws.com/ghcnd-stations.txt
+          for pump in shipped; do
             EXP_PUMP="$pump" GHCRTS=-T timeout 240 nix develop .#ci --command bin/proxy-exp --exp-probe +RTS -N2 -RTS || echo "@@FAILED $pump"
           done
-
-  records:
-    name: Records
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 exp/records.py
-
-  unit:
-    name: Unit ${{ matrix.pump }}
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        pump: [copy, "grow 65536"]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up toolchain
-        uses: $/.github/actions/setup-toolchain
-        with:
-          cabal-cache: "true"
-      - run: nix develop .#ci --command task update
-      - name: Core unit suite under this pump
-        env:
-          EXP_PUMP: ${{ matrix.pump }}
-        run: nix develop .#ci --command cabal test ecluse-core-unit --test-show-details=failures
 
   measure:
     name: Measure ${{ matrix.transport }} ${{ matrix.shape }} ${{ matrix.runner }}

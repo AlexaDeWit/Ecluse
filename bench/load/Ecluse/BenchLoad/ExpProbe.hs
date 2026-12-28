@@ -3,15 +3,17 @@
 -- SPDX-License-Identifier: MIT
 
 -- | Experiment only: what one pump holds for a stalled client, and how late a slow upstream's bytes reach the client.
-module Ecluse.BenchLoad.ExpProbe (runExpProbe) where
+module Ecluse.BenchLoad.ExpProbe (runExpProbe, runExpSizes) where
 
 import Control.Concurrent (forkIO, threadDelay)
 import Data.ByteString qualified as BS
+import Data.List (sortOn)
+import Data.Map.Strict qualified as Map
 import Data.Streaming.Network (bindRandomPortTCP)
 import GHC.Clock (getMonotonicTime)
 import GHC.Stats (GCDetails (gcdetails_large_objects_bytes, gcdetails_live_bytes, gcdetails_mem_in_use_bytes), RTSStats (gc), getRTSStats)
-import Network.HTTP.Client (brRead, defaultManagerSettings, managerConnCount, managerRawConnection, managerResponseTimeout, newManager, parseRequest, rawConnectionModifySocketSize, responseBody, responseTimeoutNone, withResponse)
-import Network.HTTP.Types (hContentLength, status200)
+import Network.HTTP.Client (brRead, defaultManagerSettings, managerConnCount, managerRawConnection, managerResponseTimeout, newManager, parseRequest, rawConnectionModifySocketSize, responseBody, responseHeaders, responseStatus, responseTimeoutNone, withResponse)
+import Network.HTTP.Types (hContentLength, status200, statusCode)
 import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), Socket, SocketOption (RecvBuffer), SocketType (Stream), accept, close, connect, defaultProtocol, setSocketOption, socket, tupleToHostAddress)
 import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Application, responseStream)
@@ -19,6 +21,7 @@ import Network.Wai.Handler.Warp (testWithApplication)
 import System.Mem (performMajorGC)
 import UnliftIO (bracket, tryAny)
 
+import Ecluse.Core.Fault.Http (typedTlsManagerSettings)
 import Ecluse.Core.Server.Stream (pumpBody)
 
 type Script = (ByteString -> IO ()) -> IO ()
@@ -137,3 +140,29 @@ say line = do
 -- The largest of these, or zero with none.
 highest :: (Ord a, Num a) => [a] -> a
 highest = foldl' max 0
+
+-- The body pieces the production client hands the pump, from real registries. Each address is read twice over one connection.
+runExpSizes :: [String] -> IO ()
+runExpSizes urls = do
+    manager <- newManager typedTlsManagerSettings
+    for_ urls $ \url -> for_ ["fresh", "reused" :: Text] $ \connection -> do
+        request <- parseRequest url
+        outcome <- tryAny $ withResponse request manager $ \response -> do
+            let pull seen = brRead (responseBody response) >>= \piece -> if BS.null piece then pure (reverse seen) else pull (BS.length piece : seen)
+            pieces <- pull []
+            let common = take 4 (sortOn (Down . snd) (Map.toList (Map.fromListWith (+) (map (,1 :: Int) pieces))))
+            putTextLn ("@@SIZES " <> toText url <> " | " <> connection <> " | status " <> show (statusCode (responseStatus response)) <> " length " <> show (isJust (find ((== hContentLength) . fst) (responseHeaders response))) <> " bytes " <> show (sum pieces) <> " pieces " <> show (length pieces) <> " sends_shipped " <> show (sends pieces) <> " sends_copy " <> show (joined 16384 pieces) <> " sends_64k " <> show (joined 65536 pieces) <> " common " <> show common)
+        either (\err -> putTextLn ("@@SIZES " <> toText url <> " failed " <> show err)) pure outcome
+  where
+    sends = \case
+        [] -> 0
+        _ : rest -> 1 + go 0 rest
+    go :: Int -> [Int] -> Int
+    go held = \case
+        [] -> if held > 0 then 1 else 0
+        size : rest
+            | size > 8160 -> (if held > 0 then 2 else 1) + go 0 rest
+            | held + size > 16384 -> 1 + go (held + size - 16384) rest
+            | otherwise -> go (held + size) rest
+    joined :: Int -> [Int] -> Int
+    joined size pieces = 1 + (sum (drop 1 pieces) + size - 1) `div` size
