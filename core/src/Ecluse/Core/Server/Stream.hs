@@ -54,7 +54,7 @@ data RelayResponder response = RelayResponder
 data UpstreamBody
     = -- | Stream the body, except for a bodiless @304@.
       StreamBody
-    | -- | Never read the upstream body, including for @HEAD@.
+    | -- | Answer without the upstream body, including for @HEAD@.
       NoBody
     deriving stock (Eq, Show)
 
@@ -112,7 +112,7 @@ withStoredResult store client progress request body accept relay respond =
         UpstreamTransportFailure fault -> UpstreamStoreUnreachable fault <$ storeFailed store stored (StoreUnreachable fault)
         result -> pure result
 
--- One exchange, or the diversion its status and headers ask for, decided before any response is committed. A diverted answer is drained, so its connection serves the next read.
+-- One exchange, or the diversion its status and headers ask for, decided before any response is committed. An answer outside 2xx is drained, so its connection serves the next read.
 exchange :: (Status -> ResponseHeaders -> IO (Maybe diverted)) -> ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (Either diverted (UpstreamResult (verdict, response)))
 exchange divert control client progress request body accept relay respond = do
     opened <- newIORef False
@@ -128,11 +128,17 @@ exchange divert control client progress request body accept relay respond = do
         Right (Left _) -> pure (Right (UpstreamTransportFailure (transportFault TransportProtocol "the address names no host and port to dial")))
         Right (Right received) -> pure received
   where
-    answerOrDivert upstream =
-        divert (responseStatus upstream) (responseHeaders upstream) >>= \case
-            Nothing -> Right <$> answer upstream
-            Just elsewhere -> Left elsewhere <$ drainUnread (ecDeadlines client) (brRead (responseBody upstream))
-    answer upstream
+    answerOrDivert upstream = do
+        taken <- newIORef False
+        -- Over HTTP/2 a responder can return while its pump still reads, or before the pump starts. The
+        -- first of the pump and the drain to ask for the body is therefore its only reader. A pump that
+        -- comes second belongs to a stream already closed, so no client takes its empty body for the file.
+        let takingBody action = atomicModifyIORef' taken (True,) >>= (`unless` action)
+        answered <- divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer takingBody upstream) (pure . Left)
+        unless (statusIsSuccessful (responseStatus upstream)) $
+            takingBody (drainUnread (ecDeadlines client) (brRead (responseBody upstream)))
+        pure answered
+    answer takingBody upstream
         | not (accept upstreamStatus) = UpstreamRejected upstreamStatus <$> responseRetryAfter (responseHeaders upstream)
         | otherwise = do
             (status, headers, verdict) <- relay upstreamStatus (responseHeaders upstream)
@@ -146,25 +152,41 @@ exchange divert control client progress request body accept relay respond = do
         bodiless = body == NoBody || isNotModified upstreamStatus
         -- A body read fails with the upstream request inside, so the fault is typed before it leaves.
         pump write flush =
-            try (watchedRaising (ecDeadlines client) progress (\watch -> pumpBody (meteredReader watch (brRead (HTTP.responseBody upstream))) write flush))
-                >>= either (throwIO . UpstreamBodyFailed . classifyTransport) pure
+            takingBody $
+                try (watchedRaising (ecDeadlines client) progress (\watch -> pumpBody (meteredReader watch (brRead (HTTP.responseBody upstream))) write flush))
+                    >>= either (throwIO . UpstreamBodyFailed . classifyTransport) pure
 
 -- A client failure keeps its typed cause. Anything else raised before a response opened is named by its own text.
 unopenedFault :: SomeException -> TransportFault
 unopenedFault fault = maybe (transportFault TransportProtocol (displayFaultT fault)) classifyTransport (fromException fault)
 
--- | Pump chunks with one opening flush. An empty chunk marks the end of the body.
+-- | Pump chunks, flushing the first and joining the rest into 32 KiB pieces. An empty chunk ends the body.
 pumpBody :: BodyReader -> (Builder -> IO ()) -> IO () -> IO ()
 pumpBody readChunk write flush = do
     opening <- readChunk
     unless (BS.null opening) $ do
         write (byteString opening)
         flush
-        rest
+        gather 0 []
   where
-    rest :: IO ()
-    rest = do
-        chunk <- readChunk
-        unless (BS.null chunk) $ do
-            write (byteString chunk)
-            rest
+    gather :: Int -> [ByteString] -> IO ()
+    gather size held = readChunk >>= hold size held
+    hold size held chunk
+        | BS.null chunk = send held
+        | size' >= sendBytes || length held' >= heldChunks = send held' >> gather 0 []
+        | otherwise = gather size' held'
+      where
+        size' = size + BS.length chunk
+        held' = chunk : held
+    send held = unless (null held) $ write (byteString (BS.concat (reverse held)))
+
+-- A send, with the readiness check Warp makes before each one, costs more than joining two of a CDN's
+-- 16 KiB TLS records. They are joined here because Warp's own buffer holds 16 KiB, and a builder that
+-- asks for a larger one never completes over HTTP/2.
+sendBytes :: Int
+sendBytes = 32 * 1024
+
+-- An upstream that sends a byte at a time would otherwise fill a list of 32,768 chunks. Warp's buffer
+-- gathers the pieces such chunks make, up to 8160 bytes each, before it sends.
+heldChunks :: Int
+heldChunks = 64

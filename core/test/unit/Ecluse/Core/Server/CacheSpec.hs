@@ -461,7 +461,8 @@ spec = do
                         , cacheVersionBudget = StoreBudget 0 0
                         , cacheAssembledBudget = StoreBudget 0 0
                         }
-            for_ ([1 .. 10] :: [Int]) $ \i -> do
+            -- Each round weighs over 3 KiB, so forty of them overrun the bound and only eviction keeps to it.
+            for_ ([1 .. 40] :: [Int]) $ \i -> do
                 let name = unscopedNpm ("filler-" <> show i)
                 _ <- Cache.resolveMetadata port c publicSource name (pure (Right (entry name "raw")))
                 _ <- Cache.resolveVersion port c publicSource name (npmVersion "1.0.0") (pure (Right (untaggedRead Nothing)))
@@ -469,7 +470,7 @@ spec = do
                 pass
             readIORef fullSeen `shouldReturn` 0
             total <- sum <$> traverse readIORef [versionSeen, assembledSeen]
-            total `shouldSatisfy` (<= aggregateBytes)
+            total `shouldSatisfy` (\held -> held <= aggregateBytes && held > aggregateBytes `div` 2)
 
     describe "cachedVersion -- read recency" $
         it "a cachedVersion read bumps the version entry's recency, so a re-read entry survives eviction (LRU, not FIFO)" $ do

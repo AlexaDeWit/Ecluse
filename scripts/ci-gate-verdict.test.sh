@@ -132,4 +132,32 @@ for job in E2E_PREPARE E2E_CONFORMANCE E2E BACKEND_CONFORMANCE; do
   done
 done
 
+# The workflow has to hand the script every job, so a job added to one and not the other fails here.
+workflow="$here/../.github/workflows/ci.yml"
+non_gating=(smoke grype release-dry-run-install)
+# release-compare needs both builds, so its result covers this one.
+non_gating+=(release-rebuild)
+
+needs="$(yq '.jobs.gate.needs[]' "$workflow")"
+jobs="$(yq '.jobs | keys | .[] | select(. != "gate")' "$workflow")"
+[ -n "$needs" ] && [ -n "$jobs" ] || { echo "FAIL - ci.yml names no jobs, or its gate waits for none"; exit 1; }
+
+while IFS= read -r job; do
+  if ! grep -Fxq -- "$job" <<<"$needs" && ! grep -Fxq -- "$job" <<<"$(printf '%s\n' "${non_gating[@]}")"; then
+    printf 'FAIL - ci.yml job %s is neither in the gate nor listed as non-gating\n' "$job"
+    fail=1
+  fi
+done <<<"$jobs"
+
+while IFS= read -r job; do
+  var="$(tr 'a-z-' 'A-Z_' <<<"$job")"
+  want="\${{ needs.$job.result }}"
+  got="$(yq ".jobs.gate.steps[] | select(.env) | .env.$var" "$workflow")"
+  if [ "$got" != "$want" ]; then
+    printf 'FAIL - ci.yml passes %s as "%s", want "%s"\n' "$var" "$got" "$want"
+    fail=1
+  fi
+  check "a failed $job fails the gate" 1 "${all_pass[@]}" "$var=failure" DOCS_ONLY=false
+done <<<"$needs"
+
 exit "$fail"

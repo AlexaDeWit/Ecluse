@@ -8,7 +8,6 @@ module Ecluse.Core.Server.Admission.Bytes.InternalSpec (spec) where
 import Control.Concurrent.STM (check)
 import Test.Hspec
 import UnliftIO (cancel, mapConcurrently, timeout, wait, withAsync)
-import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (throwIO, try)
 
 import Ecluse.Core.Deadline (Deadlines)
@@ -47,7 +46,7 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ around withSweepe
 
     it "keeps the aggregate held bytes within the capacity under concurrent holders" $ \deadlines -> do
         -- Capacity for two 40-byte holders. A gauge recording every delta proves the
-        -- reserved sum never exceeds the capacity while a third waits or sheds.
+        -- reserved sum never exceeds the capacity while a third waits or sheds, and that two fit at once.
         held <- newIORef (0 :: Int)
         peak <- newIORef (0 :: Int)
         let port =
@@ -58,8 +57,12 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ around withSweepe
                             atomicModifyIORef' peak (\p -> (max p now, ()))
                     }
         ba <- newBudget deadlines 100
-        _ <- mapConcurrently (\(_ :: Int) -> withByteAdmission port ba 40 (threadDelay 10_000)) [1 .. 6]
-        readIORef peak >>= (`shouldSatisfy` (<= 100))
+        inside <- newTVarIO (0 :: Int)
+        -- Each holder leaves once two have been inside, so the first two always overlap.
+        let hold = atomically (modifyTVar' inside (+ 1)) >> atomically (readTVar inside >>= check . (>= 2))
+        outcomes <- mapConcurrently (\(_ :: Int) -> withByteAdmission port ba 40 hold) [1 .. 6]
+        length (catMaybes outcomes) `shouldSatisfy` (>= 2)
+        readIORef peak `shouldReturn` 80
 
     it "returns capacity when the release observer throws" $ \deadlines -> do
         let port =

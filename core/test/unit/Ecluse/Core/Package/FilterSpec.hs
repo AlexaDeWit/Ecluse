@@ -207,6 +207,7 @@ enforceArtifactLocationsSpec = describe "enforceArtifactLocations (served artifa
     for_ credentialedSpellings $ \(label, url) ->
         it ("reduces a " <> label <> " artifact URL, which carries no scheme to key on") $ do
             let enforced = enforce httpsUpstream (infoWithArtifact url)
+            length (infoInvalidEntries enforced) `shouldBe` 1
             droppedText enforced `shouldSatisfy` (not . T.isInfixOf "hunter2")
             droppedText enforced `shouldSatisfy` (not . T.isInfixOf "sig=abc")
 
