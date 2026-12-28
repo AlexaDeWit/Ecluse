@@ -62,8 +62,8 @@ import Ecluse.Core.Registry.Sweep.Types (
     SweepStore (ssExecute, ssObserve),
     newSweepState,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamUnread))
-import Ecluse.Core.Rules (PreparedRule (prepEval), RuleDeps, RuleEval (PerVersion), prepare)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (UpstreamAbsent, UpstreamCurrent, UpstreamSilent, UpstreamUnread))
+import Ecluse.Core.Rules (PreparedRule (prepDecidesOnAvailability, prepEval, prepName, prepPrecedence), RuleDeps, RuleEval (PerVersion), prepare)
 import Ecluse.Core.Rules.Freshness (
     AdvisoryFreshness (AdvisoryFresh, AdvisoryStale, AdvisoryUndated),
     AdvisoryPublication (PublishedAt),
@@ -73,12 +73,15 @@ import Ecluse.Core.Rules.Freshness (
 import Ecluse.Core.Rules.Types (
     AdvisoryAge (AdvisoryAge),
     DenyIfCveParams (DenyIfCveParams),
+    Fact (Unread),
     FailureAlignment (FailDeny),
+    Inability (AvailabilityUnread),
     PrecededRule (PrecededRule, prRule),
+    Reason (VersionNotYanked),
     Rule (AllowByIdentity, AllowIfOlderThan, DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfKnownMalicious, DenyIfYanked, DenyInstallTimeExecution),
-    RuleEvidence (evVersion),
+    RuleEvidence (evAvailability, evVersion),
     RuleReach (AdmissionAndRevocation, AdmissionOnly),
-    RuleVerdict (Deny),
+    RuleVerdict (CannotVet, Deny, NoDecision),
     defaultPrecedence,
     mkEvalContext,
     revocationRules,
@@ -175,6 +178,16 @@ upstreamSpec = describe "the public registry's current flags at revocation" $
                 (rec', left, _, _) <- upstreamStep (atRevocation <> [lower]) name version (Just current) answer
                 recResults rec' `shouldReturn` [SweepExamined, SweepDeleted]
                 left `shouldBe` []
+
+        it "sets a rule aside for reading the flag, whatever the rule is called" $ do
+            let laterRule = denyRule{prepName = "DenyOnSomeLaterFlag", prepPrecedence = 900, prepDecidesOnAvailability = True, prepEval = PerVersion (\_ ev -> pure (if evAvailability ev == Unread then CannotVet FailDeny AvailabilityUnread else NoDecision VersionNotYanked))}
+            lower <- prepare inertRuleDeps [atDefaultPrecedence (DenyByIdentity (renderPackageName name))]
+            store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name current}
+            rec' <- recordingPorts generation
+            counters <- newSweepState
+            let swept = (mount store (laterRule : lower)){smEcosystem = pkgEcosystem name}
+            void (sweepPackageGroup testPacing (recPorts rec') counters swept (Just (walkAnswering (\_ -> pure UpstreamSilent))) name [(smStore swept, servedVersions [version])])
+            heldVersions name store `shouldReturn` []
 
         it "asks the public registry nothing for a first-party name" $ do
             store <- newFakeStore (seededStoreConfig [(name, [version])]){fakeManifests = Map.singleton name current}

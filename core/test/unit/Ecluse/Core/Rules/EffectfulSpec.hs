@@ -118,6 +118,7 @@ pureAt prec rule =
     PreparedRule
         { prepName = ruleName rule
         , prepPrecedence = prec
+        , prepDecidesOnAvailability = decidesOnAvailability rule
         , prepEval = PerVersion (\evalCtx -> evalRule inertRuleDeps evalCtx rule)
         }
 
@@ -389,6 +390,7 @@ engineSpec = do
                     PreparedRule
                         { prepName = "DirectBomb"
                         , prepPrecedence = 300
+                        , prepDecidesOnAvailability = False
                         , prepEval = PerVersion (\_ _ -> throwIO (TestContractEscape "the rule threw"))
                         }
             evalRules ctx [bomb, pureAt 200 (AllowScope (mkScope "myorg"))] (pkg (Just "myorg") 0) >>= \case

@@ -21,6 +21,8 @@ module Ecluse.Core.Rules.Types (
     ruleName,
     readsAdvisories,
     deniesOnAdvisories,
+    deniedAvailability,
+    decidesOnAvailability,
     requiresEpss,
     ruleDenies,
 
@@ -82,7 +84,7 @@ import Data.Universe.Generic (universeGeneric)
 import Ecluse.Core.Cve.Types (DbEtag)
 import Ecluse.Core.Fault (RetryAfter (..))
 import Ecluse.Core.Package (
-    Availability,
+    Availability (Deprecated, Yanked),
     CodeExecSignal,
     DependencySources,
     PackageDetails (pkgAvailability, pkgDependencySources, pkgInstallCode, pkgName, pkgPublishedAt, pkgVersion),
@@ -308,6 +310,29 @@ ruleDenies = \case
     AllowByIdentity{} -> False
     AllowIfRemediatesCve{} -> False
 
+{- | The registry flags a rule denies a version for, and none for a rule that never reads
+'evAvailability'. The Dredger must not decide on the flag a copy was stored with, so it reads this to
+tell which rules need the public registry's current answer.
+-}
+deniedAvailability :: Rule -> [Availability]
+deniedAvailability = \case
+    DenyIfYanked -> [Yanked]
+    DenyIfDeprecated -> [Deprecated]
+    AllowScope{} -> []
+    AllowIfOlderThan{} -> []
+    AllowIfRemediatesCve{} -> []
+    DenyInstallTimeExecution -> []
+    DenyExternalDependencies -> []
+    DenyByIdentity{} -> []
+    AllowByIdentity{} -> []
+    DenyIfCve{} -> []
+    DenyIfKnownMalicious{} -> []
+    DenyIfEpss{} -> []
+
+-- | Whether a rule reads the registry's availability flag at all.
+decidesOnAvailability :: Rule -> Bool
+decidesOnAvailability = not . null . deniedAvailability
+
 -- | A rule with explicit precedence. 'Ecluse.Core.Rules.bootOrder' orders rules, never a derived 'Ord'.
 data PrecededRule = PrecededRule
     { rulePrecedence :: Int
@@ -344,10 +369,9 @@ revocationRules = filter (reachesRevocation . ruleReach)
 public registry's word, which a stored copy may outlive, so they take none until it is stated.
 -}
 defaultReach :: Rule -> RuleReach
-defaultReach = \case
-    DenyIfYanked -> ReachUnstated
-    DenyIfDeprecated -> ReachUnstated
-    _ -> AdmissionAndRevocation
+defaultReach rule
+    | decidesOnAvailability rule = ReachUnstated
+    | otherwise = AdmissionAndRevocation
 
 -- | The rule type's precedence when configuration omits one. 'Ecluse.Core.Rules.bootOrder' breaks ties.
 defaultPrecedence :: Rule -> Int

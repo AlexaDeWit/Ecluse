@@ -1651,7 +1651,7 @@ spec = do
                     >>= (`shouldMatchDecision` refusal "PureBomb")
 
         it "refuses only the poisoned verdict across one listing" $ do
-            let bomb = PreparedRule "PureBomb" 300 (PerVersion (\_ -> pure . bombVerdict))
+            let bomb = PreparedRule "PureBomb" 300 False (PerVersion (\_ -> pure . bombVerdict))
             age <- prepare inertRuleDeps [atDefaultPrecedence (AllowIfOlderThan (7 * nominalDay))]
             decideVersion <- newEvaluator ctx (bomb : age)
             traverse decideVersion versions `shouldReturnDecisions` [healthy, refusal "PureBomb", healthy]
