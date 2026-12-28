@@ -55,6 +55,8 @@
 # from the floored settings, or an upstream that stalls part way through a body holds its loop.
 - functions:
     - {name: Ecluse.Core.Fault.Http.typedTlsManagerSettings, within: [Ecluse.Core.Registry.Progress, Ecluse.Composition.Maintenance, Ecluse.Composition.Upstream, Ecluse.Service.Internal, Ecluse.Core.Fault.HttpSpec, Ecluse.Core.Osv.CompileSpec], message: "A stalled body would hold this client for ever: start from 'flooredTlsManagerSettings'."}
+    - {name: Network.HTTP.Client.TLS.tlsManagerSettings, within: [Ecluse.Core.Fault.Http, Ecluse.Core.Fault.HttpSpec, Ecluse.Runtime.Telemetry.TracingSpec, Ecluse.Core.VersionSmokeSpec, Ecluse.Core.Registry.CargoSmokeSpec, Ecluse.Core.Registry.NpmSmokeSpec, Ecluse.Core.Registry.PyPISmokeSpec, Ecluse.Core.Registry.RubyGemsSmokeSpec, Main], message: "A stalled body would hold this client for ever: start from 'flooredTlsManagerSettings'."}
+    - {name: Network.HTTP.Client.TLS.newTlsManager, within: [], message: "A stalled body would hold this client for ever: start from 'flooredTlsManagerSettings'."}
 
 # --- Debugging leftovers: banned in committed code --------------------------
 - modules:

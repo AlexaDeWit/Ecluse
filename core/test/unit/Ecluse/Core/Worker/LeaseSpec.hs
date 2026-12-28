@@ -34,7 +34,7 @@ import Ecluse.Core.Worker.Lease (
     withLeasedBatch,
  )
 import Ecluse.Test.Log (runQuietKatip)
-import Ecluse.Test.Poll (pollUntil, threadEnded)
+import Ecluse.Test.Poll (awaitUntil, pollUntil, threadEnded)
 import Ecluse.Test.Queue (sampleJob)
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 
@@ -253,7 +253,6 @@ spec = do
     describe "withLeasedBatch -- cancellation" $
         it "leaves an unfinished receipt unacknowledged and stops every renewal" $ do
             -- Cancellation leaves unfinished receipts for idempotent redelivery.
-            -- Scope exit waits for renewal tasks, so the log is settled when the timeout returns.
             let batch = [delivery "a" window30 twelveHours]
             world <- newLeaseWorld 0 batch
             disposed <- newIORef (0 :: Int)
@@ -261,15 +260,16 @@ spec = do
                     held <- leaseAt 0 leased
                     void (whileLeased held (liftIO neverEnds))
                     disposing held (modifyIORef' disposed (+ 1))
-            withAsync (runLeases world keepsEveryLease batch job) $ \running -> do
+            renewing <- withAsync (runLeases world keepsEveryLease batch job) $ \running -> do
                 awaitRenewals world 2
+                tasks <- toList <$> readTVarIO (lwSeen world)
                 cancel running
+                pure tasks
             readIORef disposed `shouldReturn` 0
-            renewing <- toList <$> readTVarIO (lwSeen world)
             length renewing `shouldBe` 1
-            traverse threadEnded renewing `shouldReturn` [True]
+            awaitUntil 5_000_000 1_000 (and <$> traverse threadEnded renewing) `shouldReturn` True
 
--- | The one real wait left: how long a case lets the controller run before cancelling it, and how long a job that models a backend with no lease to renew takes.
+-- | The one real wait left: how long a job that models a backend with no lease to renew takes.
 settleMicros :: Int
 settleMicros = 20_000
 

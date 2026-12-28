@@ -139,14 +139,15 @@ non_gating=(smoke grype release-dry-run-install)
 non_gating+=(release-rebuild)
 
 needs="$(yq '.jobs.gate.needs[]' "$workflow")"
-[ -n "$needs" ] || { echo "FAIL - ci.yml's gate names no jobs"; exit 1; }
+jobs="$(yq '.jobs | keys | .[] | select(. != "gate")' "$workflow")"
+[ -n "$needs" ] && [ -n "$jobs" ] || { echo "FAIL - ci.yml names no jobs, or its gate waits for none"; exit 1; }
 
 while IFS= read -r job; do
   if ! grep -Fxq -- "$job" <<<"$needs" && ! printf '%s\n' "${non_gating[@]}" | grep -Fxq -- "$job"; then
     printf 'FAIL - ci.yml job %s is neither in the gate nor listed as non-gating\n' "$job"
     fail=1
   fi
-done < <(yq '.jobs | keys | .[] | select(. != "gate")' "$workflow")
+done <<<"$jobs"
 
 while IFS= read -r job; do
   var="$(tr 'a-z-' 'A-Z_' <<<"$job")"

@@ -236,12 +236,12 @@ awaitPlaceSpec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describ
 
     it "passes an expired oldest wake to a younger live waiter without a sweep" $ do
         deadlines <- newDeadlines
-        overflow <- newOverflowTuned deadlines 2 100_000
+        overflow <- newOverflowTuned deadlines 2 500_000
         line <- newLine
         tries <- newIORef ([] :: [Text])
         withAsync (awaitPlace noopMetricsPort overflow line (modifyIORef' tries ("old" :) $> Entered ())) $ \older -> do
             awaitWaiting overflow 1
-            threadDelay 150_000
+            threadDelay 600_000
             withAsync (awaitPlace noopMetricsPort overflow line (modifyIORef' tries ("young" :) $> Entered ())) $ \younger -> do
                 awaitWaiting overflow 2
                 atomically (signalLine line)

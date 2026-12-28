@@ -13,7 +13,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Katip (Severity (WarningS), closeScribes)
 import Lens.Micro ((^.))
-import Network.HTTP.Client (HttpException (InvalidUrlException), ManagerSettings (managerRawConnection, managerTlsConnection), defaultManagerSettings, newManager)
+import Network.HTTP.Client (HttpException (InvalidUrlException), ManagerSettings (managerRawConnection, managerTlsConnection), defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Types (Status, status200, status500)
 import System.FilePath ((</>))
 import System.Mem (performMajorGC)
@@ -128,7 +128,7 @@ dialledBy given use =
         withEnvVars credentialVars (("HOME", home) : given home) $ do
             dialled <- newIORef []
             let refuse _ host _ = modifyIORef' dialled (<> [toText host]) >> throwIO (InvalidUrlException host "nothing answers")
-                unreachable = defaultManagerSettings{managerRawConnection = pure refuse, managerTlsConnection = pure refuse}
+                unreachable = managerSetProxy noProxy defaultManagerSettings{managerRawConnection = pure refuse, managerTlsConnection = pure refuse}
             bare <- AWS.newEnvNoAuthFromManager =<< newManager unreachable
             use (void (ambientIdentity bare)) (readIORef dialled)
 

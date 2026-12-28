@@ -2233,7 +2233,7 @@ completion only when its lower-tier obligations and execution reports also pass.
 npm, PyPI, Cargo, and RubyGems register the full ecosystem composition.
 CI uploads actual plan and report pairs from the instrumented core unit, runtime unit and
 integration legs. The `e2e` job downloads all three pairs and audits each ecosystem against its subject's E2E report.
-All four tiers share the workflow run and attempt identity and use `arm64` as the architecture name.
+All four tiers share the workflow run identity and use `arm64` as the architecture name.
 The lower tiers have no product image, while E2E binds the prepared image digest.
 
 Measurement runners keep their existing process and sampling boundaries.
