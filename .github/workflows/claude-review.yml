@@ -3,7 +3,8 @@ name: Claude review
 # One advisory review of each pull request the maintainer or Renovate opens, paid by the
 # maintainer's own Claude plan. No ruleset requires it. Findings are annotations on the
 # changed lines, so the job needs no write access and posts no comment. A fork's pull request
-# gets no secrets from GitHub, and this workflow skips it.
+# gets no secrets from GitHub, and this workflow skips it. Annotations belong to the commit
+# reviewed: after a later push they show only on the run.
 on:
   pull_request:
     types: [opened, reopened, ready_for_review] # not each push: back to draft and ready repeats it
@@ -87,7 +88,7 @@ jobs:
             "properties": {"summary": {"type": "string", "description": "One or two sentences"},
             "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
             "required": ["file", "line", "title", "body"], "properties": {
-            "file": {"type": "string"}, "line": {"type": "integer"},
+            "file": {"type": "string"}, "line": {"type": "integer", "minimum": 1},
             "title": {"type": "string", "description": "Under 80 characters"},
             "body": {"type": "string", "description": "What goes wrong, when, and the fix"}}}}}}
         run: |
@@ -98,6 +99,11 @@ jobs:
             --disable-slash-commands --tools Read,Grep,Glob --add-dir "$RUNNER_TEMP/change" \
             --model opus --max-turns 80 --no-session-persistence \
             --output-format json --json-schema "$SCHEMA" </dev/null >"$RUNNER_TEMP/review.json" || status=$?
+
+          if ! jq -e 'type == "object"' "$RUNNER_TEMP/review.json" >/dev/null 2>&1; then
+            echo "::error title=Claude review::No review: Claude Code stopped with status $status and no result."
+            exit 1
+          fi
 
           # Escaped, so that no text from the review can end its line and start a command.
           jq -r --arg root "$GITHUB_WORKSPACE/" '
