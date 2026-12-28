@@ -179,7 +179,7 @@ jobs:
     env:
       CABAL_DIR: ${{ github.workspace }}/.cabal
       ECLTEST_SOURCE: ${{ github.sha }}
-      ECLTEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      ECLTEST_RUN_ID: ${{ github.run_id }}
       ECLTEST_ARCHITECTURE: arm64
       ECLTEST_UNIT_PLAN_PATH: unit-plan.json
       ECLTEST_UNIT_REPORT_PATH: unit-report.json
@@ -253,8 +253,8 @@ jobs:
         with:
           name: integration-evidence
           path: |
-            scratchpad/integration/${{ github.run_id }}-${{ github.run_attempt }}/plan.json
-            scratchpad/integration/${{ github.run_id }}-${{ github.run_attempt }}/report.json
+            scratchpad/integration/${{ github.run_id }}/plan.json
+            scratchpad/integration/${{ github.run_id }}/report.json
           if-no-files-found: error
 
       # Runs only after every suite step succeeded, so each leg hands over all its reports.
@@ -385,7 +385,7 @@ jobs:
       CABAL_DIR: ${{ github.workspace }}/.cabal
       ECLTEST_ARTIFACT_DIR: scratchpad/e2e
       ECLTEST_SOURCE: ${{ github.sha }}
-      ECLTEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      ECLTEST_RUN_ID: ${{ github.run_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -438,7 +438,7 @@ jobs:
       CABAL_DIR: ${{ github.workspace }}/.cabal
       ECLTEST_ARTIFACT_DIR: scratchpad/e2e
       ECLTEST_SOURCE: ${{ github.sha }}
-      ECLTEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      ECLTEST_RUN_ID: ${{ github.run_id }}
       ECLTEST_ARCHITECTURE: arm64
     steps:
       - name: Checkout
@@ -512,11 +512,11 @@ jobs:
       CABAL_DIR: ${{ github.workspace }}/.cabal
       ECLTEST_ARTIFACT_DIR: scratchpad/e2e
       ECLTEST_SOURCE: ${{ github.sha }}
-      ECLTEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      ECLTEST_RUN_ID: ${{ github.run_id }}
       ECLTEST_ARCHITECTURE: arm64
       ECLTEST_CORE_UNIT_ARTIFACT_DIR: scratchpad/unit/core
       ECLTEST_RUNTIME_UNIT_ARTIFACT_DIR: scratchpad/unit/runtime
-      ECLTEST_INTEGRATION_ARTIFACT_DIR: scratchpad/integration/${{ github.run_id }}-${{ github.run_attempt }}
+      ECLTEST_INTEGRATION_ARTIFACT_DIR: scratchpad/integration/${{ github.run_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -607,7 +607,7 @@ jobs:
     env:
       CABAL_DIR: ${{ github.workspace }}/.cabal
       ECLTEST_SOURCE: ${{ github.sha }}
-      ECLTEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      ECLTEST_RUN_ID: ${{ github.run_id }}
       ECLTEST_ARCHITECTURE: arm64
     steps:
       - name: Checkout

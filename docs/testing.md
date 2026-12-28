@@ -46,6 +46,9 @@ before `Spec`: `IntegrationSpec`, `E2ESpec`, `SmokeSpec`, `ResidencySpec`. The i
 `Ecluse.Core.Server.Pipeline.TarballIntegrationSpec`, and the unit spec beside it keeps the bare
 `Spec`. Run all three: `cabal test ecluse-core-unit ecluse-runtime-unit ecluse-unit`.
 
+A focused or pending example fails the unit and residency suites, because Hspec passes a run that a
+focused example cut down to itself. `--no-fail-on=focused,pending` lifts that for a local run.
+
 ## Integration tests: `ecluse-integration` (gating)
 
 Exercise the mirror queue and advisory transport against a real emulator, driven by `testcontainers`.
@@ -974,10 +977,9 @@ The subject matrix disables fail-fast, so one failure does not stop the other su
 Preparation, subject runs, and the execution audit all gate.
 The separate `e2e` job runs the execution and cross-tier completion audits after the subject
 and coverage jobs. It compares reports with the core-unit, runtime-unit, and integration
-plans and reports from the same workflow attempt. The audit checks compiled plans, required laws,
+plans and reports from the same workflow run. The audit checks compiled plans, required laws,
 execution status, source, architecture, run identity, and the E2E image identity where it applies.
-A partial retry can retain a previous attempt's E2E plan, which artifact consumers reject with `run identity mismatch`.
-Rerun the complete workflow so artifact plans, reports and consumers share the new attempt identity.
+Every attempt of a run shares one identity, so rerunning only the failed jobs reuses the plans and reports that passed.
 The existing change classifier alone permits a documentation-only omission.
 The audit runs after failed subjects and rejects missing artifacts or execution results.
 Cancellation stops an obsolete workflow's pending subject and completeness audit jobs.
