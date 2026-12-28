@@ -34,7 +34,7 @@ import Ecluse.Core.Package (PackageInfo (infoName, infoVersions), PackageName, m
 import Ecluse.Core.Registry (FetchFault (FetchTransport))
 import Ecluse.Core.Registry.Adapter (adapterFor)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
-import Ecluse.Core.Registry.Maintenance (CompletionNotion (CompletesOnCall), ConsentVerdict (ConsentGranted, ConsentWithheld), DeleteCeiling (AtMost), RefillPosture (RefillPermitted), RetryAdvice (RetryWorthwhile), StoreFacts (..), StoreFault (faultRetry, faultTransport), StoreMaintenance (deleteVersions, readStoreManifest, storeCursor, storeFacts, verifyConsent), StoreManifestRead, StoreObservation (obFacts, obReadManifest, obVerifyConsent), VersionOutcome (VersionRemoved))
+import Ecluse.Core.Registry.Maintenance (CompletionNotion (CompletesOnCall), ConsentVerdict (ConsentGranted, ConsentWithheld), DeleteCeiling (AtMost), RefillPosture (RefillPermitted), RetryAdvice (RetryWorthwhile), StoreFacts (..), StoreFault (faultRetry, faultTransport), StoreMaintenance (readStoreManifest, storeCursor, storeFacts, verifyConsent), StoreManifestRead, StoreObservation (obFacts, obReadManifest, obVerifyConsent), VersionOutcome (VersionRemoved))
 import Ecluse.Core.Registry.Maintenance.Budget (QuotaDimension (StoreRequests), QuotaOrigin (QuotaDeclared, QuotaDerived), RequestGate (RequestGate, gateSpend), RequestKind (CursorWrite, DeleteBatch, ListingPage), StoreBudget (bgCosts, bgOrigin, bgQuotas, bgScope), mkQuotaScope, requestKinds, undeclaredBudget)
 import Ecluse.Core.Registry.Maintenance.Upstream (ExternalConnection (ExternalConnection), RepositoryName (RepositoryName), UndecidabilityReason (NetworkFailure, NoMechanism), UnsafeReason (ConfigurationEvidence), UpstreamSafety (Safe, Undecidable, Unsafe))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (MetadataFetch))
@@ -45,7 +45,7 @@ import Ecluse.Core.Text (joinUrlPath, registryPath)
 import Ecluse.Test.Corpus.Cargo (cargoCaptureDiscoveryBytes)
 import Ecluse.Test.Deadline (withExchangeClient, withSweeper)
 import Ecluse.Test.Env (withAmbientAws, withUnreachableAws)
-import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance), defaultFakeStoreConfig, newFakeStore, testDeleteGuard)
+import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance), defaultFakeStoreConfig, deleteServed, newFakeStore)
 import Ecluse.Test.Package (npmVersion, unsafeRegistryUrl, unscopedNpm, unscopedPyPI)
 import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Registry.Cargo.Metadata (cargoTestName, cargoTestRecord)
@@ -114,7 +114,7 @@ buildSpec = describe "buildStoreMaintenance -- a store swept through the ecosyst
                 [backend] -> withSweeper $ \deadlines -> do
                     handle <- buildStoreMaintenance (anonymousPorts deadlines){spUserAgent = renderedAgent} defaultLimits backend{cbUrl = loopbackRegistryUrl (stubBaseUrl stub)}
                     let version = npmVersion "1.0.0"
-                    deleteVersions handle testDeleteGuard aPackage [version] `shouldReturn` [(version, VersionRemoved)]
+                    deleteServed handle aPackage [version] `shouldReturn` [(version, VersionRemoved)]
                     captured <- allCaptured stub
                     map capMethod captured `shouldBe` ["GET", "DELETE"]
                     map (headerValue "User-Agent") captured `shouldBe` replicate 2 (Just renderedAgent)

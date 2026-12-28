@@ -37,11 +37,11 @@ import Ecluse.Core.Registry.CachedDocument (pypiSimpleCached)
 import Ecluse.Core.Registry.Maintenance (
     StoreFacts (factDeleteCeiling),
     StoreMaintenance (deleteVersions, readStoreManifest, storeFacts),
-    StoredVersion (StoredVersion),
+    StoredVersion (StoredVersion, storedVersion),
     VersionOutcome (VersionRefused, VersionRemoved, VersionUnreached),
     VersionPresence (VersionWithdrawn),
-    chunksOfCeiling,
     deleteAll,
+    deleteBatches,
     protocolFault,
     storeRefusal,
  )
@@ -261,7 +261,7 @@ verdictSpec = describe "the delete verdict" $ do
         -- destructive call for it every cycle.
         store <- storeWith [] (Just (sampleManifest leftPadName [npmVersion "1.0.0"]))
         rec' <- recordingPorts generation
-        halt <- runStep rec' testPacing (mount store [denyRule]) [StoredVersion (npmVersion "1.0.0") VersionWithdrawn Nothing]
+        halt <- runStep rec' testPacing (mount store [denyRule]) [StoredVersion (npmVersion "1.0.0") VersionWithdrawn Nothing Nothing]
         halt `shouldBe` Nothing
         recResults rec' `shouldReturn` []
 
@@ -412,10 +412,10 @@ capSpec = describe "the per-cycle deletion cap" $ do
                             deleteAll
                                 checks
                                 ( \batch -> do
-                                    modifyIORef' calls (<> [batch])
-                                    pure (Right (zip batch (replicate successful VersionRemoved <> repeat (VersionUnreached fault))))
+                                    modifyIORef' calls (<> [map storedVersion batch])
+                                    pure (Right (zip (map storedVersion batch) (replicate successful VersionRemoved <> repeat (VersionUnreached fault))))
                                 )
-                                (chunksOfCeiling (factDeleteCeiling (storeFacts original)) selected)
+                                (deleteBatches (factDeleteCeiling (storeFacts original)) selected)
                         }
             halt <-
                 stepUnder
@@ -554,7 +554,7 @@ refusingStore' :: Maybe Manifest -> VersionOutcome -> IO FakeStore
 refusingStore' manifest outcome = do
     store <- storeWith [npmVersion "1.0.0"] manifest
     let handle = fakeMaintenance store
-    pure store{fakeMaintenance = handle{deleteVersions = \_ _ versions -> pure [(v, outcome) | v <- versions]}}
+    pure store{fakeMaintenance = handle{deleteVersions = \_ _ versions -> pure [(storedVersion v, outcome) | v <- versions]}}
 
 mount :: FakeStore -> [PreparedRule] -> SweepMount
 mount store rules = testMount (fakeMaintenance store) rules []

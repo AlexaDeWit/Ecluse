@@ -476,7 +476,7 @@ upstreamWalkSpec = describe "a mount that reads public withdrawals" $ do
         rec' <- recordingPorts generation
         evidence <- recheckedEvery 86400 (sweepNow (recPorts rec')) (UpstreamEvidence (pure (walkAnswering (const (pure (UpstreamYanked (fromList ["1.0.0"])))))))
         let handle = fakeMaintenance store
-            refusing = handle{deleteVersions = \_ _ selected -> modifyIORef' attempts (+ 1) $> [(v, VersionRefused (storeRefusal "BUSY" "try later")) | v <- selected]}
+            refusing = handle{deleteVersions = \_ _ selected -> modifyIORef' attempts (+ 1) $> [(storedVersion v, VersionRefused (storeRefusal "BUSY" "try later")) | v <- selected]}
         replicateM_ 3 (sweepCycle testPacing (recPorts rec') [(testMount refusing rules [DenyIfYanked]){smUpstream = Just evidence}])
         readIORef attempts `shouldReturn` 3
 

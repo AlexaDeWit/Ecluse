@@ -322,7 +322,8 @@ A standalone Verdaccio declares no uplinks. Metadata from an uplink-enabled Verd
 establish a complete local version inventory.
 
 Before each backend batch, Dredger rechecks policy, consent, classification and both inventories.
-CodeArtifact requests require `Published` status. Revision changes during evidence collection defer
+Each CodeArtifact request requires the status that the listing gave, `Published` or `Unlisted`, so a
+version whose status changed since then is kept for a later cycle. Revision changes during evidence collection defer
 the version. The API has no revision precondition, so this does not make deletion atomic.
 An uncertain call triggers fresh observation before at most one retry, with bounded backoff.
 The backend stops later batches after that fault. Confirmed results, uncertain outcomes and unsent

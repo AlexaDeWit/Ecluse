@@ -59,6 +59,7 @@ module Ecluse.Core.Registry.Maintenance (
     collectPagesBounded,
     pageAll,
     chunksOfCeiling,
+    deleteBatches,
     deleteAll,
 
     -- * Verdicts
@@ -72,6 +73,7 @@ module Ecluse.Core.Registry.Maintenance (
 
 import Data.Conduit (ConduitT, await, fuseBoth, fuseBothMaybe, fuseUpstream, runConduit, yield)
 import Data.Conduit.List qualified as CL
+import Data.List (partition)
 import Data.Set qualified as Set
 
 import Ecluse.Core.Fault (
@@ -113,8 +115,8 @@ data StoreMaintenance = StoreMaintenance
     -- ^ Every version the store holds for one package, paged to exhaustion.
     , readStoreManifest :: StoreManifestRead
     -- ^ Read through the store's credential and ecosystem codec, including every stored version.
-    , deleteVersions :: DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]
-    -- ^ Accept any batch size and return exactly one outcome per supplied version.
+    , deleteVersions :: DeleteGuard -> PackageName -> [StoredVersion] -> IO [(Version, VersionOutcome)]
+    -- ^ Accept any number of listed versions and return exactly one outcome for each.
     , verifyConsent :: IO (Either StoreFault ConsentVerdict)
     -- ^ Whether the operator has marked this store for deletion.
     , classifyStore :: IO (Either StoreFault StoreClass)
@@ -145,8 +147,8 @@ data StoreObservation = StoreObservation
 
 -- | The calls that change a store, which only a role authorised to delete from it holds.
 data StoreDeletion = StoreDeletion
-    { dlDeleteVersions :: DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]
-    -- ^ Accept any batch size and return exactly one outcome per supplied version.
+    { dlDeleteVersions :: DeleteGuard -> PackageName -> [StoredVersion] -> IO [(Version, VersionOutcome)]
+    -- ^ Accept any number of listed versions and return exactly one outcome for each.
     , dlCursor :: Maybe StoreCursor
     -- ^ Optional persisted progress. Without it, every walk starts at the first bucket.
     }
@@ -222,7 +224,7 @@ meteredMaintenance gate handle =
         , verifyConsent = obVerifyConsent observed
         , classifyStore = obClassifyStore observed
         , deleteVersions = \checks name versions -> do
-            traverse_ (const (gateSpend gate DeleteBatch)) (chunksOfCeiling (factDeleteCeiling (storeFacts handle)) versions)
+            traverse_ (const (gateSpend gate DeleteBatch)) (deleteBatches (factDeleteCeiling (storeFacts handle)) versions)
             deleteVersions handle checks name versions
         , storeCursor = meteredCursor gate <$> storeCursor handle
         }
@@ -285,6 +287,10 @@ data StoredVersion = StoredVersion
     , storedPresence :: VersionPresence
     , storedRevision :: Maybe Text
     -- ^ Opaque backend revision, absent where the backend supplies none.
+    , storedStatus :: Maybe Text
+    {- ^ The backend's own word for the version's state, absent where it has none. A delete hands it
+    back as its condition, so a state that changed since the listing refuses the delete.
+    -}
     }
     deriving stock (Eq, Show)
 
@@ -334,8 +340,8 @@ storeRefusal :: Text -> Text -> StoreRefusal
 storeRefusal code detail = StoreRefusal code (boundedDetail detail)
 
 -- | Give every version an unreached outcome when its batch call faults.
-unreachedBatch :: StoreFault -> [Version] -> [(Version, VersionOutcome)]
-unreachedBatch fault versions = [(version, VersionUnreached fault) | version <- versions]
+unreachedBatch :: StoreFault -> [StoredVersion] -> [(Version, VersionOutcome)]
+unreachedBatch fault versions = [(storedVersion version, VersionUnreached fault) | version <- versions]
 
 -- | Whether the operator has consented to deletion from this store.
 data ConsentVerdict
@@ -483,11 +489,18 @@ chunksOfCeiling ceiling' items = case ceiling' of
     go _ [] = []
     go size batch = let (chunk, rest) = splitAt size batch in chunk : go size rest
 
+{- | The calls one delete takes, each within the ceiling and for versions of one status. A call names
+one expected status for its whole batch, so a mixed batch would refuse the versions of the other.
+-}
+deleteBatches :: DeleteCeiling -> [StoredVersion] -> [[StoredVersion]]
+deleteBatches ceiling' versions =
+    concat [chunksOfCeiling ceiling' (filter ((== status) . storedStatus) versions) | status <- ordNub (map storedStatus versions)]
+
 -- | The backend owns chunks. A request fault stops later chunks, including after a guarded retry.
 deleteAll ::
     DeleteGuard ->
-    ([Version] -> IO (Either StoreFault [(Version, VersionOutcome)])) ->
-    [[Version]] ->
+    ([StoredVersion] -> IO (Either StoreFault [(Version, VersionOutcome)])) ->
+    [[StoredVersion]] ->
     IO [(Version, VersionOutcome)]
 deleteAll checks send = deleteChunks DeleteRun{drChecks = checks, drSend = send} []
 
@@ -495,17 +508,17 @@ deleteAll checks send = deleteChunks DeleteRun{drChecks = checks, drSend = send}
 -- carries one parameter for both.
 data DeleteRun = DeleteRun
     { drChecks :: DeleteGuard
-    , drSend :: [Version] -> IO (Either StoreFault [(Version, VersionOutcome)])
+    , drSend :: [StoredVersion] -> IO (Either StoreFault [(Version, VersionOutcome)])
     }
 
-deleteChunks :: DeleteRun -> [[(Version, VersionOutcome)]] -> [[Version]] -> IO [(Version, VersionOutcome)]
+deleteChunks :: DeleteRun -> [[(Version, VersionOutcome)]] -> [[StoredVersion]] -> IO [(Version, VersionOutcome)]
 deleteChunks _ sent [] = pure (concat (reverse sent))
 deleteChunks run sent (chunk : rest) =
-    dgCheck (drChecks run) BeforeDelete chunk >>= \case
+    recheck run BeforeDelete chunk >>= \case
         Left fault -> pure (settled <> concatMap (unreachedBatch fault) (chunk : rest))
         Right current -> do
-            let permitted = filter (`elem` current) chunk
-                withheld = skipped (filter (`notElem` current) chunk)
+            let (permitted, dropped) = partition ((`elem` current) . storedVersion) chunk
+                withheld = skipped dropped
             issueBatch run permitted >>= \case
                 Right outcomes -> deleteChunks run ((withheld <> outcomes) : sent) rest
                 Left fault -> do
@@ -516,34 +529,37 @@ deleteChunks run sent (chunk : rest) =
 
 {- An uncertain batch is observed without reserving, then the guard decides whether another
 attempt is allowed at all, and only then is the reservation taken again. -}
-reassessThenRetry :: DeleteRun -> StoreFault -> [Version] -> IO [(Version, VersionOutcome)]
+reassessThenRetry :: DeleteRun -> StoreFault -> [StoredVersion] -> IO [(Version, VersionOutcome)]
 reassessThenRetry run fault issued = do
-    void (dgCheck (drChecks run) AfterUncertain issued)
+    void (recheck run AfterUncertain issued)
     retry <- dgRetry (drChecks run) fault
-    fresh <- if retry then dgCheck (drChecks run) BeforeDelete issued else pure (Right [])
+    fresh <- if retry then recheck run BeforeDelete issued else pure (Right [])
     retryBatch run fault issued fresh
 
 -- A refused retry arrives as an empty reservation, so the versions it covers stay uncertain.
-retryBatch :: DeleteRun -> StoreFault -> [Version] -> Either StoreFault [Version] -> IO [(Version, VersionOutcome)]
+retryBatch :: DeleteRun -> StoreFault -> [StoredVersion] -> Either StoreFault [Version] -> IO [(Version, VersionOutcome)]
 retryBatch run fault issued = \case
     Right current | not (null current) -> do
-        let permitted = filter (`elem` current) issued
-            unchanged = uncertain fault (filter (`notElem` current) issued)
+        let (permitted, dropped) = partition ((`elem` current) . storedVersion) issued
+            unchanged = uncertain fault dropped
         issueBatch run permitted >>= \case
             Right outcomes -> pure (unchanged <> outcomes)
             Left again -> do
-                void (dgCheck (drChecks run) AfterUncertain permitted)
+                void (recheck run AfterUncertain permitted)
                 pure (unchanged <> uncertain again permitted)
     _ -> pure (uncertain fault issued)
 
+recheck :: DeleteRun -> DeletePhase -> [StoredVersion] -> IO (Either StoreFault [Version])
+recheck run phase = dgCheck (drChecks run) phase . map storedVersion
+
 -- An empty batch reaches the backend as no call at all.
-issueBatch :: DeleteRun -> [Version] -> IO (Either StoreFault [(Version, VersionOutcome)])
+issueBatch :: DeleteRun -> [StoredVersion] -> IO (Either StoreFault [(Version, VersionOutcome)])
 issueBatch run versions
     | null versions = pure (Right [])
     | otherwise = drSend run versions
 
-skipped :: [Version] -> [(Version, VersionOutcome)]
-skipped = map (,VersionRefused (storeRefusal "REASSESSED" "current evidence does not authorise this delete"))
+skipped :: [StoredVersion] -> [(Version, VersionOutcome)]
+skipped = map ((,VersionRefused (storeRefusal "REASSESSED" "current evidence does not authorise this delete")) . storedVersion)
 
-uncertain :: StoreFault -> [Version] -> [(Version, VersionOutcome)]
-uncertain fault = map (,VersionUncertain fault)
+uncertain :: StoreFault -> [StoredVersion] -> [(Version, VersionOutcome)]
+uncertain fault = map ((,VersionUncertain fault) . storedVersion)
