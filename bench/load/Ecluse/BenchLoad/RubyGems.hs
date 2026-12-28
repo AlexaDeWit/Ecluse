@@ -5,19 +5,18 @@
 -- | Native load includes per-gem info, directory discovery, compact specifications and platform copies.
 module Ecluse.BenchLoad.RubyGems (InfoWorkload (..), infoPackages, RelayShape (..), RelayFixture (..), relayFixture, relayArtifactFixture, rubyGemsFixture, rubyGemsPrivateCopy, rubyGemsPatternProvider, rubyGemsLoadNotes, infoStubWithArtifacts, selectWarmArtifacts) where
 
-import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (hContentLength, hContentType, status200, status404)
+import Network.HTTP.Types (hContentType, status200, status404)
 import Network.Wai (Application, pathInfo, rawPathInfo, responseLBS)
 
 import Ecluse.BenchLoad.CapturedArtifact (SelectedArtifact (..), selectedArtifact)
 import Ecluse.BenchLoad.Contract.Driver (LoadReadDriver (..), readLoadContract)
 import Ecluse.BenchLoad.Error (benchFail)
-import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, preflightDistinct, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
+import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, artifactResponse, delayUpstream, fetchChecked, httpTarget, longCacheTtl, preflightDistinct, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), Target, UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
@@ -164,8 +163,8 @@ withNativeListings knobs = withListingStubs nativeListing knobs 0 Nothing rubyGe
 listingUrl :: Int -> Text -> Text
 listingUrl port name = localhost port <> "/rubygems/info/" <> name
 
--- | Native fixture replies retain ordinary, declared-length or paced chunked transport.
-data RelayShape = OrdinaryRelay | KnownLengthRelay | SlowChunkedRelay
+-- | Native fixture replies retain ordinary or paced chunked transport.
+data RelayShape = OrdinaryRelay | SlowChunkedRelay
     deriving stock (Eq)
 
 -- | A relay workload binds native targets to its private and public source applications.
@@ -211,8 +210,7 @@ relayArtifactFixture :: RelayShape -> Int -> LByteString -> Application
 relayArtifactFixture shape latency = gemStubWith deliver latency
   where
     deliver bytes = case shape of
-        OrdinaryRelay -> \_ respond -> respond (responseLBS status200 [] bytes)
-        KnownLengthRelay -> \_ respond -> respond (responseLBS status200 [(hContentLength, encodeUtf8 (show (LBS.length bytes) :: Text))] bytes)
+        OrdinaryRelay -> \_ respond -> respond (artifactResponse bytes)
         SlowChunkedRelay ->
             let chunks = sliceChunks (64 * 1024) (toStrict bytes)
                 pause = latency `div` max 1 (length chunks)
@@ -277,7 +275,7 @@ infoStub latency payload captures =
                 ["info", name] | Just body <- Map.lookup name bodies -> do
                     bytes <- either benchFail pure body
                     respond (responseLBS status200 [(hContentType, "text/plain")] bytes)
-                ["gems", file] | file `Set.member` capturedFiles -> respond (responseLBS status200 [] payload)
+                ["gems", file] | file `Set.member` capturedFiles -> respond (artifactResponse payload)
                 _ -> respond (responseLBS status404 [] "missing")
   where
     filename name row = name <> "-" <> rowVersion row <> (if rowPlatform row == "ruby" then "" else "-" <> rowPlatform row) <> ".gem"
@@ -285,7 +283,7 @@ infoStub latency payload captures =
 -- | Selected replays serve the exact requested owned payload under its native filename.
 infoStubWithArtifacts :: Int -> Map Text LByteString -> Map ByteString LByteString -> Application
 infoStubWithArtifacts latency captures artifacts request respond = case Map.lookup (rawPathInfo request) artifacts of
-    Just bytes -> delayUpstream latency >> respond (responseLBS status200 [] bytes)
+    Just bytes -> delayUpstream latency >> respond (artifactResponse bytes)
     Nothing -> infoStub latency (fromMaybe copyBytes (listToMaybe (Map.elems artifacts))) captures request respond
 
 gemStub :: Int -> LByteString -> Application

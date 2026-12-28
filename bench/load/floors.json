@@ -1,7 +1,7 @@
 {
   "_note": "Reviewed success floors by pod shape, scenario and pass. docs/testing.md, Success floors, owns the rule and how a calibration writes them.",
   "calibration": {
-    "measurementConditions": "unified-v3",
+    "measurementConditions": "unified-v4",
     "runner": "ubuntu-26.04-arm",
     "runnerOs": "Linux",
     "runnerArch": "ARM64",

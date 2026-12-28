@@ -1307,15 +1307,19 @@ pipe buffers (at most 64 KiB per pipe) but not for the log's page cache. On CI t
 just built or restored the executable, so its text pages are already cached when the proxy starts
 and are not charged to it. The harness does not enforce that.
 
+A stub declares the length of each artifact it serves, as the public registries do, so a relay adds
+no chunked framing. It cannot copy their TLS: a plain read is at most 8 KiB, where a registry's TLS
+record is up to 16 KiB. The relay joins both into the same 32 KiB sends, so the rows price the sends
+a real download makes and leave out its decryption.
+
 The proxy dials the private and mirror target stubs at `127.0.0.1` and the public stub at
 `localhost`. Boot refuses a mirror target on the public upstream's host, so the two names differ.
 The public leg keeps a name because the internal-range block refuses a public artifact URL whose
 host is a literal loopback address. Over plain HTTP, `http-client` starts each further address of a
 name 250 ms after the one before, even when that one refused, and `localhost` resolves to `::1`
 first. So each stub listens on one port at both `127.0.0.1` and `::1`, or at `127.0.0.1` alone on a
-host without an IPv6 loopback. After a miss the proxy closes that connection, so a row whose stub
-misses connects to it again on each request. While the stubs listened at `127.0.0.1` alone, each of
-those requests on a leg dialled by name waited 250 ms. An HTTPS deployment connects through
+host without an IPv6 loopback. While the stubs listened at `127.0.0.1` alone, each new connection on
+a leg dialled by name waited 250 ms. An HTTPS deployment connects through
 `crypton-connection`, which tries the next address as soon as one refuses.
 
 Every load proxy runs with native metadata gzip off. The shared environment builder sets
@@ -1710,7 +1714,7 @@ says so, or names every setting that differs:
 | Injected latency | `upstreamLatencyMs`, 20 ms, from every stub upstream. The four `*-ceiling` scenarios inject their own 2 ms |
 | Runner | Linux ARM64 on GitHub Actions, read from `RUNNER_OS` and `RUNNER_ARCH` |
 | Pod shape | One the file holds |
-| Measurement conditions | `measurementConditions`, which the harness reports as `unified-v3` |
+| Measurement conditions | `measurementConditions`, which the harness reports as `unified-v4` |
 
 A scheduled run that is not held fails. A dispatch at another `upstream-latency-ms`, profile, or
 setting runs unheld. The harness still times one live fetch from each public registry
@@ -1916,17 +1920,19 @@ sends that the model leaves out.
 |---|---|
 | Body | 8 MiB, with a byte pattern that repeats every 2053 bytes, so no two 4096-byte-aligned blocks are equal |
 | Upstream chunk sizes | 4096, 16384, and 65536 bytes, cut before timing |
-| `opening-flush (shipped)` | The production `pumpBody`, which flushes once after the first chunk |
+| `opening-flush (shipped)` | The production `pumpBody`, which flushes once after the first chunk and joins the rest into pieces of at least 32 KiB |
 | `flush-threshold-64k` | A flush once 64 KiB has arrived since the last flush, and one for any remainder at the end |
 | `flush-end-only` | One flush at the end |
 | Sink | streaming-commons' builder receiver, as Warp's `sendRsp` drives it for `RspStream`. Each row allocates its 16 KiB buffer once before timing and reuses it on every run, as Warp reuses a connection's write buffer |
 | Timed work | Every write, a send of each full or flushed buffer, and a send of the buffered tail at the end of the stream |
 | Excluded | The socket, the response header, chunked framing, and the upstream read |
 
-A send only counts the bytes it receives. The pump writes each chunk with `byteString`, which
-copies a chunk of at most 8160 bytes into the buffer. It hands a larger chunk to the sink whole,
-and Warp sends such a chunk without a copy on the serve path too. The 16384-byte and 65536-byte
-rows therefore copy no body bytes.
+A send only counts the bytes it receives. Every pump writes with `byteString`, which copies a piece
+of at most 8160 bytes into the buffer and hands a larger one to the sink whole, as Warp sends it on
+the serve path. The shipped pump first copies chunks under 32 KiB once to join them. The other two
+write each chunk as it came, so their 16384-byte and 65536-byte rows copy no body bytes. A CPU gap
+between the shipped rows and theirs is the price of that join, which the sends it saves repay in the
+load test.
 
 The [comparison against main](#comparison-against-main) pairs rows by name, so it lists a row with
 no namesake under "Only in this run" or "Only on `main`" and compares no figure for it. The first

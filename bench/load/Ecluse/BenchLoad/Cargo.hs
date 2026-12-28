@@ -27,7 +27,7 @@ import Ecluse.BenchLoad.CapturedArtifact (SelectedArtifact (..), selectedArtifac
 import Ecluse.BenchLoad.Cargo.Worker (cargoWorkerScenario)
 import Ecluse.BenchLoad.Contract.Driver (LoadReadDriver (..), readLoadContract)
 import Ecluse.BenchLoad.Error (benchFail)
-import Ecluse.BenchLoad.Fixture (artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
+import Ecluse.BenchLoad.Fixture (artifactBytes, artifactResponse, delayUpstream, fetchChecked, httpTarget, longCacheTtl, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), cacheEvictsLoad, cacheFitsLoad, listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
@@ -304,7 +304,7 @@ indexStub _ latency payload captures = \request respond -> do
             versions <- either benchFail pure versionKeys
             respond $
                 if filename `elem` [name <> "-" <> version <> ".crate" | version <- versions]
-                    then responseLBS status200 [(hContentType, "application/octet-stream")] payload
+                    then artifactResponse payload
                     else responseLBS status404 [] ""
         segments
             | Just name <- shardName segments
@@ -338,7 +338,7 @@ crateStubWith extraFields latency bytes request respond = do
     delayUpstream latency
     case filter (not . T.null) (pathInfo request) of
         ["config.json"] -> respond (discoveryResponse request)
-        ["crates", name, filename] | knownName name && filename == crateFilename name -> respond (responseLBS status200 [(hContentType, "application/octet-stream")] bytes)
+        ["crates", name, filename] | knownName name && filename == crateFilename name -> respond (artifactResponse bytes)
         segments | Just name <- shardName segments -> do
             extra <- extraFields name
             respond (responseLBS status200 [(hContentType, "text/plain")] (encode (withKeys extra (crateRecord name bytes)) <> "\n"))
@@ -350,7 +350,7 @@ indexStubWithArtifacts rewritten latency captures artifacts =
     let payload = fromMaybe copyBytes (listToMaybe (Map.elems artifacts))
         fallback = indexStub rewritten latency payload captures
      in \request respond -> case Map.lookup (rawPathInfo request) artifacts of
-            Just bytes -> delayUpstream latency >> respond (responseLBS status200 [(hContentType, "application/octet-stream")] bytes)
+            Just bytes -> delayUpstream latency >> respond (artifactResponse bytes)
             Nothing -> fallback request respond
 
 missingStub :: Int -> Application
