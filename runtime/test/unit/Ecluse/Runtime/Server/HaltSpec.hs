@@ -6,6 +6,7 @@ module Ecluse.Runtime.Server.HaltSpec (spec) where
 
 import Test.Hspec
 import UnliftIO.Concurrent (threadDelay)
+import UnliftIO.Exception (finally)
 import UnliftIO.Timeout (timeout)
 
 import Ecluse.Runtime.Server.Halt (InteractiveHalt (..), withInteractiveHalt)
@@ -48,16 +49,16 @@ spec =
 
         it "tears the watcher down with the action -- halt never fires once the action returns" $ do
             halted <- newIORef False
+            signal <- newEmptyMVar
+            waiting <- newEmptyMVar
+            stopped <- newIORef False
             let ih =
                     InteractiveHalt
                         { haltOnInteractive = pure True
-                        , awaitHaltSignal = threadDelay 5_000_000 -- never fires within the test
+                        , awaitHaltSignal = (putMVar waiting () >> takeMVar signal) `finally` writeIORef stopped True
                         , halt = writeIORef halted True
                         }
-            -- The action completes promptly. 'withAsync' cancels the still-blocked
-            -- watcher on the way out, so halt is never reached.
-            result <- withInteractiveHalt ih (pure "done")
-            result `shouldBe` ("done" :: Text)
-            -- Give a cancelled watcher every chance to (wrongly) fire.
-            threadDelay 50_000
+            withInteractiveHalt ih (takeMVar waiting $> "done") `shouldReturn` ("done" :: Text)
+            -- 'withAsync' waits for the watcher it cancels, so a watcher that outlived the action shows here.
+            readIORef stopped `shouldReturn` True
             readIORef halted `shouldReturn` False

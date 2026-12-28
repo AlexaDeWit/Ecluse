@@ -43,6 +43,7 @@ data RequestLimits = RequestLimits
     , rlDownload :: Int
     -- ^ The bound on a request whose response is a stream, which is how a package file is sent.
     }
+    deriving stock (Eq, Show)
 
 -- | The limit a request outlived, in seconds, and whether its response had begun by then.
 data Overrun = Overrun

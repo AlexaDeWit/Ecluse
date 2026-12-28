@@ -11,7 +11,7 @@ import Data.Set qualified as Set
 import Katip (KatipContextT)
 import Test.Hspec
 import UnliftIO (timeout)
-import UnliftIO.Async (withAsync)
+import UnliftIO.Async (cancel, withAsync)
 import UnliftIO.Concurrent (ThreadId, myThreadId, threadDelay)
 import UnliftIO.Exception (throwIO)
 
@@ -112,6 +112,8 @@ spec = do
                 held <- leaseAt 0 leased
                 outcome <- whileLeased held (liftIO (threadDelay settleMicros))
                 liftIO (outcome `shouldBe` Just ())
+            -- The world's clock waits for the tasks it expects, so a task it does not expect shows only here.
+            readTVarIO (lwSeen world) `shouldReturn` mempty
             renewalsSoFar world `shouldReturn` []
 
         it "runs one renewal task per receipt across a full batch of ten, and none besides" $ do
@@ -255,14 +257,17 @@ spec = do
             let batch = [delivery "a" window30 twelveHours]
             world <- newLeaseWorld 0 batch
             disposed <- newIORef (0 :: Int)
-            _ <- timeout settleMicros . runLeases world keepsEveryLease batch $ \leased -> do
-                held <- leaseAt 0 leased
-                void (whileLeased held (liftIO neverEnds))
-                disposing held (modifyIORef' disposed (+ 1))
+            let job leased = do
+                    held <- leaseAt 0 leased
+                    void (whileLeased held (liftIO neverEnds))
+                    disposing held (modifyIORef' disposed (+ 1))
+            withAsync (runLeases world keepsEveryLease batch job) $ \running -> do
+                awaitRenewals world 2
+                cancel running
             readIORef disposed `shouldReturn` 0
-            settled <- renewalsSoFar world
-            advanceWorld world 120
-            renewalsSoFar world `shouldReturn` settled
+            renewing <- toList <$> readTVarIO (lwSeen world)
+            length renewing `shouldBe` 1
+            traverse threadEnded renewing `shouldReturn` [True]
 
 -- | The one real wait left: how long a case lets the controller run before cancelling it, and how long a job that models a backend with no lease to renew takes.
 settleMicros :: Int

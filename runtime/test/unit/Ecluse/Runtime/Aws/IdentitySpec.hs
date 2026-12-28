@@ -13,8 +13,9 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Katip (Severity (WarningS), closeScribes)
 import Lens.Micro ((^.))
-import Network.HTTP.Client (HttpException (InvalidUrlException), ManagerSettings (managerRawConnection), defaultManagerSettings, newManager)
+import Network.HTTP.Client (HttpException (InvalidUrlException), ManagerSettings (managerRawConnection, managerTlsConnection), defaultManagerSettings, newManager)
 import Network.HTTP.Types (Status, status200, status500)
+import System.FilePath ((</>))
 import System.Mem (performMajorGC)
 import Test.Hspec
 import UnliftIO.Exception (throwIO)
@@ -47,6 +48,11 @@ spec = do
                 env <- keep report stub
                 env `becomes` "SECOND"
                 reported `shouldReturn` ["AWS credential refresh failed (retrying in 0s): the provider answered with credentials that have already expired"]
+
+        it "refreshes the credentials that a refresh brought, and not the first ones alone" $
+            withCredentials [granted "FIRST", granted "SECOND", granted "THIRD"] $ \stub _ -> do
+                env <- keep (const pass) stub
+                env `becomes` "THIRD"
 
         it "asks only the provider that found the credentials" $
             withCredentials [granted "FIRST", refused, granted "SECOND"] $ \stub _ -> do
@@ -81,12 +87,20 @@ spec = do
             heldKey again `shouldReturn` "AFTER"
 
         it "ends at the metadata service and finds none where no provider has any" $
-            withSystemTempDirectory "ecluse-no-aws" $ \home ->
-                withEnvVars credentialVars [("HOME", home)] $ do
-                    dialled <- newIORef False
-                    bare <- AWS.newEnvNoAuthFromManager =<< newManager defaultManagerSettings{managerRawConnection = pure (\_ _ _ -> writeIORef dialled True >> throwIO (InvalidUrlException "http://169.254.169.254" "no metadata service"))}
-                    void (ambientIdentity bare) `shouldThrow` (\case CredentialChainExhausted -> True; _ -> False)
-                    readIORef dialled `shouldReturn` True
+            dialledBy (const []) $ \discover dialled -> do
+                discover `shouldThrow` (\case CredentialChainExhausted -> True; _ -> False)
+                dialled `shouldReturn` ["169.254.169.254"]
+
+        -- The host's own role answers at the metadata service, so a pod given its own must never ask there first.
+        for_
+            [ ("a web identity", \home -> [("AWS_WEB_IDENTITY_TOKEN_FILE", home </> "token"), ("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/pod")], "sts.")
+            , ("a container's role", const [("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/role")], "169.254.170.2")
+            ]
+            $ \(label, given, host) ->
+                it ("asks for " <> label <> " before the host's own role") $
+                    dialledBy given $ \discover dialled -> do
+                        discover `shouldThrow` anyException
+                        dialled >>= (`shouldSatisfy` maybe False (T.isPrefixOf host) . listToMaybe)
 
     describe "logRefreshFaults" $
         it "warns with the line it is given" $ do
@@ -105,6 +119,18 @@ spec = do
             it ("is due " <> label) $ do
                 now <- getCurrentTime
                 refreshDelay now (addUTCTime left now) `shouldBe` expected * 1_000_000
+
+-- A discovery with these variables, and the hosts it dials in order. None of them answers.
+dialledBy :: (FilePath -> [(String, String)]) -> (IO () -> IO [Text] -> IO a) -> IO a
+dialledBy given use =
+    withSystemTempDirectory "ecluse-no-aws" $ \home -> do
+        writeFileText (home </> "token") "token"
+        withEnvVars credentialVars (("HOME", home) : given home) $ do
+            dialled <- newIORef []
+            let refuse _ host _ = modifyIORef' dialled (<> [toText host]) >> throwIO (InvalidUrlException host "nothing answers")
+                unreachable = defaultManagerSettings{managerRawConnection = pure refuse, managerTlsConnection = pure refuse}
+            bare <- AWS.newEnvNoAuthFromManager =<< newManager unreachable
+            use (void (ambientIdentity bare)) (readIORef dialled)
 
 -- Each answer of the stand-in endpoint in turn, the last one repeated, with how many requests it took.
 withCredentials :: [UTCTime -> (Status, LByteString)] -> (Stub -> IO Int -> IO a) -> IO a

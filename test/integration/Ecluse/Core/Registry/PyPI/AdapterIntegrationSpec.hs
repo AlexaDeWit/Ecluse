@@ -235,7 +235,8 @@ sidecarSpec = describe "the metadata companion" $ do
         withPyPIProxy publicIndex $ \app -> do
             index <- getIndex app
             response <- getPath (sdistPath <> ".metadata") app
-            mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldSatisfy` all (== hexSha256Of (LBS.toStrict (simpleBody response)))
+            statusOf response `shouldBe` 200
+            mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldBe` (hexSha256Of (LBS.toStrict (simpleBody response)) <$ servedFiles index)
             metadataDigest `shouldNotBe` sha256Digest
 
     -- A malformed declaration drops its file, and an index left with no usable file is a failed read, not an absence.
@@ -337,7 +338,7 @@ sidecarCollisionSpec = describe "companions keep the winning source" $ do
                 withCollision (privateCollisionIndex (changeParent change)) id $ \proxy -> do
                     index <- getIndex (proxyApp proxy)
                     statusOf index `shouldBe` 200
-                    mapMaybe (fieldAt "size") (servedFiles index) `shouldSatisfy` all (== Number 17)
+                    map (fieldAt "size") (servedFiles index) `shouldSatisfy` all (== Just (Number 17))
                     let parent = find ((== Just "requests-2.34.2.tar.gz") . textAtPath ["filename"]) (servedFiles index)
                     isJust parent `shouldBe` retainsParent
                     length (servedFiles index) `shouldBe` if retainsParent then 2 else 1

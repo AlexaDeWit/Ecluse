@@ -50,6 +50,12 @@
     - {name: UnliftIO.Exception.throwString, within: [], message: "Stringly exception: throw a typed Exception or return a domain value (docs/style.md section 11). In a test, simulate a failure with a nullary typed exception."}
     - {name: UnliftIO.throwString, within: [], message: "Stringly exception: throw a typed Exception or return a domain value (docs/style.md section 11)."}
 
+# --- Unbounded body reads ----------------------------------------------------
+# The registry exchanges hold their own reads to the progress floor. Every other client must start
+# from the floored settings, or an upstream that stalls part way through a body holds its loop.
+- functions:
+    - {name: Ecluse.Core.Fault.Http.typedTlsManagerSettings, within: [Ecluse.Core.Registry.Progress, Ecluse.Composition.Maintenance, Ecluse.Composition.Upstream, Ecluse.Service.Internal, Ecluse.Core.Fault.HttpSpec, Ecluse.Core.Osv.CompileSpec], message: "A stalled body would hold this client for ever: start from 'flooredTlsManagerSettings'."}
+
 # --- Debugging leftovers: banned in committed code --------------------------
 - modules:
     # The load harness's eventlog marker is the one exception: the marker is a measurement it reads back.

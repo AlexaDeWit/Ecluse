@@ -43,7 +43,8 @@ import Ecluse.Core.Server.Pipeline.Tarball.Types (ArtifactRequest (..), TarballR
 import Ecluse.Core.Server.Response (ArtifactStatus (Forbidden, NotFound, ServerError, Unavailable'), renderRefusal)
 import Ecluse.Core.Server.Upstream (MirrorServePlan (MirrorOnAdmit, NoMirrorWrite))
 import Ecluse.Core.Telemetry.Metrics (Decision (Unavailable), RelayAnomaly (RelayNonSuccess))
-import Ecluse.Core.Telemetry.Record (MetricsPort (mpPublicRelayAnomaly))
+import Ecluse.Core.Telemetry.Metrics qualified as Metric
+import Ecluse.Core.Telemetry.Record (MetricsPort (mpPublicRelayAnomaly, mpUpstreamFetchError))
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Log (captureJsonLog, lineMessage)
 import Ecluse.Test.Package (leftpadName, npmVersion, sampleDetails, thingName, unsafeFilename)
@@ -112,18 +113,20 @@ originFailureSpec = describe "public origin outcomes" $ do
         filter (T.isInfixOf "the public upstream answered a non-success") messages `shouldBe` []
         attempts `shouldBe` 1
     it "logs a file read the origin dropped once, and mirrors nothing" $ do
-        (response, observations, messages, attempts, _, _) <- publicOutcomeOf (const closedResponse)
+        failures <- newIORef []
+        (response, observations, messages, attempts, _, _) <- publicOutcomeOf (\upstream cause -> modifyIORef' failures (<> [(upstream, cause)])) (const closedResponse)
         statusCode (simpleStatus response) `shouldBe` 503
         observations `shouldBe` []
         filter (== "a file read could not reach the upstream, so the download failed") messages `shouldSatisfy` ((== 1) . length)
+        readIORef failures `shouldReturn` [(Metric.Public, Metric.Connection)]
         attempts `shouldBe` 0
 
 publicOutcome :: Status -> IO (SResponse, [RelayAnomaly], [Text], Int, ByteString, Int)
-publicOutcome originStatus = publicOutcomeOf (responseLBS originStatus [("Content-Type", "application/octet-stream")] . fromStrict)
+publicOutcome originStatus = publicOutcomeOf (\_ _ -> pass) (responseLBS originStatus [("Content-Type", "application/octet-stream")] . fromStrict)
 
 -- 'publicOutcome' over whatever the origin answers for the gem's bytes.
-publicOutcomeOf :: (ByteString -> Response) -> IO (SResponse, [RelayAnomaly], [Text], Int, ByteString, Int)
-publicOutcomeOf answer = withSweeper $ \deadlines -> do
+publicOutcomeOf :: (Metric.Upstream -> Metric.Cause -> IO ()) -> (ByteString -> Response) -> IO (SResponse, [RelayAnomaly], [Text], Int, ByteString, Int)
+publicOutcomeOf onFetchError answer = withSweeper $ \deadlines -> do
     listing <- BS.readFile "test/fixtures/rubygems/info/ecluse-fixture-root"
     archive <- BS.readFile "test/fixtures/rubygems/gems/ecluse-fixture-root-1.0.0.gem"
     observations <- newIORef []
@@ -136,6 +139,7 @@ publicOutcomeOf answer = withSweeper $ \deadlines -> do
         metrics =
             noopMetricsPort
                 { mpPublicRelayAnomaly = \verdict -> modifyIORef' observations (<> [verdict])
+                , mpUpstreamFetchError = onFetchError
                 }
     testWithApplication (pure source) $ \port -> do
         baseRuntime <- testServeRuntime deadlines metrics

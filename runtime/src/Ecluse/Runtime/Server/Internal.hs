@@ -40,6 +40,7 @@ module Ecluse.Runtime.Server.Internal (
 
     -- * Middleware
     serverMiddleware,
+    servedLimits,
     logOverrun,
 ) where
 
@@ -284,8 +285,11 @@ middleware rewrites the client address from @X-Forwarded-For@, so @remoteHost@ s
 peer that no request header can set.
 -}
 serverMiddleware :: Deadlines -> (Request -> Overrun -> IO ()) -> Middleware
-serverMiddleware deadlines =
-    requestTimeout deadlines RequestLimits{rlRequest = requestTimeoutSeconds, rlDownload = downloadTimeoutSeconds}
+serverMiddleware deadlines = requestTimeout deadlines servedLimits
+
+-- | The limits every listener runs under.
+servedLimits :: RequestLimits
+servedLimits = RequestLimits{rlRequest = requestTimeoutSeconds, rlDownload = downloadTimeoutSeconds}
 
 -- | Log a request that a limit ended, naming the limit and its path.
 logOverrun :: Env -> Request -> Overrun -> IO ()

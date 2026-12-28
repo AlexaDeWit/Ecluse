@@ -42,7 +42,7 @@ import Ecluse.Core.Rules.Types (
     ruleName,
  )
 import Ecluse.Core.Wire (renderWire)
-import Ecluse.Test.Rules (admissionOnly, atPrecedence, differentialRemediation, remediationWith, shippedRemediation)
+import Ecluse.Test.Rules (admissionOnly, atDefaultPrecedence, atPrecedence, differentialRemediation, remediationWith, shippedRemediation)
 
 spec :: Spec
 spec = do
@@ -147,6 +147,14 @@ rulePolicySpec = describe "rulePolicySpec" $ do
             it ("refuses the identity " <> show ident <> ", which no package can carry") $
                 resolveJson ("{\"rules\":{\"revoked\":{\"type\":\"DenyByIdentity\",\"identity\":\"" <> ident <> "\"}}}")
                     `shouldBe` Left [MalformedRule "revoked" ("\"identity\" must be a package name, or a name and a version joined by @, not \"" <> decodeUtf8 ident <> "\"")]
+
+        it "refuses on a patch what it refuses on an added rule" $ do
+            let base = RulePolicy (Map.fromList [("blocked", atDefaultPrecedence (DenyByIdentity "left-pad")), ("pinned", atDefaultPrecedence (AllowByIdentity "left-pad")), ("ours", atDefaultPrecedence (AllowScope (mkScope "myorg")))])
+                refused name = MalformedRule name "\"identity\" must be a package name, or a name and a version joined by @, not \"pyyaml==6.0\""
+            resolveJsonOver base "{\"rules\":{\"blocked\":{\"identity\":\"pyyaml==6.0\"},\"pinned\":{\"identity\":\"pyyaml==6.0\"},\"ours\":{\"scope\":\"my org\"}}}"
+                `shouldBe` Left [refused "blocked", MalformedRule "ours" "\"scope\" must be an npm scope, not \"my org\"", refused "pinned"]
+            resolveJson "{\"rules\":{\"pinned-fix\":{\"type\":\"AllowByIdentity\",\"identity\":\"pyyaml==6.0\"}}}"
+                `shouldBe` Left [refused "pinned-fix"]
 
         for_ ["", "@", "my org"] $ \scope ->
             it ("refuses the scope " <> show scope <> ", which no package can carry") $
