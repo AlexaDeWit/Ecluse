@@ -14,13 +14,16 @@ import Ecluse.Runtime.Test.Contract.UnitCatalogue (runtimeUnitCatalogue)
 import Ecluse.Runtime.Test.PackageStore (codeArtifactCatalogue)
 import Ecluse.Test.Contract.Binding (labelledCaseIds)
 import Ecluse.Test.Contract.Catalogue (combineCatalogues)
-import Ecluse.Test.Contract.Types (Group)
+import Ecluse.Test.Contract.Types (Catalogue, Group)
 import Ecluse.Test.Contract.UnitCatalogue (unitRegistration)
-import Ecluse.Test.Contract.UnitReport (unitReportHook)
+import Ecluse.Test.Contract.UnitReport (everyExampleRuns, unitReportHook)
 
 -- | Local runs retain Hspec options without requiring report identities or artifact paths.
 hook :: Spec -> Spec
-hook = unitReportHook "runtime-unit" $ do
+hook = everyExampleRuns . unitReportHook "runtime-unit" registered
+
+registered :: IO Catalogue
+registered = do
     groups <- registrations
     pure $ combineCatalogues [runtimeUnitCatalogue groups, codeArtifactCatalogue]
 

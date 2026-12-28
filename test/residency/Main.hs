@@ -30,6 +30,7 @@ import Ecluse.Core.Server.Pipeline.PackumentResidencySpec qualified as Packument
 import Ecluse.Core.Server.Pipeline.TarballResidencySpec qualified as TarballResidencySpec
 import Ecluse.Core.Server.Response.SummaryResidencySpec qualified as SummaryResidencySpec
 import Ecluse.Test.Contract.Measurement (checkRetentionCases)
+import Ecluse.Test.Contract.UnitReport (everyExampleRuns)
 import System.Environment qualified as Environment
 import Test.Hspec (hspec)
 
@@ -47,7 +48,7 @@ main =
                 , (Cargo, CargoReaderResidencySpec.spec)
                 , (RubyGems, RubyGemsReaderResidencySpec.spec)
                 ]
-            hspec $ do
+            hspec . everyExampleRuns $ do
                 CalibrationResidencySpec.spec
                 ProbeModeResidencySpec.spec
                 ArchiveResidencySpec.spec
