@@ -311,8 +311,7 @@ ruleDenies = \case
     AllowIfRemediatesCve{} -> False
 
 {- | The registry flags a rule denies a version for, and none for a rule that never reads
-'evAvailability'. The Dredger must not decide on the flag a copy was stored with, so it reads this to
-tell which rules need the public registry's current answer.
+'evAvailability'. The Dredger decides such a rule on the public registry's current flag alone.
 -}
 deniedAvailability :: Rule -> [Availability]
 deniedAvailability = \case
