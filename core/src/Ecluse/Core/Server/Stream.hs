@@ -132,7 +132,7 @@ exchange divert control client progress request body accept relay respond = do
         taken <- newIORef False
         -- Over HTTP/2 a responder can return while its pump still reads, or before the pump starts. The
         -- first of the pump and the drain to ask for the body is therefore its only reader. A pump that
-        -- comes second belongs to a stream already closed, so its client gets a reset, not a short body.
+        -- comes second belongs to a stream already closed, so no client takes its empty body for the file.
         let takingBody action = atomicModifyIORef' taken (True,) >>= (`unless` action)
         answered <- divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer takingBody upstream) (pure . Left)
         unless (statusIsSuccessful (responseStatus upstream)) $
@@ -180,13 +180,13 @@ pumpBody readChunk write flush = do
         held' = chunk : held
     send held = unless (null held) $ write (byteString (BS.concat (reverse held)))
 
--- Warp checks that the socket is ready before every send, which costs more than joining two of a CDN's
+-- A send, with the readiness check Warp makes before each one, costs more than joining two of a CDN's
 -- 16 KiB TLS records. They are joined here because Warp's own buffer holds 16 KiB, and a builder that
 -- asks for a larger one never completes over HTTP/2.
 sendBytes :: Int
 sendBytes = 32 * 1024
 
--- An upstream that sends a byte at a time would otherwise fill a list of 32,768 chunks. A piece this many
--- small chunks make is copied into Warp's buffer, which waits for more before it sends.
+-- An upstream that sends a byte at a time would otherwise fill a list of 32,768 chunks. Warp's buffer
+-- gathers the pieces such chunks make, up to 8160 bytes each, before it sends.
 heldChunks :: Int
 heldChunks = 64

@@ -77,7 +77,7 @@ withValidators validators req =
 
 {- | Relay a private file in the serve mode, following the registry's one redirect to its file store. A
 registry that declares a store is asked with @GET@ for a @HEAD@ too, since the address it answers with is
-signed for one method. The body is then left unread.
+signed for one method. A file's body is then left unread.
 -}
 relayPrivateResult ::
     PackumentDeps ->

@@ -1308,9 +1308,10 @@ just built or restored the executable, so its text pages are already cached when
 and are not charged to it. The harness does not enforce that.
 
 A stub declares the length of each artifact a relay reads, as the public registries do, so the relay
-adds no chunked framing. It cannot copy their TLS: a plain read is at most 8 KiB, where a registry's TLS
-record is up to 16 KiB. The relay joins both into the same 32 KiB sends, so the rows price the sends
-a real download makes and leave out its decryption.
+adds no chunked framing. It cannot copy their TLS: a plain read is at most 8 KiB, where a registry's
+TLS record is up to 16 KiB. The relay joins both into the same 32 KiB sends, so the rows price the
+sends a real download makes and leave out its decryption. The stub behind `rubygems/quick-gemspec`
+declares no length, unlike rubygems.org, so that row still pays for the framing.
 
 The proxy dials the private and mirror target stubs at `127.0.0.1` and the public stub at
 `localhost`. Boot refuses a mirror target on the public upstream's host, so the two names differ.
