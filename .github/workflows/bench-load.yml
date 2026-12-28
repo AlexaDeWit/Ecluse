@@ -4,44 +4,27 @@ name: Load test
 on:
   workflow_dispatch:
     inputs:
-      runners:
-        description: "Runner slots, a JSON list"
-        required: false
-        default: "[1,2,3,4,5]"
-      scenarios:
-        description: "Comma-separated scenario keys"
-        required: false
-        default: "npm/tarball-hot-path,pypi/wheel-hot-path"
-
-      transports:
-        description: "Upstream transports, a JSON list"
-        required: false
-        default: '["cdn","s3"]'
+      runs:
+        description: "Three calibration runs, comma-separated"
+        required: true
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CABAL_DIR: ${{ github.workspace }}/.cabal
-  BENCH_LOAD_DURATION_SECONDS: "30"
-  BENCH_LOAD_CONCURRENCY: "100"
-  BENCH_LOAD_PAYLOAD_BYTES: "363520"
-  BENCH_LOAD_ISOLATE_OHA: "1"
-  BENCH_LOAD_CGROUP: /sys/fs/cgroup/ecluse-bench-load
 
 jobs:
-  build:
-    name: Build ${{ matrix.arm }}
+  floors:
+    name: Floors
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        arm: [exp, send]
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: fix/relay-larger-sends
           persist-credentials: false
       - name: Set up toolchain
         uses: $/.github/actions/setup-toolchain
@@ -49,92 +32,10 @@ jobs:
           cabal-cache: "true"
       - name: Update package index
         run: nix develop .#ci --command task update
-      - name: Select the arm
+      - name: Recalibrate
         env:
-          ARM: ${{ matrix.arm }}
-        run: nix develop .#ci --command bash exp/arm.sh "$ARM"
-      - name: Build the harness
-        run: nix develop .#ci --command cabal build exe:bench-load --enable-optimization=1 --disable-profiling
-      - name: Record the plan and keep the executable
-        env:
-          ARM: ${{ matrix.arm }}
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.runs }}
         run: |
-          mkdir -p bin
-          cp "$(nix develop .#ci --command cabal list-bin exe:bench-load --enable-optimization=1 --disable-profiling | tail -n 1)" "bin/proxy-$ARM"
-          jq -r '."install-plan"[] | select(."pkg-name" | IN("warp","network","recv","time-manager","http2","http-semantics","tls","crypton","aeson","base","warp-tls","bytestring","streaming-commons","http-client")) | "@@PLAN \(."pkg-name") \(."pkg-version")"' dist-newstyle/cache/plan.json | sort -u
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: proxy-${{ matrix.arm }}
-          path: bin/
-          if-no-files-found: error
-
-  probe:
-    name: Probe
-    needs: build
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up toolchain
-        uses: $/.github/actions/setup-toolchain
-        with:
-          cabal-cache: "false"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: proxy-exp
-          path: bin
-          merge-multiple: true
-      - name: Probe memory and lag
-        run: |
-          chmod +x bin/*; ulimit -n 16384
-          nix develop .#ci --command bin/proxy-exp --exp-sizes \
-            https://registry.npmjs.org/react-dom/-/react-dom-18.3.1.tgz \
-            https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz \
-            https://static.crates.io/crates/syn/syn-2.0.60.crate \
-            https://static.crates.io/crates/libc/libc-0.2.153.crate \
-            https://files.pythonhosted.org/packages/py3/p/pip/pip-24.0-py3-none-any.whl \
-            https://files.pythonhosted.org/packages/py3/r/requests/requests-2.31.0-py3-none-any.whl \
-            https://noaa-ghcn-pds.s3.amazonaws.com/ghcnd-stations.txt
-          for pump in 'grow 32768' 'join 32768' 'join 65536'; do
-            EXP_PUMP="$pump" GHCRTS=-T timeout 240 nix develop .#ci --command bin/proxy-exp --exp-probe +RTS -N2 -RTS || echo "@@FAILED $pump"
-          done
-
-  measure:
-    name: Measure ${{ matrix.transport }} ${{ matrix.shape }} ${{ matrix.runner }}
-    needs: build
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        transport: ${{ fromJSON(inputs.transports) }}
-        shape: [2cpu-1gib, 4cpu-1gib]
-        runner: ${{ fromJSON(inputs.runners) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up toolchain
-        uses: $/.github/actions/setup-toolchain
-        with:
-          cabal-cache: "false"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: proxy-*
-          merge-multiple: true
-          path: bin
-      - name: Describe the runner
-        run: lscpu | sed 's/^/@@CPU /'
-      - name: Delegate a cgroup subtree to the harness
-        run: nix develop .#ci --command task performance:load-cgroup
-      - name: Measure
-        env:
-          BENCH_LOAD_POD: ${{ matrix.shape }}
-          SCENARIOS: ${{ inputs.scenarios }}
-          TRANSPORT: ${{ matrix.transport }}
-          RUNNER_SLOT: ${{ matrix.runner }}
-        run: nix develop .#ci --command bash exp/measure.sh
+          nix develop .#ci --command task performance:load-floors -- "$RUNS"
+          echo "@@FLOORS"; sed 's/^/@@F /' bench/load/floors.json
