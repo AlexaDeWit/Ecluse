@@ -112,7 +112,7 @@ withStoredResult store client progress request body accept relay respond =
         UpstreamTransportFailure fault -> UpstreamStoreUnreachable fault <$ storeFailed store stored (StoreUnreachable fault)
         result -> pure result
 
--- One exchange, or the diversion its status and headers ask for, decided before any response is committed. A diverted answer is drained, so its connection serves the next read.
+-- One exchange, or the diversion its status and headers ask for, decided before any response is committed. An answer outside 2xx is drained, so its connection serves the next read.
 exchange :: (Status -> ResponseHeaders -> IO (Maybe diverted)) -> ReadControl -> ExchangeClient -> ProgressFloor -> Request -> UpstreamBody -> (Status -> Bool) -> (Status -> ResponseHeaders -> IO (Status, ResponseHeaders, verdict)) -> RelayResponder response -> IO (Either diverted (UpstreamResult (verdict, response)))
 exchange divert control client progress request body accept relay respond = do
     opened <- newIORef False
@@ -128,10 +128,11 @@ exchange divert control client progress request body accept relay respond = do
         Right (Left _) -> pure (Right (UpstreamTransportFailure (transportFault TransportProtocol "the address names no host and port to dial")))
         Right (Right received) -> pure received
   where
-    answerOrDivert upstream =
-        divert (responseStatus upstream) (responseHeaders upstream) >>= \case
-            Nothing -> Right <$> answer upstream
-            Just elsewhere -> Left elsewhere <$ drainUnread (ecDeadlines client) (brRead (responseBody upstream))
+    answerOrDivert upstream = do
+        answered <- divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer upstream) (pure . Left)
+        unless (statusIsSuccessful (responseStatus upstream)) $
+            drainUnread (ecDeadlines client) (brRead (responseBody upstream))
+        pure answered
     answer upstream
         | not (accept upstreamStatus) = UpstreamRejected upstreamStatus <$> responseRetryAfter (responseHeaders upstream)
         | otherwise = do
@@ -153,7 +154,7 @@ exchange divert control client progress request body accept relay respond = do
 unopenedFault :: SomeException -> TransportFault
 unopenedFault fault = maybe (transportFault TransportProtocol (displayFaultT fault)) classifyTransport (fromException fault)
 
--- | Pump chunks with one opening flush. An empty chunk marks the end of the body.
+-- | Pump chunks, flushing the first and joining the rest into pieces of at least 32 KiB. An empty chunk ends the body.
 pumpBody :: BodyReader -> (Builder -> IO ()) -> IO () -> IO ()
 pumpBody readChunk write flush = do
     opening <- readChunk
@@ -164,7 +165,22 @@ pumpBody readChunk write flush = do
   where
     rest :: IO ()
     rest = do
-        chunk <- readChunk
-        unless (BS.null chunk) $ do
-            write (byteString chunk)
-            rest
+        piece <- gather 0 []
+        unless (BS.null piece) $ write (byteString piece)
+        when (BS.length piece >= sendBytes) rest
+    -- Only the end of the body leaves a piece short.
+    gather :: Int -> [ByteString] -> IO ByteString
+    gather size held
+        | size >= sendBytes = pure (joined held)
+        | otherwise = do
+            chunk <- readChunk
+            if BS.null chunk
+                then pure (joined held)
+                else gather (size + BS.length chunk) (chunk : held)
+    joined = BS.concat . reverse
+
+-- Warp checks that the socket is ready before every send, which costs more than joining two of a CDN's
+-- 16 KiB TLS records. They are joined here because Warp's own buffer holds 16 KiB, and a builder that
+-- asks for a larger one never completes over HTTP/2.
+sendBytes :: Int
+sendBytes = 32 * 1024

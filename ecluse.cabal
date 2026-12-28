@@ -1499,6 +1499,7 @@ test-suite ecluse-core-unit
     , http-client-tls   >=0.3.6.2 && <0.5
     , crypton-connection ^>=0.4
     , http-types        ^>=0.12
+    , http2             >=5.4.9 && <5.5
     , iproute           ^>=1.7
     , katip             ^>=0.8.8
     , ram               ^>=0.22

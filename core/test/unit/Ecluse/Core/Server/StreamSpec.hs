@@ -23,6 +23,8 @@ import Network.HTTP.Client (
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (Method, Status, methodGet, methodHead, status200, status206, status304, status307, status403, status404, status502, status503, statusCode, statusIsSuccessful)
 import Network.HTTP.Types.Header (HeaderName, hAuthorization, hContentType, hCookie, hETag, hLocation)
+import Network.HTTP2.Client qualified as H2
+import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Application, Request (requestHeaderHost, requestHeaders), Response, ResponseReceived, responseLBS, responseRaw, responseStream)
 import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication, testWithApplicationSettings)
@@ -31,7 +33,7 @@ import Test.Hspec
 import UnliftIO (concurrently)
 import UnliftIO.Async (asyncThreadId, waitCatch, withAsync)
 import UnliftIO.Concurrent (threadDelay, yield)
-import UnliftIO.Exception (mask, tryAny, withException)
+import UnliftIO.Exception (bracket, mask, tryAny, withException)
 
 import Ecluse.Core.Fault (RetryAfter (RetryAfter), TransportCause (TransportUnreachable), TransportFault (tfCause), renderTransportFault)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient (ecManager, ecTrace))
@@ -51,9 +53,9 @@ import Ecluse.Test.Wai (pacedBody)
 spec :: Spec
 spec = do
     describe "pumpBody, constant memory and backpressure" $ do
-        it "holds at most one chunk in flight regardless of body size (constant memory)" $ do
-            let chunks = replicate 256 (BS.replicate 4096 0x61)
-                total = length chunks
+        it "holds at most one send's bytes while the client is slow, whatever the body size (constant memory)" $ do
+            let chunks = replicate 257 (BS.replicate 4096 0x61)
+                total = sum (map BS.length chunks)
             sink <- newEmptyMVar -- producer -> consumer handoff
             ack <- newEmptyMVar -- consumer -> producer acknowledgement
             src <- newSource chunks
@@ -65,18 +67,22 @@ spec = do
                     | n >= total = pure (reverse acc)
                     | otherwise = do
                         c <- takeMVar sink
-                        modifyIORef' (srcOutstanding src) (subtract 1)
+                        modifyIORef' (srcOutstanding src) (subtract (BS.length c))
                         putMVar ack () -- release the producer's write
-                        consume (c : acc) (n + 1)
+                        consume (c : acc) (n + BS.length c)
             (_, collected) <- concurrently (pumpBody (srcNext src) write flush) (consume [] 0)
             mconcat collected `shouldBe` mconcat chunks -- all bytes, in order
-            readIORef (srcHighWater src) `shouldReturn` 1 -- only ever one resident
+            readIORef (srcHighWater src) `shouldReturn` 32768 -- one send's bytes, never more
+        it "joins chunks into sends of at least 32 KiB, and writes a short one only at the end of the body" $ do
+            -- A CDN's 16 KiB TLS records, then S3's, which alternate with 1 KiB ones.
+            pieceSizes ([1369] <> replicate 5 16384 <> [700]) `shouldReturn` [1369, 32768, 32768, 17084]
+            pieceSizes [16384, 1024, 16384, 1024, 16384] `shouldReturn` [16384, 34816]
         it "writes every chunk in order and stops at the empty terminator" $ do
             let chunks = ["alpha", "beta", "gamma"]
             src <- newSource chunks
             out <- newIORef []
             pumpBody (srcNext src) (\b -> modifyIORef' out (builtBytes b :)) (pure ())
-            (reverse <$> readIORef out) `shouldReturn` chunks
+            (reverse <$> readIORef out) `shouldReturn` ["alpha", "betagamma"]
             readIORef (srcProduced src) `shouldReturn` 3 -- the terminator pull produces nothing
         it "writes nothing and flushes nothing for an empty body" $ do
             src <- newSource []
@@ -85,7 +91,7 @@ spec = do
             pumpBody (srcNext src) (const (modifyIORef' writes (+ 1))) (modifyIORef' flushes (+ 1))
             readIORef writes `shouldReturn` 0
             readIORef flushes `shouldReturn` 0
-        it "flushes the first chunk only, coalescing the rest in the sink's buffer" $ do
+        it "flushes the first chunk only" $ do
             -- One explicit flush pushes the status, headers, and opening bytes out promptly (time
             -- to first byte). Flushing every chunk would pay a socket send per upstream read.
             src <- newSource ["alpha", "beta", "gamma"]
@@ -133,12 +139,32 @@ spec = do
                             Timeout.timeout 5_000_000 (takeMVar closed) `shouldReturn` Just ""
                             isJust <$> readIORef retained `shouldReturn` True
 
-    describe "withUpstreamResultUsing, a large body end to end over an in-process upstream" $
+    describe "withUpstreamResultUsing, a large body end to end over an in-process upstream" $ do
         it "relays a large body through with the upstream status" $ do
             let bigBody = BS.replicate (4 * 1024 * 1024) 0x7a
             resp <- throughProxy (upstreamApp bigBody) conditionalProxy
             statusCode (HTTP.responseStatus resp) `shouldBe` 206
             toStrict (responseBody resp) `shouldBe` bigBody
+
+        it "completes over HTTP/2, whose frames are smaller than a send" $ do
+            let bigBody = BS.replicate 200_000 0x7a
+            withExchangeClient (newManager defaultManagerSettings) $ \client ->
+                testWithApplication (pure (upstreamApp bigBody)) $ \upstreamPort ->
+                    testWithApplication (pure (conditionalProxy client upstreamPort)) $ \proxyPort ->
+                        (fmap (== bigBody) <$> Timeout.timeout 10_000_000 (fetchHttp2 proxyPort)) `shouldReturn` Just True
+
+    describe "withUpstreamResultUsing, a refused relay" $
+        for_ [("reports to its caller", statusIsSuccessful), ("answers itself", const True)] $ \(way, accept) ->
+            it ("keeps the upstream's connection for the next read when the refusal is one it " <> way) $ do
+                opened <- newIORef (0 :: Int)
+                testWithApplicationSettings (setOnOpen (\_ -> True <$ atomicModifyIORef' opened (\count -> (count + 1, ()))) defaultSettings) (pure missingUpstream) $ \port ->
+                    withExchangeClient (newManager defaultManagerSettings) $ \client -> do
+                        request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+                        -- A responder that never pumps, as the private relay answers a 401 or 403.
+                        let unread = RelayResponder (\_ _ _ -> pass) (\_ _ -> pass)
+                        replicateM_ 3 $
+                            withUpstreamResultUsing Uncontrolled client (progressFloor defaultLimits) request StreamBody accept relayUnjudged unread
+                        readIORef opened `shouldReturn` 1
 
     describe "withUpstreamResultUsing, a conditional relay (hit, miss, open failure)" $ do
         it "relays the body AND the upstream content headers when the status passes accept" $ do
@@ -370,7 +396,7 @@ waiRelayResponder respond =
         (\status headers -> respond (responseLBS status headers ""))
 
 -- A chunk source on the http-client BodyReader contract: the next chunk on each pull, then an
--- empty ByteString once exhausted. It records the outstanding high-water mark.
+-- empty ByteString once exhausted. It counts the chunks pulled, and the most bytes outstanding at once.
 data Source = Source
     { srcNext :: IO ByteString
     , srcProduced :: IORef Int
@@ -391,10 +417,31 @@ newSource chunks = do
                 (c : rest) -> do
                     writeIORef remaining rest
                     modifyIORef' produced (+ 1)
-                    n <- atomicModifyIORef' outstanding (\o -> (o + 1, o + 1))
+                    n <- atomicModifyIORef' outstanding (\o -> let held = o + BS.length c in (held, held))
                     modifyIORef' highWater (max n)
                     pure c
     pure Source{srcNext = next, srcProduced = produced, srcOutstanding = outstanding, srcHighWater = highWater}
+
+-- The length of each write the pump makes for chunks of these lengths.
+pieceSizes :: [Int] -> IO [Int]
+pieceSizes sizes = do
+    src <- newSource [BS.replicate size 0x61 | size <- sizes]
+    out <- newIORef []
+    pumpBody (srcNext src) (\builder -> modifyIORef' out (BS.length (builtBytes builder) :)) pass
+    reverse <$> readIORef out
+
+-- The body one HTTP/2 request to the proxy's root answers.
+fetchHttp2 :: Int -> IO ByteString
+fetchHttp2 port =
+    bracket (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol) Socket.close $ \connection -> do
+        Socket.connect connection (Socket.SockAddrInet (fromIntegral port) (Socket.tupleToHostAddress (127, 0, 0, 1)))
+        bracket (H2.allocSimpleConfig connection 4096) H2.freeSimpleConfig $ \config ->
+            H2.run H2.defaultClientConfig config $ \sendRequest _aux ->
+                sendRequest (H2.requestNoBody methodGet "/" []) (drained [])
+  where
+    drained held response =
+        H2.getResponseBodyChunk response >>= \chunk ->
+            if BS.null chunk then pure (BS.concat (reverse held)) else drained (chunk : held) response
 
 builtBytes :: Builder -> ByteString
 builtBytes = toStrict . toLazyByteString
