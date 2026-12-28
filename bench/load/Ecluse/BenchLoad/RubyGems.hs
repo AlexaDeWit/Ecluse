@@ -3,21 +3,20 @@
 -- SPDX-License-Identifier: MIT
 
 -- | Native load includes per-gem info, directory discovery, compact specifications and platform copies.
-module Ecluse.BenchLoad.RubyGems (InfoWorkload (..), infoPackages, RelayShape (..), RelayFixture (..), relayFixture, relayArtifactFixture, rubyGemsFixture, rubyGemsPrivateCopy, rubyGemsPatternProvider, rubyGemsLoadNotes, infoStubWithArtifacts, selectWarmArtifacts) where
+module Ecluse.BenchLoad.RubyGems (InfoWorkload (..), infoPackages, RelayFixture (..), relayFixture, rubyGemsFixture, rubyGemsPrivateCopy, rubyGemsPatternProvider, rubyGemsLoadNotes, infoStubWithArtifacts, selectWarmArtifacts) where
 
-import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Network.HTTP.Client qualified as HTTP
-import Network.HTTP.Types (hContentLength, hContentType, status200, status404)
+import Network.HTTP.Types (hContentType, status200, status404)
 import Network.Wai (Application, pathInfo, rawPathInfo, responseLBS)
 
 import Ecluse.BenchLoad.CapturedArtifact (SelectedArtifact (..), selectedArtifact)
 import Ecluse.BenchLoad.Contract.Driver (LoadReadDriver (..), readLoadContract)
 import Ecluse.BenchLoad.Error (benchFail)
-import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, preflightDistinct, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
+import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, artifactResponse, delayUpstream, fetchChecked, httpTarget, longCacheTtl, preflightDistinct, rewriteLines, selectPinnedArtifacts, swapChecksumPreservingWidth, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), Target, UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
@@ -34,10 +33,9 @@ import Ecluse.Core.Registry.RubyGems.Metadata (gemReadWith)
 import Ecluse.Test.Corpus (CorpusPackage (cpPackage, cpWeight), cpName, rubyGemsCaptureUpstream, rubyGemsCorpusPackages)
 import Ecluse.Test.Corpus.Subset (newestRubyGemsShare)
 import Ecluse.Test.Package (hexSha256Of)
-import Ecluse.Test.Registry.JsonStream (sliceChunks)
 import Ecluse.Test.Registry.Metadata.Fetch (captureManifest)
 import Ecluse.Test.Registry.RubyGems.Reference (RubyInfoRow (..), referenceInfo, runRubyReference)
-import Ecluse.Test.Wai (localhost, pacedBody)
+import Ecluse.Test.Wai (localhost)
 
 -- | Native scenarios satisfy the ecosystem's full read, artifact and worker obligations.
 rubyGemsFixture :: UpstreamFixture
@@ -164,10 +162,6 @@ withNativeListings knobs = withListingStubs nativeListing knobs 0 Nothing rubyGe
 listingUrl :: Int -> Text -> Text
 listingUrl port name = localhost port <> "/rubygems/info/" <> name
 
--- | Native fixture replies retain ordinary, declared-length or paced chunked transport.
-data RelayShape = OrdinaryRelay | KnownLengthRelay | SlowChunkedRelay
-    deriving stock (Eq)
-
 -- | A relay workload binds native targets to its private and public source applications.
 data RelayFixture = RelayFixture
     { rfPrivate :: Application
@@ -177,8 +171,8 @@ data RelayFixture = RelayFixture
     }
 
 -- | Source selection changes the stub pair. Both paths use the same mounted native artifact route.
-relayFixture :: Bool -> RelayShape -> LoadKnobs -> RelayFixture
-relayFixture privateHit shape knobs =
+relayFixture :: Bool -> LoadKnobs -> RelayFixture
+relayFixture privateHit knobs =
     RelayFixture
         { rfPrivate = if privateHit then actual else absent
         , rfPublic = if privateHit then absent else actual
@@ -187,13 +181,13 @@ relayFixture privateHit shape knobs =
         }
   where
     latency = lkUpstreamLatencyMicros knobs
-    actual = relayArtifactFixture shape latency (artifactBytes (lkPayloadBytes knobs))
+    actual = gemStub latency (artifactBytes (lkPayloadBytes knobs))
     absent = absentUpstream latency
 
 artifactScenario :: Bool -> Scenario
 artifactScenario privateHit = scenario name description $ \knobs use -> do
     let bytes = artifactBytes (lkPayloadBytes knobs)
-        fixture = relayFixture privateHit OrdinaryRelay knobs
+        fixture = relayFixture privateHit knobs
     withProxyOverStubs RubyGems knobs (rfCacheTtlSeconds fixture) Nothing (rfPrivate fixture) (rfPublic fixture) (rfTargets fixture) $ \proxy urls -> do
         for_ urls $ \url -> do
             response <- fetchChecked status200 [] url
@@ -205,18 +199,6 @@ artifactScenario privateHit = scenario name description $ \knobs use -> do
         if privateHit
             then "Stream a private native artifact after caller-authorised metadata admission."
             else "Stream a public native artifact after private absence and current admission."
-
--- | Use the same native fixture and framing in direct controls and the timed proxy load.
-relayArtifactFixture :: RelayShape -> Int -> LByteString -> Application
-relayArtifactFixture shape latency = gemStubWith deliver latency
-  where
-    deliver bytes = case shape of
-        OrdinaryRelay -> \_ respond -> respond (responseLBS status200 [] bytes)
-        KnownLengthRelay -> \_ respond -> respond (responseLBS status200 [(hContentLength, encodeUtf8 (show (LBS.length bytes) :: Text))] bytes)
-        SlowChunkedRelay ->
-            let chunks = sliceChunks (64 * 1024) (toStrict bytes)
-                pause = latency `div` max 1 (length chunks)
-             in pacedBody [(pause, chunk) | chunk <- chunks]
 
 quickScenario :: Scenario
 quickScenario = scenario "quick-gemspec" "Admit an exact native platform coordinate and relay its original Ruby-generated zlib compact specification." $ \knobs use -> do
@@ -277,7 +259,7 @@ infoStub latency payload captures =
                 ["info", name] | Just body <- Map.lookup name bodies -> do
                     bytes <- either benchFail pure body
                     respond (responseLBS status200 [(hContentType, "text/plain")] bytes)
-                ["gems", file] | file `Set.member` capturedFiles -> respond (responseLBS status200 [] payload)
+                ["gems", file] | file `Set.member` capturedFiles -> respond (artifactResponse payload)
                 _ -> respond (responseLBS status404 [] "missing")
   where
     filename name row = name <> "-" <> rowVersion row <> (if rowPlatform row == "ruby" then "" else "-" <> rowPlatform row) <> ".gem"
@@ -285,18 +267,15 @@ infoStub latency payload captures =
 -- | Selected replays serve the exact requested owned payload under its native filename.
 infoStubWithArtifacts :: Int -> Map Text LByteString -> Map ByteString LByteString -> Application
 infoStubWithArtifacts latency captures artifacts request respond = case Map.lookup (rawPathInfo request) artifacts of
-    Just bytes -> delayUpstream latency >> respond (responseLBS status200 [] bytes)
+    Just bytes -> delayUpstream latency >> respond (artifactResponse bytes)
     Nothing -> infoStub latency (fromMaybe copyBytes (listToMaybe (Map.elems artifacts))) captures request respond
 
 gemStub :: Int -> LByteString -> Application
-gemStub = relayArtifactFixture OrdinaryRelay
-
-gemStubWith :: (LByteString -> Application) -> Int -> LByteString -> Application
-gemStubWith deliver latency bytes request respond = do
+gemStub latency bytes request respond = do
     delayUpstream latency
     case pathInfo request of
         ["info", name] | name `elem` map cpName rubyGemsCorpusPackages -> respond (responseLBS status200 [(hContentType, "text/plain")] ("---\n9999.0.2 |checksum:" <> encodeUtf8 (hexSha256Of (toStrict bytes)) <> ",created_at:2020-01-01T00:00:00Z\n"))
-        ["gems", filename] | filename `elem` [cpName package <> "-9999.0.2.gem" | package <- rubyGemsCorpusPackages] -> deliver bytes request respond
+        ["gems", filename] | filename `elem` [cpName package <> "-9999.0.2.gem" | package <- rubyGemsCorpusPackages] -> respond (artifactResponse bytes)
         _ -> respond (responseLBS status404 [] "missing")
 
 relayBody :: LByteString -> LByteString -> Either Text LByteString

@@ -11,6 +11,7 @@ module Ecluse.BenchLoad.Fixture (
     httpTarget,
     longCacheTtl,
     artifactBytes,
+    artifactResponse,
     loadCorpusBodies,
     loadCorpusCuts,
     weightedMix,
@@ -41,9 +42,9 @@ import GHC.IO.Exception (IOErrorType (UnsupportedOperation))
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (Header, Status, status200, status304, status404)
-import Network.HTTP.Types.Header (hETag, hIfNoneMatch)
+import Network.HTTP.Types.Header (hContentLength, hContentType, hETag, hIfNoneMatch)
 import Network.Socket (Socket, close, setCloseOnExecIfNeeded, withFdSocket)
-import Network.Wai (Application, responseLBS)
+import Network.Wai (Application, Response, responseLBS)
 import Network.Wai.Handler.Warp (Port, defaultSettings, defaultShouldDisplayException, runSettingsSocket)
 import System.IO.Error (ioeGetErrorType, isAlreadyInUseError)
 import UnliftIO (bracket, catch, evaluate, onException, throwIO, tryIO)
@@ -127,6 +128,11 @@ longCacheTtl = 3600
 -- | A payload-sized body shared by artifact relays and integrity verification.
 artifactBytes :: Int -> LByteString
 artifactBytes size = LBS.replicate (fromIntegral (max 1 size)) 0x61
+
+-- | An artifact as a public registry's CDN sends one, with its length declared, so no relay adds chunked framing.
+artifactResponse :: LByteString -> Response
+artifactResponse bytes =
+    responseLBS status200 [(hContentType, "application/octet-stream"), (hContentLength, show (LBS.length bytes))] bytes
 
 -- | Authenticate the selected corpus, refusing empty captures before starting load.
 loadCorpusBodies :: [CorpusPackage] -> IO (Map Text LByteString)
