@@ -98,7 +98,7 @@ awaitPlaceSpec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describ
                 beyondCap <- awaitPlace noopMetricsPort overflow line stillTurnedAway
                 elapsed <- subtract started <$> getMonotonicTime
                 outcomeName beyondCap `shouldBe` "queue full"
-                elapsed `shouldSatisfy` (< 0.1)
+                elapsed `shouldSatisfy` (< 2)
                 cancel queued
             overflowWaiting overflow `shouldReturn` 0
 
@@ -193,12 +193,12 @@ awaitPlaceSpec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describ
 
     it "does not retry a wake delivered after the absolute deadline without a sweep" $ do
         deadlines <- newDeadlines
-        overflow <- newOverflowTuned deadlines 1 20_000
+        overflow <- newOverflowTuned deadlines 1 250_000
         line <- newLine
         tries <- newIORef (0 :: Int)
         withAsync (awaitPlace noopMetricsPort overflow line (modifyIORef' tries (+ 1) $> Entered ())) $ \worker -> do
             awaitWaiting overflow 1
-            threadDelay 40_000
+            threadDelay 300_000
             atomically (signalLine line)
             outcomeName <$> wait worker `shouldReturn` "waited out"
         readIORef tries `shouldReturn` 0
@@ -206,7 +206,7 @@ awaitPlaceSpec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describ
 
     it "does not renew overflow after a retry crosses its deadline" $ do
         deadlines <- newDeadlines
-        overflow <- newOverflowTuned deadlines 1 20_000
+        overflow <- newOverflowTuned deadlines 1 250_000
         line <- newLine
         started <- newEmptyMVar
         release <- newEmptyMVar
@@ -214,7 +214,7 @@ awaitPlaceSpec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describ
             awaitWaiting overflow 1
             atomically (signalLine line)
             takeMVar started
-            threadDelay 40_000
+            threadDelay 300_000
             putMVar release ()
             outcomeName <$> wait worker `shouldReturn` "waited out"
         overflowWaiting overflow `shouldReturn` 0

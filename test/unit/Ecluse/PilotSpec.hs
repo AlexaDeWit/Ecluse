@@ -9,13 +9,13 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Database.SQLite.Simple (close, open, query_)
-import Katip (LogEnv)
+import Katip (KatipContextT, LogEnv)
 import Network.HTTP.Types.Status (Status, status200, status404)
 import System.Directory (doesFileExist, listDirectory)
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
-import UnliftIO (timeout)
+import UnliftIO (withRunInIO)
 import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (throwIO)
 
@@ -32,14 +32,15 @@ import Ecluse.Runtime.Telemetry (telemetryDisabled)
 import Ecluse.Runtime.Test.Aws (deliverRefreshFailure, holdsNoPlantedSecret, refreshFailures, refusedDiscovery)
 import Ecluse.Test.Log (captureJsonLog, newTestLogEnv, runJsonLog, runQuietKatip)
 import Ecluse.Test.OsvDb (denyIfEpssRules, epssFixtureFile, epssFreeRules, metaOf, scoresOf, withSourceStubs)
+import Ecluse.Test.Poll (runUntil)
 import Ecluse.Test.Stub (Captured (capPath), Stub, allCaptured, closedAuthority, requestSecrets)
 
 spec :: Spec
 spec = do
     describe "superviseExportCycles (one supervised cycle loop per ecosystem)" $ do
         it "keeps a faulting ecosystem's backoff off every other ecosystem's cadence" $ do
-            -- The schedule is a five-second fixed retry, so a shared loop would let the healthy
-            -- ecosystem tick at most once inside the window. Its own loop ticks throughout.
+            -- The schedule is a five-second fixed retry, so a shared loop would hold the healthy
+            -- ecosystem to one tick for each of those. Its own loop ticks throughout.
             faulted <- newIORef (0 :: Int)
             healthy <- newIORef (0 :: Int)
             let schedule = BackoffSchedule{bsBaseMicros = 5_000_000, bsCapMicros = 5_000_000}
@@ -51,15 +52,15 @@ spec = do
                     _ -> do
                         atomicModifyIORef' healthy (\n -> (n + 1, ()))
                         threadDelay 1_000
-            _ <- timeout 200_000 (runQuietKatip (superviseExportCycles schedule (targetFor Npm :| [targetFor PyPI]) cycleFor))
-            readIORef healthy >>= (`shouldSatisfy` (>= 5))
+            runUntil 10_000_000 1_000 (runQuietKatip (superviseExportCycles schedule (targetFor Npm :| [targetFor PyPI]) cycleFor)) $
+                liftA2 (\ticks faults -> ticks >= 5 && faults >= 1) (readIORef healthy) (readIORef faulted)
             -- The faulting pass spends its own cadence and nothing else's.
             readIORef faulted `shouldReturn` 1
 
         it "logs a cycle whose S3 env fails credential discovery at STS by its cause at the dialled host:port, never the request" $ do
             let schedule = BackoffSchedule{bsBaseMicros = 1_000, bsCapMicros = 8_000}
                 targets = ExportTarget{etEcosystem = Npm, etEpss = EpssOptional} :| [ExportTarget{etEcosystem = PyPI, etEpss = EpssOptional}]
-            logged <- runJsonLog (void (timeout 200_000 (superviseExportCycles schedule targets (const (liftIO (void (newAwsEnvWith refusedDiscovery Nothing Nothing S3.defaultService)))))))
+            logged <- runJsonLog (untilEveryRetry schedule targets (void (newAwsEnvWith refusedDiscovery Nothing Nothing S3.defaultService)))
             for_ ["npm", "pypi"] $ \eco ->
                 logged `shouldSatisfy` T.isInfixOf ("pilot-export-" <> eco <> ": iteration faulted")
             logged `shouldSatisfy` T.isInfixOf ("AWS request failed at " <> closedAuthority <> ": ConnectionFailure")
@@ -70,7 +71,7 @@ spec = do
             for_ failures $ \failure -> do
                 let schedule = BackoffSchedule{bsBaseMicros = 1_000, bsCapMicros = 8_000}
                     targets = ExportTarget{etEcosystem = Npm, etEpss = EpssOptional} :| [ExportTarget{etEcosystem = PyPI, etEpss = EpssOptional}]
-                logged <- runJsonLog (void (timeout 200_000 (superviseExportCycles schedule targets (const (liftIO (deliverRefreshFailure failure))))))
+                logged <- runJsonLog (untilEveryRetry schedule targets (deliverRefreshFailure failure))
                 for_ ["npm", "pypi"] $ \eco ->
                     logged `shouldSatisfy` T.isInfixOf ("pilot-export-" <> eco <> ": iteration faulted")
                 logged `shouldSatisfy` T.isInfixOf "AWS request failed at "
@@ -165,6 +166,15 @@ data FeedDown = FeedDown
     deriving stock (Show)
 
 instance Exception FeedDown
+
+-- Run a cycle that always throws until every target has begun a second, so the fault of its first is logged.
+untilEveryRetry :: BackoffSchedule -> NonEmpty ExportTarget -> IO () -> KatipContextT IO ()
+untilEveryRetry schedule targets failing = do
+    begun <- newIORef []
+    let cycleFor target = liftIO (atomicModifyIORef' begun (\ecos -> (etEcosystem target : ecos, ())) >> failing)
+        retried ecos = all ((>= 2) . (\eco -> length (filter (== eco) ecos)) . etEcosystem) targets
+    withRunInIO $ \run ->
+        runUntil 10_000_000 1_000 (run (superviseExportCycles schedule targets cycleFor)) (retried <$> readIORef begun)
 
 -- Hand the case a compile of npm into @outDir@, against an npm mount carrying these rules.
 withPolicyCompile :: FilePath -> Maybe String -> (Status, Maybe LByteString) -> ((LogEnv -> IO FilePath) -> Stub -> IO a) -> IO a

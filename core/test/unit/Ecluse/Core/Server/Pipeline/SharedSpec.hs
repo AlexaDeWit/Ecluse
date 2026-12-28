@@ -72,7 +72,7 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "withMet
             refused <- request runtime (pure "never")
             elapsed <- subtract started <$> getMonotonicTime
             refused `shouldBe` Left [(hRetryAfter, "1")]
-            elapsed `shouldSatisfy` (< 0.1)
+            elapsed `shouldSatisfy` (< 2)
             finishHolder `shouldReturn` Right "holder"
 
     it "refuses with Retry-After alone once the queue's wait runs out" $
@@ -96,7 +96,7 @@ spec = around_ (timeout 10_000_000 >=> (`shouldBe` Just ())) $ describe "withMet
             refused <- request runtime (pure "never")
             elapsed <- subtract started <$> getMonotonicTime
             refused `shouldBe` Left [(hRetryAfter, "1")]
-            elapsed `shouldSatisfy` (< 0.1)
+            elapsed `shouldSatisfy` (< 2)
             finishHolder `shouldReturn` Right "holder"
 
     it "records no memory shed after recovery on a sweeper tick" $

@@ -159,16 +159,17 @@ timeoutSpec = describe "timeout" $ do
             timeout deadlines 200_000 (tryAny (threadDelay 5_000_000)) >>= (`shouldSatisfy` isNothing)
             getMonotonicTime >>= (`shouldSatisfy` (< 2)) . subtract started
 
-{- Run one scope through the given exit, with a check that would fire 150 ms after it ends, and
+{- Run one scope through the given exit, with a check that would fire at any ask after it ends, and
 then show the sweeper stopped asking and nothing landed. -}
 exitsQuietly :: Deadlines -> ((IO () -> IO ()) -> IO ()) -> IO ()
 exitsQuietly deadlines exit = do
-    started <- getMonotonicTimeNSec
+    ended <- newIORef False
     askCount <- newIORef (0 :: Int)
-    let check now = do
+    let check _ = do
             modifyIORef' askCount (+ 1)
-            pure (if now >= started + 400_000_000 then Just (toException Fired) else Nothing)
+            readIORef ended <&> \over -> if over then Just (toException Fired) else Nothing
     exit (withDeadline deadlines check)
+    writeIORef ended True
     seen <- readIORef askCount
     seen `shouldSatisfy` (>= 1)
     try (threadDelay 500_000) `shouldReturn` Right @Fired ()
