@@ -302,7 +302,8 @@ sweepProxyCgroups =
 launch :: ProxySettings -> PodShape -> Maybe FilePath -> FilePath -> Int -> Maybe Int -> IO ProxyProcess
 launch settings shape root dir publicPort privatePort = do
     (port, controlPort, scrapePort) <- distinctPorts
-    self <- getExecutablePath
+    -- Experiment only: the proxy may be another build of this executable, under one unchanged harness.
+    self <- maybe getExecutablePath pure =<< lookupEnv "BENCH_LOAD_PROXY_EXE"
     capabilities <- getNumCapabilities
     base <- getEnvironment
     manager <- newManager defaultManagerSettings{managerResponseTimeout = responseTimeoutMicro 60_000_000}

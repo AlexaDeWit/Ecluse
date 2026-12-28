@@ -1,254 +1,99 @@
 name: Load test
 
-# Benchmark policy: ../../docs/testing.md#benchmarks-non-gating
+# Experiment branch only, never for merge: compares three proxy builds on one runner.
 on:
   workflow_dispatch:
     inputs:
-      profile:
-        description: "Named scenario selection. Full retains calibration coverage. Explicit scenarios override this choice."
-        type: choice
-        options: [read-paths, memory-admission, artifacts, full]
-        default: read-paths
-      pod-shape:
-        description: "Proxy CPU-time quota and memory limit (2cpu means two CPUs' worth of time), or thrash for the GC-thrash probe"
-        type: choice
-        options:
-          - all
-          - unlimited
-          - 2cpu-1gib
-          - 4cpu-1gib
-          - 4cpu-2gib
-          - thrash
-        default: 2cpu-1gib
+      runners:
+        description: "Runner slots, a JSON list"
+        required: false
+        default: "[1,2,3,4,5]"
       scenarios:
-        description: "Comma-separated scenario keys, such as npm/merge-cold,npm/herd (blank: use the profile)"
+        description: "Comma-separated scenario keys"
         required: false
-      thrash-limits-mib:
-        description: "Memory limits in MiB the GC-thrash probe steps down through, highest first"
-        required: false
-        default: "2048,1536,1024,768,512"
-      duration-seconds:
-        description: "Seconds each scenario, or each ramp step, applies load"
-        required: false
-        default: "30"
-      concurrency:
-        description: "Concurrent connections oha holds open"
-        required: false
-        default: "100"
-      serve-max-in-flight:
-        description: "Maximum concurrent packument fetches (blank exercises the proxy's computed default, as a scheduled run does)"
-        required: false
-      payload-bytes:
-        description: "Synthetic artifact size in bytes for the worker and tarball scenarios (default 363520, about the median popular-package tarball)"
-        required: false
-      upstream-latency-ms:
-        description: "Fixed upstream latency in ms for every ecosystem (blank: 20, the calibrated value). Any other value is not held to the floors."
-        required: false
-      calibration-slot:
-        description: "A calibration dispatch's slot, such as 1, 2 or 3, so dispatches at one ref and pod shape run side by side instead of replacing each other (blank: none)"
-        required: false
-      sweep:
-        description: "A committed capability sweep to run in place of the pod shapes (bench/load/sweeps)"
-        type: choice
-        options:
-          - none
-          - capability-1634
-          - switch-1836
-          - switch-1836-n3
-          - switch-1836-n1
-          - switch-1836-ceiling
-          - switch-1836-quota
-          - switch-1836-slow
-          - switch-1836-patterns
-          - blackhole-1867
-        default: none
-      sweep-select:
-        description: "Comma-separated phases or jobs of the sweep, such as A or B1,B2 (blank: every phase not run only on request)"
-        required: false
-  schedule:
-    - cron: "17 4 * * *"
+        default: "npm/tarball-hot-path,pypi/wheel-hot-path,npm/tarball-onboarding,cargo/crate-hot-path,npm/revalidate-not-modified"
 
-# One run per ref and pod-shape choice, or per ref, sweep, and selection of its jobs, so a sweep
-# never waits behind, or replaces, a pod-shape run. A calibration slot gives each calibration dispatch
-# a group of its own. Never cancel a scheduled or dispatched run mid-flight.
-concurrency:
-  group: bench-load-${{ github.ref }}-${{ (inputs.sweep == '' || inputs.sweep == 'none') && (inputs.pod-shape || 'all') || format('sweep-{0}-{1}', inputs.sweep, inputs.sweep-select) }}${{ inputs.calibration-slot && format('-calibration-{0}', inputs.calibration-slot) || '' }}
-  cancel-in-progress: false
-
-# Artifact upload uses the run's runtime token, not the GITHUB_TOKEN. The baseline fetch
-# reads main's runs and artifacts with the GITHUB_TOKEN.
 permissions:
   contents: read
 
 env:
-  # Pin the cabal store to a deterministic, cacheable location, as the other Haskell jobs do.
   CABAL_DIR: ${{ github.workspace }}/.cabal
-  # These dispatch inputs reach the shell only as environment variables, so they cannot inject.
-  # A blank serve-max-in-flight keeps the computed default of an unconfigured proxy.
-  BENCH_LOAD_DURATION_SECONDS: ${{ inputs.duration-seconds || '30' }}
-  BENCH_LOAD_CONCURRENCY: ${{ inputs.concurrency || '100' }}
-  BENCH_LOAD_SERVE_MAX_IN_FLIGHT: ${{ inputs.serve-max-in-flight }}
-  BENCH_LOAD_PAYLOAD_BYTES: ${{ inputs.payload-bytes || '363520' }}
-  BENCH_LOAD_SCENARIOS: ${{ inputs.scenarios }}
-  BENCH_LOAD_PROFILE: ${{ inputs.profile || 'full' }}
-  # The probe times each public registry for the report's attribution and never changes the injection.
-  BENCH_LOAD_PROBE_RTT: "1"
-  BENCH_LOAD_UPSTREAM_LATENCY_MS: ${{ inputs.upstream-latency-ms || '20' }}
+  BENCH_LOAD_DURATION_SECONDS: "30"
+  BENCH_LOAD_CONCURRENCY: "100"
+  BENCH_LOAD_PAYLOAD_BYTES: "363520"
   BENCH_LOAD_ISOLATE_OHA: "1"
-  # The proxy's own cgroups sit beside the harness under this directory (see the steps).
   BENCH_LOAD_CGROUP: /sys/fs/cgroup/ecluse-bench-load
 
 jobs:
-  bench-load:
-    name: Load test (${{ matrix.pod-shape }}, inform-only)
-    if: inputs.sweep == '' || inputs.sweep == 'none'
+  build:
+    name: Build ${{ matrix.arm }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        pod-shape: ${{ fromJSON((inputs.pod-shape == '' || inputs.pod-shape == 'all') && '["unlimited","2cpu-1gib","4cpu-1gib","4cpu-2gib"]' || format('["{0}"]', inputs.pod-shape)) }}
-    env:
-      # The probe sets its own shape per step, so the shape here only matters for the passes.
-      BENCH_LOAD_POD: ${{ matrix.pod-shape == 'thrash' && 'unlimited' || matrix.pod-shape }}
-      BENCH_LOAD_THRASH_LIMITS_MIB: ${{ matrix.pod-shape == 'thrash' && (inputs.thrash-limits-mib || '2048,1536,1024,768,512') || '' }}
-      # CPU-time quota in CPU equivalents, not GHC capabilities.
-      BENCH_LOAD_THRASH_CPUS: "2"
+        arm: [new, old, send]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Set up toolchain
-        id: toolchain
         uses: $/.github/actions/setup-toolchain
         with:
-          # Restore the warm cabal store (this job compiles the harness).
           cabal-cache: "true"
-
-      # Skipped on an exact cabal-store cache hit: the restored index already covers
-      # cabal.project's pinned index-state.
       - name: Update package index
-        if: steps.toolchain.outputs.cabal-cache-hit != 'true'
         run: nix develop .#ci --command task update
-
+      - name: Select the arm
+        env:
+          ARM: ${{ matrix.arm }}
+        run: nix develop .#ci --command bash exp/arm.sh "$ARM"
       - name: Build the harness
-        run: nix develop .#ci --command task performance:load-build
-
-      # The harness bounds each proxy with a cgroup of its own, so it needs a subtree it may
-      # write. Swap goes off, or a pod shape could page instead of meeting its limit.
-      - name: Delegate a cgroup subtree to the harness
-        run: nix develop .#ci --command task performance:load-cgroup
-
-      - name: Run load tests
-        id: measure
-        run: nix develop .#ci --command task performance:load-measure
-
-      - name: Record load evidence
-        if: always()
+        run: nix develop .#ci --command cabal build exe:bench-load --enable-optimization=1 --disable-profiling
+      - name: Record the plan and keep the executable
         env:
-          PERF_NATIVE_OUTCOME: ${{ steps.measure.outcome }}
-        run: nix develop .#ci --command task performance:load-receipt
-
-      # The newest run on main for this pod shape is the baseline. A missing one renders as
-      # "no baseline". The GC-thrash probe has no scenario table to compare.
-      - name: Fetch the latest results on main for this pod shape
-        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && matrix.pod-shape != 'thrash' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          GH_TOKEN: ${{ github.token }}
-          POD_SHAPE: ${{ matrix.pod-shape }}
-        run: bash scripts/perf-baseline.sh bench-load.yml "bench-load-results-$RUNNER_ARCH-$POD_SHAPE-" "$RUNNER_TEMP/perf-baseline"
-
-      - name: Compare successes and latency with main
-        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && matrix.pod-shape != 'thrash' }}
-        continue-on-error: true
-        timeout-minutes: 5
+          ARM: ${{ matrix.arm }}
         run: |
-          set -eo pipefail
-          nix develop .#ci --command task against-main KIND=load BASELINE="$RUNNER_TEMP/perf-baseline" REPORT=bench-load-results.md | tee against-main.md
-
-      # Preserve partial output when the harness fails.
-      - name: Upload this run's results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          mkdir -p bin
+          cp "$(nix develop .#ci --command cabal list-bin exe:bench-load --enable-optimization=1 --disable-profiling | tail -n 1)" "bin/proxy-$ARM"
+          jq -r '."install-plan"[] | select(."pkg-name" | IN("warp","network","recv","time-manager","http2","http-semantics","tls","crypton","aeson","base")) | "@@PLAN \(."pkg-name") \(."pkg-version")"' dist-newstyle/cache/plan.json | sort -u
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bench-load-results-${{ runner.arch }}-${{ matrix.pod-shape }}-${{ github.sha }}
-          path: |
-            bench-load-results.md
-            load-observations.json
-            against-main.md
-            scratchpad/performance/load/
-          if-no-files-found: warn
+          name: proxy-${{ matrix.arm }}
+          path: bin/
+          if-no-files-found: error
 
-  # The sweep's jobs, from its committed file. A sweep runs only on dispatch.
-  sweep-plan:
-    name: Plan the load sweep
-    if: inputs.sweep != '' && inputs.sweep != 'none'
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 5
-    outputs:
-      jobs: ${{ steps.plan.outputs.jobs }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: List the selected jobs
-        id: plan
-        env:
-          SWEEP: ${{ inputs.sweep }}
-          SWEEP_SELECT: ${{ inputs.sweep-select }}
-        run: bash scripts/load-sweep.sh plan "$SWEEP" "$SWEEP_SELECT" >> "$GITHUB_OUTPUT"
-
-  # Each job measures the anchor, its test arms, and the anchor again on one runner. Six jobs of
-  # one dispatch run at once at most, so pull-request CI keeps runners.
-  sweep:
-    name: Load sweep (${{ inputs.sweep }} ${{ matrix.job }}, inform-only)
-    needs: sweep-plan
+  measure:
+    name: Measure ${{ matrix.shape }} ${{ matrix.runner }}
+    needs: build
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
-        job: ${{ fromJSON(needs.sweep-plan.outputs.jobs) }}
+        shape: [2cpu-1gib, 4cpu-1gib]
+        runner: ${{ fromJSON(inputs.runners) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Set up toolchain
-        id: toolchain
         uses: $/.github/actions/setup-toolchain
         with:
-          cabal-cache: "true"
-
-      - name: Update package index
-        if: steps.toolchain.outputs.cabal-cache-hit != 'true'
-        run: nix develop .#ci --command task update
-
-      - name: Build the harness
-        run: nix develop .#ci --command task performance:load-build
-
+          cabal-cache: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: proxy-*
+          merge-multiple: true
+          path: bin
+      - name: Describe the runner
+        run: lscpu | sed 's/^/@@CPU /'
       - name: Delegate a cgroup subtree to the harness
         run: nix develop .#ci --command task performance:load-cgroup
-
-      - name: Run the sweep job
+      - name: Measure
         env:
-          SWEEP: ${{ inputs.sweep }}
-          SWEEP_JOB: ${{ matrix.job }}
-        run: nix develop .#ci --command bash scripts/load-sweep.sh run "$SWEEP" "$SWEEP_JOB"
-
-      # Preserve every finished arm when a later one fails.
-      - name: Upload the sweep job's results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bench-load-sweep-${{ runner.arch }}-${{ inputs.sweep }}-${{ matrix.job }}-${{ github.sha }}
-          path: sweep-results/
-          if-no-files-found: warn
+          BENCH_LOAD_POD: ${{ matrix.shape }}
+          SCENARIOS: ${{ inputs.scenarios }}
+          RUNNER_SLOT: ${{ matrix.runner }}
+        run: nix develop .#ci --command bash exp/measure.sh
