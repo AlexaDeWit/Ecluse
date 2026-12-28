@@ -24,7 +24,7 @@ import UnliftIO.Exception (evaluate, impureThrow)
 import Ecluse.Core.Cve (AdvisoryRange (AdvisoryRange))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
-import Ecluse.Core.Osv.Types (UpperBound (FixedBefore))
+import Ecluse.Core.Osv.Types (UpperBound (FixedBefore, Unbounded))
 import Ecluse.Core.Package (
     Availability (Available, Deprecated, Yanked),
     CodeExecSignal (CodeExecUnknown, NoCodeOnInstall, RunsCodeOnInstall),
@@ -242,11 +242,18 @@ deletionEvidenceSpec = describe "the evidence a rule's declaration vouches for" 
         it "names the advisory generation on every advisory deny, and on no other" $
             hedgehog $ do
                 (rule, advisories, evidence) <- forAll genDecided
-                liftIO (evalRule (depsIn advisories) ctx rule evidence) >>= \case
+                verdict <- liftIO (evalRule (depsIn advisories) ctx rule evidence)
+                H.cover 2 "an advisory rule denies" (isDeny verdict && readsAdvisories rule)
+                case verdict of
                     Deny generation _ -> isJust generation H.=== readsAdvisories rule
                     _ -> H.success
+    it "names the advisory generation when it denies a malware record" $
+        evalRule (servingRuleDeps (DbEtag "etag-1") malware) ctx (DenyIfKnownMalicious FailDeny) (identityEvidence (unscopedNpm "thing") v1_0_0) >>= \case
+            Deny generation _ -> generation `shouldBe` Just (DbEtag "etag-1")
+            other -> expectationFailure ("expected a deny, got " <> show other)
   where
-    genDecided = (,,) <$> genRule <*> Gen.enumBounded <*> genEvidence
+    genDecided = (,,) <$> genRule <*> Gen.frequency [(1, Gen.enumBounded), (3, pure Serving)] <*> genEvidence
+    malware = fakeCveLookup [("thing", AdvisoryRange "MAL-affect-0001" Nothing (Just "0") Unbounded Nothing)]
     isDeny = \case
         Deny{} -> True
         _ -> False
@@ -359,7 +366,7 @@ genRule =
     genIdentity = Gen.element ["thing", "thing@1.0.0", "thing@2.0.0", "@acme/thing"]
     genAlignment = Gen.element [FailDeny, FailNoDecision]
 
--- Total over 'Rule', so a new rule type fails to compile here until 'genRule' generates it.
+-- Total over 'Rule', so a new rule type fails to compile here as a reminder to add it to 'genRule'.
 generated :: Rule -> Rule
 generated rule = case rule of
     AllowScope{} -> rule
