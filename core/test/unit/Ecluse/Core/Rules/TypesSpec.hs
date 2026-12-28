@@ -243,7 +243,7 @@ deletionEvidenceSpec = describe "the evidence a rule's declaration vouches for" 
             hedgehog $ do
                 (rule, advisories, evidence) <- forAll genDecided
                 verdict <- liftIO (evalRule (depsIn advisories) ctx rule evidence)
-                H.cover 2 "an advisory rule denies" (isDeny verdict && readsAdvisories rule)
+                H.cover 1 "an advisory rule denies" (isDeny verdict && readsAdvisories rule)
                 case verdict of
                     Deny generation _ -> isJust generation H.=== readsAdvisories rule
                     _ -> H.success
@@ -252,7 +252,8 @@ deletionEvidenceSpec = describe "the evidence a rule's declaration vouches for" 
             Deny generation _ -> generation `shouldBe` Just (DbEtag "etag-1")
             other -> expectationFailure ("expected a deny, got " <> show other)
   where
-    genDecided = (,,) <$> genRule <*> Gen.frequency [(1, Gen.enumBounded), (3, pure Serving)] <*> genEvidence
+    -- The declared rules are drawn too, so a rule type that 'genRule' misses is still held to its row.
+    genDecided = (,,) <$> Gen.choice [genRule, Gen.element [rule | (rule, _, _, _) <- declarations]] <*> Gen.frequency [(1, Gen.enumBounded), (3, pure Serving)] <*> genEvidence
     malware = fakeCveLookup [("thing", AdvisoryRange "MAL-affect-0001" Nothing (Just "0") Unbounded Nothing)]
     isDeny = \case
         Deny{} -> True

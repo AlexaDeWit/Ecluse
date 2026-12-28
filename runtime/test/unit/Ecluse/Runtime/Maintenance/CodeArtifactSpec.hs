@@ -359,13 +359,12 @@ deleteCases store = describe "the handle's chunked delete" $ do
         map snd outcomes `shouldBe` replicate 100 (VersionUncertain storeUnreachable) <> [VersionUnreached storeUnreachable]
 
 {- A repository that holds each version under a status. A delete that expects another status fails that
-version with @MISMATCHED_STATUS@ and the rest of its call with @SKIPPED@. This is assumed from what AWS
-records of @UpdatePackageVersionsStatus@, under @behavioral\/codeartifact@ of
-@https:\/\/github.com\/aws\/aws-emulator-evaluation-suite@: a lone version of another status fails with
-the first code (@check_update_status_expected_status_mismatch_rejected.py@), and a version refused for
-another cause leaves its siblings the second
-(@check_update_package_version_status_invalid_target_rejected.py@). No check there gives
-@DeletePackageVersions@ a condition. The action runs before each delete is judged. -}
+version with @MISMATCHED_STATUS@ and the rest of its call with @SKIPPED@, and deletes neither. AWS
+records exactly that from the real service for @DisposePackageVersions@, which takes the same condition,
+in @check_dispose_with_a_mismatched_expected_status_rejected_and_emits_no_event.py@ of
+@https:\/\/github.com\/aws\/aws-emulator-evaluation-suite@. No check there gives
+@DeletePackageVersions@ a condition, so that it answers alike is assumed. The action runs before each
+delete is judged. -}
 statusPlane :: IORef (Map Text CA.PackageVersionStatus) -> IO () -> ControlPlane
 statusPlane statuses beforeDelete =
     (reading listing)
