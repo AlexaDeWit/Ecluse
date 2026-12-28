@@ -143,7 +143,7 @@ jobs="$(yq '.jobs | keys | .[] | select(. != "gate")' "$workflow")"
 [ -n "$needs" ] && [ -n "$jobs" ] || { echo "FAIL - ci.yml names no jobs, or its gate waits for none"; exit 1; }
 
 while IFS= read -r job; do
-  if ! grep -Fxq -- "$job" <<<"$needs" && ! printf '%s\n' "${non_gating[@]}" | grep -Fxq -- "$job"; then
+  if ! grep -Fxq -- "$job" <<<"$needs" && ! grep -Fxq -- "$job" <<<"$(printf '%s\n' "${non_gating[@]}")"; then
     printf 'FAIL - ci.yml job %s is neither in the gate nor listed as non-gating\n' "$job"
     fail=1
   fi
