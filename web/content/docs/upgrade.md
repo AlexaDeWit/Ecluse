@@ -49,6 +49,7 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 - Monitors move. A missing package or version now has the value `not_found`, where it had `unavailable` or `upstream_status`. A metadata read answered `408`, `429` or `5xx` logs at `warn`, not `error`. `ecluse.upstream.fetch.errors` also counts failed file reads, and names a timeout `timeout`, where it had `connection`. [What to alert on](@/docs/alerting.md) has the current queries.
 - A listing whose every version is refused logs one `info` line for each request.
 - A Dredger with a `quotaOverrides` entry that its store never uses now sweeps at the default pace, where it had no limit.
+- The Dredger now deletes a denied version that CodeArtifact lists as `Unlisted`, which clients can still install by its exact version. It used to require `Published`, a condition such a version fails. This follows AWS's API reference and has not been run against a real CodeArtifact. [`ecluse dredger --dry-run`](@/docs/remove.md) lists what it would delete.
 - `/livez` on a process that runs the mirror worker fails after 660 to 960 seconds without progress, where it was 660.
 - A shutdown can take 5 seconds longer when telemetry is on, for the last export.
 - `ecluse dredger --once` exits with `1` when it is stopped early.

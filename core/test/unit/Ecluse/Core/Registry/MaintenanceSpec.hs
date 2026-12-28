@@ -21,11 +21,13 @@ import Ecluse.Core.Registry.Maintenance (
     StoreCursor (writeCursor),
     StoreFault (..),
     StoreMaintenance (classifyStore, deleteVersions, enumerateVersions, listPackagesIn, readStoreManifest, storeCursor, verifyConsent),
+    StoredVersion (storedStatus, storedVersion),
     VersionOutcome (VersionRemoved, VersionUncertain, VersionUnreached),
     chunksOfCeiling,
     collectPages,
     collectPagesBounded,
     deleteAll,
+    deleteBatches,
     meteredMaintenance,
     pageAll,
     pageSource,
@@ -49,8 +51,11 @@ import Ecluse.Core.Version (Version, renderVersion)
 import Ecluse.Test.Maintenance (
     FakeStore (fakeMaintenance),
     FakeStoreConfig (fakePageSize),
+    deleteServed,
     newFakeStore,
     seededStoreConfig,
+    servedVersion,
+    servedVersions,
     testDeleteGuard,
  )
 import Ecluse.Test.Package (npmVersion, unscopedNpm)
@@ -61,6 +66,7 @@ spec = do
     readFaultSpec
     pagingSpec
     chunkingSpec
+    batchingSpec
     deleteDriveSpec
     meteringSpec
 
@@ -123,7 +129,7 @@ vocabularySpec = do
 
     describe "unreachedBatch" $ do
         it "gives every version in the batch one outcome" $ do
-            let outcomes = unreachedBatch aFault (map npmVersion ["1.0.0", "1.1.0", "1.2.0"])
+            let outcomes = unreachedBatch aFault (servedVersions (map npmVersion ["1.0.0", "1.1.0", "1.2.0"]))
             map (renderVersion . fst) outcomes `shouldBe` ["1.0.0", "1.1.0", "1.2.0"]
             map snd outcomes `shouldBe` replicate 3 (VersionUnreached aFault)
 
@@ -253,6 +259,24 @@ chunkingSpec = describe "chunksOfCeiling" $ do
         chunksOfCeiling NoCeiling [1 :: Int .. 250] `shouldBe` [[1 .. 250]]
         chunksOfCeiling NoCeiling ([] :: [Int]) `shouldBe` []
 
+batchingSpec :: Spec
+batchingSpec = describe "deleteBatches" $ do
+    it "never mixes two statuses in one call, because a call names one expected status" $
+        batched (AtMost 100) [("1.0.0", Just "Published"), ("1.1.0", Just "Unlisted"), ("1.2.0", Just "Published")]
+            `shouldBe` [["1.0.0", "1.2.0"], ["1.1.0"]]
+
+    it "holds each status to the ceiling on its own" $
+        batched (AtMost 2) [("1.0.0", Just "Published"), ("1.1.0", Just "Unlisted"), ("1.2.0", Just "Published"), ("1.3.0", Just "Published")]
+            `shouldBe` [["1.0.0", "1.2.0"], ["1.3.0"], ["1.1.0"]]
+
+    it "divides versions of a backend without statuses by the ceiling alone" $
+        batched (AtMost 2) [("1.0.0", Nothing), ("1.1.0", Nothing), ("1.2.0", Nothing)] `shouldBe` [["1.0.0", "1.1.0"], ["1.2.0"]]
+  where
+    batched ceiling' versions = map (map (renderVersion . storedVersion)) (deleteBatches ceiling' [withStatus raw status | (raw, status) <- versions])
+
+withStatus :: Text -> Maybe Text -> StoredVersion
+withStatus raw status = (servedVersion (npmVersion raw)){storedStatus = status}
+
 deleteDriveSpec :: Spec
 deleteDriveSpec = describe "deleteAll" $ do
     it "sends every chunk and collects the outcomes in order" $ do
@@ -282,21 +306,23 @@ deleteDriveSpec = describe "deleteAll" $ do
         sent <- newIORef []
         deleteAll testDeleteGuard (recordingSender sent Nothing) [] `shouldReturn` []
   where
-    chunks = [[npmVersion "1.0.0", npmVersion "1.1.0"], [npmVersion "1.2.0"]]
+    chunks = map (servedVersions . map npmVersion) [["1.0.0", "1.1.0"], ["1.2.0"]]
 
 {- A sender that records the chunks it was handed and faults on the chunk carrying the
 named version, so a spec can place the fault at any point in the run. -}
 recordingSender ::
     IORef [[Version]] ->
     Maybe Version ->
-    [Version] ->
+    [StoredVersion] ->
     IO (Either StoreFault [(Version, VersionOutcome)])
-recordingSender sent faultOn batch = do
+recordingSender sent faultOn stored = do
     modifyIORef' sent (<> [batch])
     pure $
         if maybe False (`elem` batch) faultOn
             then Left aFault
             else Right [(v, VersionRemoved) | v <- batch]
+  where
+    batch = map storedVersion stored
 
 pagesOf :: (Maybe Text -> IO (Either StoreFault (Maybe Text, [Text]))) -> IO [[Text]]
 pagesOf fetch = runConduit (void (pageSource fetch) .| CL.consume)
@@ -345,7 +371,13 @@ meteringSpec = describe "meteredMaintenance" $ do
     it "counts one request per batch the backend's own ceiling makes" $ do
         (gate, counted) <- recordingGate
         handle <- meteredMaintenance gate . fakeMaintenance <$> newFakeStore seededStore
-        _ <- deleteVersions handle testDeleteGuard (unscopedNpm "left-pad") (map npmVersion ["1.0.0", "1.0.1", "1.0.2"])
+        _ <- deleteServed handle (unscopedNpm "left-pad") (map npmVersion ["1.0.0", "1.0.1", "1.0.2"])
+        (kinds DeleteBatch <$> counted) `shouldReturn` 2
+
+    it "counts one request for each status a delete covers" $ do
+        (gate, counted) <- recordingGate
+        handle <- meteredMaintenance gate . fakeMaintenance <$> newFakeStore seededStore
+        _ <- deleteVersions handle testDeleteGuard (unscopedNpm "left-pad") [withStatus "1.0.0" (Just "Published"), withStatus "1.0.1" (Just "Unlisted")]
         (kinds DeleteBatch <$> counted) `shouldReturn` 2
 
     it "counts each read that answers directly exactly once" $ do

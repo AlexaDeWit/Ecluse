@@ -264,14 +264,16 @@ listVersionsResult = \case
             Right (CA.newListPackageVersionsResponse 200)
     result -> first classifyStoreFault result
 
--- | Physically delete a batch already bounded by 'deleteCeiling', requiring Published status.
-deleteRequest :: CodeArtifactStore -> PackageName -> [Version] -> CA.DeletePackageVersions
-deleteRequest store name versions =
+{- | Physically delete a batch already bounded by 'deleteCeiling', on condition that each version still
+has the status the listing gave. Without one, only a Published version goes.
+-}
+deleteRequest :: CodeArtifactStore -> PackageName -> Maybe Text -> [Version] -> CA.DeletePackageVersions
+deleteRequest store name listed versions =
     CA.newDeletePackageVersions (casDomain store) (casRepository store) (storePackageFormat store) package
         & (CAL.deletePackageVersions_domainOwner ?~ casDomainOwner store)
         & (CAL.deletePackageVersions_namespace .~ namespace)
         & (CAL.deletePackageVersions_versions .~ map renderVersion versions)
-        & (CAL.deletePackageVersions_expectedStatus ?~ CA.PackageVersionStatus_Published)
+        & (CAL.deletePackageVersions_expectedStatus ?~ maybe CA.PackageVersionStatus_Published CA.PackageVersionStatus' listed)
   where
     (namespace, package) = packageCoordinates name
 

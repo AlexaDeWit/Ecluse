@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import UnliftIO (tryAny)
 
 import Ecluse.Core.Cve.Types (DbEtag)
-import Ecluse.Core.Package (Availability (Deprecated, Yanked), PackageName, renderPackageName)
+import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Registry.Maintenance (
     StoreFault,
     StoreObservation (obReadManifest),
@@ -48,10 +48,10 @@ import Ecluse.Core.Registry.Sweep.Types (
     recordMetric,
     recordTally,
  )
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead, uwSettled), availabilityRuleNames, unanswered, upstreamAvailability)
-import Ecluse.Core.Rules (PreparedRule (prepName), RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamFacts (..), UpstreamWalk (uwRead, uwSettled), unanswered, upstreamAvailability)
+import Ecluse.Core.Rules (PreparedRule (prepDecidesOnAvailability), RuleDeps (rdAdvisoryFreshness), newEvaluator, pushInability)
 import Ecluse.Core.Rules.Render (renderInability, renderReason)
-import Ecluse.Core.Rules.Types (Decision (Blocked, Undecidable), EvalContext, Fact (Known, Unread), Inability, Reason, Rule (DenyIfDeprecated, DenyIfYanked), RuleEvidence (evAvailability, evName, evVersion), completeEvidence, identityEvidence, mkEvalContext, readsAdvisories, ruleName)
+import Ecluse.Core.Rules.Types (Decision (Blocked, Undecidable), EvalContext, Fact (Known, Unread), Inability, Reason, RuleEvidence (evAvailability, evName, evVersion), completeEvidence, deniedAvailability, identityEvidence, mkEvalContext)
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Telemetry.Metrics (SweepResult (SweepExamined, SweepGuardSkipped, SweepKept))
 import Ecluse.Core.Text (displayExceptionT)
@@ -142,11 +142,8 @@ keepAsking = traverse_ (\answer -> writeIORef (paPending answer) True)
 -- Whether the public registry flags the version for an availability deny the mount runs.
 withdrawn :: SweepMount -> Maybe PublicAnswer -> Version -> Bool
 withdrawn mount upstream version = case (`upstreamAvailability` version) . paFacts <$> upstream of
-    Just (Known Yanked) -> runs DenyIfYanked
-    Just (Known Deprecated) -> runs DenyIfDeprecated
+    Just (Known flag) -> any (elem flag . deniedAvailability) (smConfigured mount)
     _ -> False
-  where
-    runs rule = any ((== ruleName rule) . prepName) (smRules mount)
 
 {- The public registry's current flags for a name the mount would decide. A mount that did not opt
 in, a first-party name, and a name with no served copy cost the registry nothing. -}
@@ -205,7 +202,7 @@ selectPackage counting ports counters mount upstream ctx name stored
     served = [storedVersion s | s <- stored, storedPresence s == VersionServed]
     decideAll evidence = do
         decide <- newEvaluator ctx (smRules mount)
-        withoutAvailability <- traverse (const (newEvaluator ctx (filter ((`notElem` availabilityRuleNames) . prepName) (smRules mount)))) upstream
+        withoutAvailability <- traverse (const (newEvaluator ctx (filter (not . prepDecidesOnAvailability) (smRules mount)))) upstream
         let chosen ev = do
                 decision <- case (withoutAvailability, evAvailability ev) of
                     (Just standAside, Unread) -> standAside ev
@@ -219,8 +216,8 @@ selectPackage counting ports counters mount upstream ctx name stored
 
 {- An opted-in mount decides availability on the public registry's flag alone. The stored flag is
 whatever was true when the copy was made, so it never stands in for a public answer that is missing.
-When the public answer is missing, the two availability denies stand aside for that version rather
-than fail closed, so a lower deny such as an advisory one still decides it. -}
+When the public answer is missing, the rules that read it stand aside for that version rather than
+fail closed, so a lower deny such as an advisory one still decides it. -}
 withUpstream :: Maybe PublicAnswer -> (Version -> RuleEvidence) -> Version -> RuleEvidence
 withUpstream upstream evidence version = case upstream of
     Nothing -> evidence version
@@ -249,14 +246,14 @@ decideVersion counting ports counters decide evidence version = do
         _ -> when counting (record ports counters SweepKept) $> Nothing
 
 {- The push can stop being eligible evidence between a version's decision and this hand-over,
-across a long manifest read or a batch, and a delete is permanent. So it is read again here. -}
+across a long manifest read or a batch, and a delete is permanent. So it is read again here. Every
+advisory deny carries the generation it read, and no other deny carries one. -}
 stillEligible :: SweepPorts -> SweepState -> SweepMount -> PackageName -> [Condemned] -> IO [Condemned]
 stillEligible ports counters mount name condemned =
     rdAdvisoryFreshness (smRuleDeps mount) >>= \freshness -> case pushInability freshness of
         Nothing -> pure condemned
         Just why -> do
-            let advisoryRules = [ruleName r | r <- smConfigured mount, readsAdvisories r]
-                (withheld, keeping) = partition ((`elem` advisoryRules) . cdRule) condemned
+            let (withheld, keeping) = partition (isJust . cdAdvisoryEtag) condemned
             unless (null withheld) $ do
                 traverse_ (const (record ports counters SweepGuardSkipped)) withheld
                 announceIneligible ports name why withheld

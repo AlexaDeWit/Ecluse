@@ -6,6 +6,7 @@
 module Ecluse.Runtime.Maintenance.CodeArtifactSpec (spec) where
 
 import Data.List (lookup)
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Lens.Micro ((?~), (^.))
 import Network.HTTP.Types (status403, status503)
@@ -86,11 +87,11 @@ import Ecluse.Runtime.Maintenance.CodeArtifact.Support (
 import Ecluse.Runtime.Test.Aws (loopbackAwsEnv)
 import Ecluse.Runtime.Test.PackageStore.FixedPages (markerTag, packagesPage, taggedWith, versionSummariesPage, versionsPage)
 import Ecluse.Test.Contract.Maintenance (MaintenanceProfile (..), maintenanceConsentContract, maintenanceDeletionContract, maintenanceFactsContract, maintenanceInventoryContract)
-import Ecluse.Test.Maintenance (testDeleteGuard, withBucket)
+import Ecluse.Test.Maintenance (deleteServed, withBucket)
 import Ecluse.Test.Package (lodashName, sampleManifest, unscopedNpm)
 import Ecluse.Test.Rules (denyRule)
 import Ecluse.Test.Stub (closedPort)
-import Ecluse.Test.Sweep (RecordedSweep (recPorts, recResults), recordingPorts, testMount, testPacing)
+import Ecluse.Test.Sweep (RecordedSweep (recErrors, recPorts, recResults), recordingPorts, testMount, testPacing)
 
 -- | The CodeArtifact handle's facts and call sequencing, over 'ControlPlane' answers in @amazonka@'s own types. "Ecluse.Runtime.Maintenance.CodeArtifact.DecideSpec" covers each decision.
 spec :: Spec
@@ -118,7 +119,7 @@ cargoCases store = describe "Cargo inventory and deletion" $ do
         let name = mkPackageName Cargo Nothing "Published_Name"
             version = mkVersion Cargo "1.0.0-rc.1+build"
             plane = inertPlane{cpDeleteVersions = \request -> record requests request >> pure (Right (allRemoved (request ^. CAL.deletePackageVersions_versions)))}
-        deleteVersions (handleOver store plane) testDeleteGuard name [version] `shouldReturn` [(version, VersionRemoved)]
+        deleteServed (handleOver store plane) name [version] `shouldReturn` [(version, VersionRemoved)]
         sent <- readIORef requests
         map (^. CAL.deletePackageVersions_package) sent `shouldBe` ["Published_Name"]
         map (^. CAL.deletePackageVersions_format) sent `shouldBe` [CA.PackageFormat' "cargo"]
@@ -169,7 +170,7 @@ enumerationCases store = describe "the handle's paged enumerations" $ do
         $ maintenanceInventoryContract
             "maintenance/codeartifact/inventory"
             [lodashName, unscopedNpm "axios"]
-            [(lodashName, [(served "1.0.0"){storedRevision = Just "rev-1"}, (served "1.1.0"){storedPresence = VersionWithdrawn}])]
+            [(lodashName, [(served "1.0.0"){storedRevision = Just "rev-1"}, (served "1.1.0"){storedPresence = VersionWithdrawn, storedStatus = Just "Archived"}])]
     it "pages the package listing to exhaustion, sending back the token the last page returned" $ do
         tokens <- newIORef []
         answer <- answersFrom [packagesPage (Just "p2") ["lodash"], packagesPage Nothing ["axios"]]
@@ -268,7 +269,7 @@ deleteCases store = describe "the handle's chunked delete" $ do
                                     swept
                                     Nothing
                                     lodashName
-                                    [(smStore swept, [StoredVersion v VersionServed Nothing | v <- versions])]
+                                    [(smStore swept, [StoredVersion v VersionServed Nothing Nothing | v <- versions])]
                             {- The fault abandons the last chunk before its recheck, so the cap charges
                             every version the backend was handed and none it never reached. -}
                             readIORef (stIssued counters) `shouldReturn` (count - 1)
@@ -278,7 +279,7 @@ deleteCases store = describe "the handle's chunked delete" $ do
                             recResults rec'
                                 `shouldReturn` (replicate count SweepExamined <> replicate successful SweepDeleted <> replicate (count - successful) SweepKept)
                             readIORef recorded
-                        else deleteVersions handle testDeleteGuard lodashName versions
+                        else deleteServed handle lodashName versions
                 readIORef requests `shouldReturn` map (map renderVersion) (take faultAt (chunksOfCeiling (AtMost 100) versions))
                 outcomes `shouldBe` zip versions (replicate successful VersionRemoved <> replicate (min 100 (count - successful)) (VersionUncertain storeUnreachable) <> replicate (max 0 (count - successful - 100)) (VersionUnreached storeUnreachable))
 
@@ -303,10 +304,34 @@ deleteCases store = describe "the handle's chunked delete" $ do
             swept
             Nothing
             lodashName
-            [(smStore swept, [StoredVersion v VersionServed Nothing | v <- versions])]
+            [(smStore swept, [StoredVersion v VersionServed Nothing Nothing | v <- versions])]
             `shouldReturn` Just (HaltDeletionCap 101 101 Nothing)
         map length <$> readIORef requests `shouldReturn` [100, 1]
         recResults rec' `shouldReturn` (replicate 101 SweepExamined <> replicate 100 SweepKept <> [SweepDeleted])
+
+    it "deletes a denied version the store lists as unlisted, beside a published one" $ do
+        statuses <- newIORef (Map.fromList [("1.0.0", CA.PackageVersionStatus_Published), ("1.1.0", CA.PackageVersionStatus_Unlisted)])
+        (halt, recorded) <- sweptOver store (statusPlane statuses pass) pass
+        halt `shouldBe` Nothing
+        recResults recorded `shouldReturn` [SweepExamined, SweepExamined, SweepDeleted, SweepDeleted]
+        readIORef statuses `shouldReturn` mempty
+
+    it "keeps a version whose status changed after the sweep last read it" $ do
+        statuses <- newIORef (one ("1.1.0", CA.PackageVersionStatus_Unlisted))
+        let archived = one ("1.1.0", CA.PackageVersionStatus_Archived)
+        (halt, recorded) <- sweptOver store (statusPlane statuses (writeIORef statuses archived)) pass
+        halt `shouldBe` Nothing
+        recResults recorded `shouldReturn` [SweepExamined, SweepKept]
+        recErrors recorded >>= (`shouldSatisfy` any (T.isInfixOf "MISMATCHED_STATUS"))
+        readIORef statuses `shouldReturn` archived
+
+    it "keeps a version whose status changed between the listing that selected it and the check before the delete" $ do
+        statuses <- newIORef (one ("1.1.0", CA.PackageVersionStatus_Published))
+        let unlisted = one ("1.1.0", CA.PackageVersionStatus_Unlisted)
+        (halt, recorded) <- sweptOver store (statusPlane statuses pass) (writeIORef statuses unlisted)
+        halt `shouldBe` Nothing
+        recResults recorded `shouldReturn` [SweepExamined, SweepKept]
+        readIORef statuses `shouldReturn` unlisted
 
     it "splits 101 versions into a call of 100 and a call of 1, and reports one outcome each" $ do
         sizes <- newIORef []
@@ -317,21 +342,62 @@ deleteCases store = describe "the handle's chunked delete" $ do
                         record sizes (length submitted)
                         pure (Right (allRemoved submitted))
                     }
-        outcomes <- deleteVersions (handleOver store plane) testDeleteGuard lodashName (versionRun 101)
+        outcomes <- deleteServed (handleOver store plane) lodashName (versionRun 101)
         readIORef sizes `shouldReturn` [100, 1]
         map snd outcomes `shouldBe` replicate 101 VersionRemoved
 
     it "refuses a version the store answered for neither way, never reports it removed" $ do
         let plane = inertPlane{cpDeleteVersions = \_ -> pure (Right (CA.newDeletePackageVersionsResponse 200))}
-        outcomes <- deleteVersions (handleOver store plane) testDeleteGuard lodashName (versionRun 2)
+        outcomes <- deleteServed (handleOver store plane) lodashName (versionRun 2)
         map (refusalCodeOf . snd) outcomes `shouldBe` replicate 2 (Just "UNREPORTED")
 
     it "stops at the first faulted chunk and marks every submitted version unreached" $ do
         calls <- newIORef (0 :: Int)
         let plane = inertPlane{cpDeleteVersions = \_ -> modifyIORef' calls (+ 1) >> pure (Left storeUnreachable)}
-        outcomes <- deleteVersions (handleOver store plane) testDeleteGuard lodashName (versionRun 101)
+        outcomes <- deleteServed (handleOver store plane) lodashName (versionRun 101)
         readIORef calls `shouldReturn` 1
         map snd outcomes `shouldBe` replicate 100 (VersionUncertain storeUnreachable) <> [VersionUnreached storeUnreachable]
+
+{- A repository that holds each version under a status. A delete that expects another status fails that
+version with @MISMATCHED_STATUS@ and the rest of its call with @SKIPPED@, and deletes neither. AWS
+records exactly that from the real service for @DisposePackageVersions@, which takes the same condition,
+in @check_dispose_with_a_mismatched_expected_status_rejected_and_emits_no_event.py@ of
+@https:\/\/github.com\/aws\/aws-emulator-evaluation-suite@. No check there gives
+@DeletePackageVersions@ a condition, so that it answers alike is assumed. The action runs before each
+delete is judged. -}
+statusPlane :: IORef (Map Text CA.PackageVersionStatus) -> IO () -> ControlPlane
+statusPlane statuses beforeDelete =
+    (reading listing)
+        { cpDeleteVersions = \request -> do
+            beforeDelete
+            current <- readIORef statuses
+            let submitted = request ^. CAL.deletePackageVersions_versions
+                expected = request ^. CAL.deletePackageVersions_expectedStatus
+                mismatched = [raw | isJust expected, raw <- submitted, Map.lookup raw current /= expected]
+            if null mismatched
+                then writeIORef statuses (foldr Map.delete current submitted) $> Right (allRemoved submitted)
+                else pure (Right (refusedWith [(raw, if raw `elem` mismatched then "MISMATCHED_STATUS" else "SKIPPED") | raw <- submitted]))
+        }
+  where
+    listing = (stillHolding []){rpListVersions = \_ -> Right . versionSummariesPage Nothing . map (uncurry CA.newPackageVersionSummary) . Map.toList <$> readIORef statuses}
+
+refusedWith :: [(Text, Text)] -> CA.DeletePackageVersionsResponse
+refusedWith failed =
+    CA.newDeletePackageVersionsResponse 200
+        & CAL.deletePackageVersionsResponse_failedVersions
+        ?~ fromList [(raw, CA.newPackageVersionError & CAL.packageVersionError_errorCode ?~ CA.PackageVersionErrorCode' code) | (raw, code) <- failed]
+
+-- One package swept through the real handle, under a rule that denies every version of it. The action
+-- runs once the versions are listed.
+sweptOver :: CodeArtifactStore -> ControlPlane -> IO () -> IO (Maybe CycleHalt, RecordedSweep)
+sweptOver store plane afterListing = do
+    recorded <- recordingPorts Nothing
+    counters <- newSweepState
+    let swept = testMount ((handleOver store plane){readStoreManifest = \_ -> pure (Right (sampleManifest lodashName []))}) [denyRule] []
+    listed <- either (fail . show) pure =<< enumerateVersions (handleOver store plane) lodashName
+    afterListing
+    halt <- sweepPackageGroup testPacing (recPorts recorded) counters swept Nothing lodashName [(smStore swept, listed)]
+    pure (halt, recorded)
 
 consentCases :: CodeArtifactStore -> Spec
 consentCases store = describe "the handle's consent read" $ do
@@ -655,7 +721,7 @@ refusalCodeOf = \case
     _ -> Nothing
 
 served :: Text -> StoredVersion
-served raw = StoredVersion{storedVersion = mkVersion Npm raw, storedPresence = VersionServed, storedRevision = Nothing}
+served raw = StoredVersion{storedVersion = mkVersion Npm raw, storedPresence = VersionServed, storedRevision = Nothing, storedStatus = Just "Published"}
 
 -- | A published entry carrying a revision, and an archived one carrying none, for the inventory law.
 revisedRelease, archivedRelease :: CA.PackageVersionSummary

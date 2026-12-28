@@ -2,8 +2,8 @@
 --
 -- SPDX-License-Identifier: MIT
 
-{- | What the two evidence builders carry, what a reason's payload guarantees, what each rule's
-advisory predicates answer, and which rules the Dredger evaluates. A determined absence and an
+{- | What the two evidence builders carry, what a reason's payload guarantees, what each rule
+declares about itself, and which rules the Dredger evaluates. A determined absence and an
 unread fact must stay distinguishable, and the rules that apply at revocation must never block a
 version the whole policy admits.
 -}
@@ -24,7 +24,7 @@ import UnliftIO.Exception (evaluate, impureThrow)
 import Ecluse.Core.Cve (AdvisoryRange (AdvisoryRange))
 import Ecluse.Core.Cve.Types (DbEtag (DbEtag))
 import Ecluse.Core.Ecosystem (Ecosystem (PyPI))
-import Ecluse.Core.Osv.Types (UpperBound (FixedBefore))
+import Ecluse.Core.Osv.Types (UpperBound (FixedBefore, Unbounded))
 import Ecluse.Core.Package (
     Availability (Available, Deprecated, Yanked),
     CodeExecSignal (CodeExecUnknown, NoCodeOnInstall, RunsCodeOnInstall),
@@ -49,13 +49,17 @@ import Ecluse.Core.Rules.Types (
     RemainingAdvisories (AbstainOnRemaining),
     Rule (..),
     RuleEvidence (evAvailability, evDependencySources, evInstallCode, evName, evPublishedAt, evVersion),
-    RuleReach (AdmissionAndRevocation, AdmissionOnly),
+    RuleReach (AdmissionAndRevocation, AdmissionOnly, ReachUnstated),
+    RuleVerdict (Deny),
     ScoreComparison (ScoreComparison),
     ScoreReading (Scored, Unscored),
     ScoreSides (ScoreSides),
     completeEvidence,
+    decidesOnAvailability,
     defaultDifferentialLimits,
     defaultPrecedence,
+    defaultReach,
+    deniedAvailability,
     deniesOnAdvisories,
     identityEvidence,
     mkAdvisoryIds,
@@ -88,7 +92,8 @@ spec = do
     identitySpec
     distinctionSpec
     ruleDeniesSpec
-    advisoryPredicateSpec
+    declarationSpec
+    deletionEvidenceSpec
     revocationSpec
     advisoryIdsSpec
     reasonAdvisoriesSpec
@@ -183,34 +188,76 @@ ruleDeniesSpec = describe "ruleDenies" $
                 H.annotateShow verdict
                 H.assert (not (ruleDenies rule && isAllow verdict))
 
--- | Whether each rule reads advisories, refuses without them, and reads EPSS, over every type.
-advisoryPredicates :: [(Rule, (Bool, Bool, Bool))]
-advisoryPredicates =
-    [ (AllowScope (mkScope "acme"), (False, False, False))
-    , (AllowIfOlderThan nominalDay, (False, False, False))
-    , (AllowByIdentity "thing", (False, False, False))
-    , (shippedRemediation, (True, True, True))
-    , (remediationWith FailDeny AbstainOnRemaining, (True, True, False))
-    , (differentialRemediation FailNoDecision, (True, False, True))
-    , (remediationWith FailNoDecision AbstainOnRemaining, (True, False, False))
-    , (DenyIfCve (DenyIfCveParams 8 FailDeny), (True, True, False))
-    , (DenyIfCve (DenyIfCveParams 8 FailNoDecision), (True, True, False))
-    , (DenyIfKnownMalicious FailNoDecision, (True, True, False))
-    , (DenyIfEpss (DenyIfEpssParams 0.5 FailNoDecision), (True, True, True))
-    , (DenyIfYanked, (False, False, False))
-    , (DenyIfDeprecated, (False, False, False))
-    , (DenyInstallTimeExecution, (False, False, False))
-    , (DenyExternalDependencies, (False, False, False))
-    , (DenyByIdentity "thing", (False, False, False))
+{- | What each rule declares, over every type: whether it reads advisories, refuses without them, and reads
+EPSS, then the registry flags it denies and the reach it takes when its declaration states none. A new
+rule type fails the coverage case until its row says whether the Dredger may delete on it by default.
+-}
+declarations :: [(Rule, (Bool, Bool, Bool), [Availability], RuleReach)]
+declarations =
+    [ (AllowScope (mkScope "acme"), (False, False, False), [], AdmissionAndRevocation)
+    , (AllowIfOlderThan nominalDay, (False, False, False), [], AdmissionAndRevocation)
+    , (AllowByIdentity "thing", (False, False, False), [], AdmissionAndRevocation)
+    , (shippedRemediation, (True, True, True), [], AdmissionAndRevocation)
+    , (remediationWith FailDeny AbstainOnRemaining, (True, True, False), [], AdmissionAndRevocation)
+    , (differentialRemediation FailNoDecision, (True, False, True), [], AdmissionAndRevocation)
+    , (remediationWith FailNoDecision AbstainOnRemaining, (True, False, False), [], AdmissionAndRevocation)
+    , (DenyIfCve (DenyIfCveParams 8 FailDeny), (True, True, False), [], AdmissionAndRevocation)
+    , (DenyIfCve (DenyIfCveParams 8 FailNoDecision), (True, True, False), [], AdmissionAndRevocation)
+    , (DenyIfKnownMalicious FailNoDecision, (True, True, False), [], AdmissionAndRevocation)
+    , (DenyIfEpss (DenyIfEpssParams 0.5 FailNoDecision), (True, True, True), [], AdmissionAndRevocation)
+    , (DenyIfYanked, (False, False, False), [Yanked], ReachUnstated)
+    , (DenyIfDeprecated, (False, False, False), [Deprecated], ReachUnstated)
+    , (DenyInstallTimeExecution, (False, False, False), [], AdmissionAndRevocation)
+    , (DenyExternalDependencies, (False, False, False), [], AdmissionAndRevocation)
+    , (DenyByIdentity "thing", (False, False, False), [], AdmissionAndRevocation)
     ]
 
-advisoryPredicateSpec :: Spec
-advisoryPredicateSpec = describe "advisory predicates" $ do
+declarationSpec :: Spec
+declarationSpec = describe "what each rule declares" $ do
     it "covers every rule type" $
-        ordNub (map (Types.ruleType . fst) advisoryPredicates) `shouldMatchList` (universe :: [Types.RuleType])
-    for_ advisoryPredicates $ \(rule, expected) ->
+        ordNub [Types.ruleType rule | (rule, _, _, _) <- declarations] `shouldMatchList` (universe :: [Types.RuleType])
+    for_ declarations $ \(rule, advisories, flags, reach) -> do
         it ("answers for " <> show rule) $
-            (readsAdvisories rule, deniesOnAdvisories rule, requiresEpss rule) `shouldBe` expected
+            (readsAdvisories rule, deniesOnAdvisories rule, requiresEpss rule) `shouldBe` advisories
+        it ("states the flags and the default reach of " <> show rule) $
+            (deniedAvailability rule, defaultReach rule) `shouldBe` (flags, reach)
+
+{- The Dredger sets a rule aside on 'decidesOnAvailability' and holds a condemnation back on the
+generation it carries, so either declaration being wrong could delete a copy no current evidence condemns. -}
+deletionEvidenceSpec :: Spec
+deletionEvidenceSpec = describe "the evidence a rule's declaration vouches for" $ do
+    modifyMaxSuccess (const 1000) $
+        it "denies on exactly the flags a rule declares, and only a rule that declares one reads the flag" $
+            hedgehog $ do
+                (rule, advisories, evidence) <- forAll genDecided
+                let decide flag = liftIO (evalRule (depsIn advisories) ctx rule evidence{evAvailability = flag})
+                    flags = [Available, Deprecated, Yanked]
+                unread <- decide Unread
+                verdicts <- traverse (decide . Known) flags
+                H.cover 5 "a rule reads the flag" (decidesOnAvailability rule)
+                if decidesOnAvailability rule
+                    then map isDeny verdicts H.=== map (`elem` deniedAvailability rule) flags
+                    else verdicts H.=== map (const unread) flags
+    modifyMaxSuccess (const 1000) $
+        it "names the advisory generation on every advisory deny, and on no other" $
+            hedgehog $ do
+                (rule, advisories, evidence) <- forAll genDecided
+                verdict <- liftIO (evalRule (depsIn advisories) ctx rule evidence)
+                H.cover 1 "an advisory rule denies" (isDeny verdict && readsAdvisories rule)
+                case verdict of
+                    Deny generation _ -> isJust generation H.=== readsAdvisories rule
+                    _ -> H.success
+    it "names the advisory generation when it denies a malware record" $
+        evalRule (servingRuleDeps (DbEtag "etag-1") malware) ctx (DenyIfKnownMalicious FailDeny) (identityEvidence (unscopedNpm "thing") v1_0_0) >>= \case
+            Deny generation _ -> generation `shouldBe` Just (DbEtag "etag-1")
+            other -> expectationFailure ("expected a deny, got " <> show other)
+  where
+    -- The declared rules are drawn too, so a rule type that 'genRule' misses is still held to its row.
+    genDecided = (,,) <$> Gen.choice [genRule, Gen.element [rule | (rule, _, _, _) <- declarations]] <*> Gen.frequency [(1, Gen.enumBounded), (3, pure Serving)] <*> genEvidence
+    malware = fakeCveLookup [("thing", AdvisoryRange "MAL-affect-0001" Nothing (Just "0") Unbounded Nothing)]
+    isDeny = \case
+        Deny{} -> True
+        _ -> False
 
 revocationSpec :: Spec
 revocationSpec = describe "revocationRules" $ do
@@ -320,7 +367,7 @@ genRule =
     genIdentity = Gen.element ["thing", "thing@1.0.0", "thing@2.0.0", "@acme/thing"]
     genAlignment = Gen.element [FailDeny, FailNoDecision]
 
--- Total over 'Rule', so a new rule type fails to compile here until 'genRule' generates it.
+-- Total over 'Rule', so a new rule type fails to compile here as a reminder to add it to 'genRule'.
 generated :: Rule -> Rule
 generated rule = case rule of
     AllowScope{} -> rule

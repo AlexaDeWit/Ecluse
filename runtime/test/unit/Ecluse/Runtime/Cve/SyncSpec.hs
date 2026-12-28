@@ -121,7 +121,7 @@ survivesSweep :: RuleDeps -> Rule -> Bool -> Text -> IO Bool
 survivesSweep deps rule firstParty rawName = do
     let name = unscopedNpm rawName
         version = mkVersion Npm "1.0.0"
-        stored = [StoredVersion version VersionServed Nothing]
+        stored = [StoredVersion version VersionServed Nothing Nothing]
     store <-
         newFakeStore
             defaultFakeStoreConfig

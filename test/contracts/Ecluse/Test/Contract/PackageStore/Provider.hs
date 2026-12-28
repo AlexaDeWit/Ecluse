@@ -40,7 +40,7 @@ import Ecluse.Core.Security (BodyLimit (MirrorArtifactBodyLimit), Limits (progre
 import Ecluse.Core.Version (Version, renderVersion)
 import Ecluse.Test.Contract.PackageStore
 import Ecluse.Test.Deadline (withExchangeClient)
-import Ecluse.Test.Maintenance (testDeleteGuard)
+import Ecluse.Test.Maintenance (deleteServed)
 import Ecluse.Test.Package (hexSha256Of)
 import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Registry.Metadata.Fetch (fetchTestBody)
@@ -99,7 +99,7 @@ storeOperations package version readRelease readArtifact writeRelease store =
                     versions <- enumerateVersions store name
                     pure (first show (fmap (\items -> (renderPackageName name, sort (map (renderVersion . storedVersion) items))) versions))
         , psoDelete = \versions ->
-            map (bimap renderVersion deletionResult) <$> deleteVersions store testDeleteGuard package (map version versions)
+            map (bimap renderVersion deletionResult) <$> deleteServed store package (map version versions)
         }
   where
     deletionResult VersionRemoved = Right ()

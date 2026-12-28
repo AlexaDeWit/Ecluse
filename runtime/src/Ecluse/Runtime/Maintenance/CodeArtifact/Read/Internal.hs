@@ -137,6 +137,7 @@ storedOfObservation observation =
         { storedVersion = obsVersion observation
         , storedPresence = obsPresence observation
         , storedRevision = obsRevision observation
+        , storedStatus = Just (CA.fromPackageVersionStatus (obsStatus observation))
         }
 
 -- A blank entry point names nothing, so it reads as absent rather than as an empty name.

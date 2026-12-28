@@ -28,8 +28,8 @@ import Ecluse.Core.Registry.Metadata (MetadataClient (fetchFullManifest))
 import Ecluse.Core.Registry.Origin (anonymousOrigin, controlPublicOrigin, originClientOf)
 import Ecluse.Core.Registry.Public (PublicControl, newPublicControl)
 import Ecluse.Core.Registry.Request (mkBaseRequest)
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence, documentEvidence, readsUpstreamAvailability, recheckedEvery, yankListEvidence)
-import Ecluse.Core.Rules.Types (PrecededRule (prRule), revocationRules)
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence, documentEvidence, recheckedEvery, yankListEvidence)
+import Ecluse.Core.Rules.Types (PrecededRule (prRule), decidesOnAvailability, revocationRules)
 import Ecluse.Core.Security.Limits (Limits)
 import Ecluse.Core.Server.Metadata (ecosystemMetadataReads, uncachedPublicMetadataClient)
 import Ecluse.Core.Telemetry.Record (MetricsPort (mpUpstreamRequest))
@@ -82,7 +82,7 @@ the per-package documents wait out the recheck interval.
 -}
 upstreamEvidenceFor :: UpstreamReads -> VettedMount -> IO (Maybe UpstreamEvidence)
 upstreamEvidenceFor shared vetted
-    | not (readsUpstreamAvailability (map prRule (revocationRules (mountPolicy mount)))) = pure Nothing
+    | not (any (decidesOnAvailability . prRule) (revocationRules (mountPolicy mount))) = pure Nothing
     | otherwise =
         Just <$> case maintenanceYanks (adapterMaintenance (vmAdapter vetted)) of
             YankFlags -> recheckedEvery (urRecheck shared) getCurrentTime (documentEvidence (urWait shared) (fetchFullManifest client))

@@ -224,6 +224,8 @@ data PreparedRule = PreparedRule
     -- ^ The stable, human-facing name: the boot-order tiebreak and the credited identity.
     , prepPrecedence :: Int
     -- ^ The precedence at which this rule competes. Higher wins in the boot order.
+    , prepDecidesOnAvailability :: Bool
+    -- ^ Whether the rule reads the availability flag, so the Dredger can set it aside where it has no current one.
     , prepEval :: RuleEval
     -- ^ How the rule reaches the versions an evaluator decides.
     }
@@ -264,7 +266,7 @@ prepareRule deps (PrecededRule prec _ rule) = do
     eval <- case verdictSource rule of
         FromEvidence verdict -> pure (PerVersion (\ctx -> pure . verdict ctx))
         FromAdvisories alignment verdict -> PerPackage <$> advisoryRead deps alignment verdict
-    pure PreparedRule{prepName = ruleName rule, prepPrecedence = prec, prepEval = eval}
+    pure PreparedRule{prepName = ruleName rule, prepPrecedence = prec, prepDecidesOnAvailability = decidesOnAvailability rule, prepEval = eval}
 
 advisoryRead :: RuleDeps -> AdvisoryAlignment -> (AdvisoryRows -> RuleEvidence -> RuleVerdict) -> IO PackageRead
 advisoryRead deps alignment verdict = do

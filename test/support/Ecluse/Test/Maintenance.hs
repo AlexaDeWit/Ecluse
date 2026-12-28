@@ -20,6 +20,7 @@ module Ecluse.Test.Maintenance (
     heldVersions,
     withBucket,
     testDeleteGuard,
+    deleteServed,
 ) where
 
 import Data.Conduit (ConduitT, (.|))
@@ -42,8 +43,8 @@ import Ecluse.Core.Registry.Maintenance (
     StoredVersion (..),
     VersionOutcome (VersionRefused, VersionRemoving),
     VersionPresence (VersionServed),
-    chunksOfCeiling,
     deleteAll,
+    deleteBatches,
     storeFaultOfMetadata,
     storeRefusal,
  )
@@ -124,9 +125,9 @@ seededStoreConfig packages =
         , fakeManifests = Map.fromList [(name, sampleManifest name versions) | (name, versions) <- packages]
         }
 
--- | A version the store serves, carrying no backend revision.
+-- | A version the store serves, carrying no backend revision or status.
 servedVersion :: Version -> StoredVersion
-servedVersion version = StoredVersion version VersionServed Nothing
+servedVersion version = StoredVersion version VersionServed Nothing Nothing
 
 -- | The listing a store hands a sweep: every named version served, none of them retained.
 servedVersions :: [Version] -> [StoredVersion]
@@ -156,9 +157,9 @@ newFakeStore config = do
                             checks
                             ( \batch -> case fakeFault config of
                                 Just fault -> pure (Left fault)
-                                Nothing -> Right <$> atomicModifyIORef' contents (removeVersions name batch)
+                                Nothing -> Right <$> atomicModifyIORef' contents (removeVersions name (map storedVersion batch))
                             )
-                            (chunksOfCeiling (factDeleteCeiling (fakeFacts config)) versions)
+                            (deleteBatches (factDeleteCeiling (fakeFacts config)) versions)
                     , verifyConsent = obVerifyConsent observed
                     , classifyStore = obClassifyStore observed
                     , probeUpstream = obProbeUpstream observed
@@ -253,3 +254,7 @@ removeVersions name versions contents =
 -- | Direct backend tests supply no policy changes or retries unless a case overrides these checks.
 testDeleteGuard :: DeleteGuard
 testDeleteGuard = DeleteGuard (const (pure . Right)) (const (pure False))
+
+-- | Delete versions a store serves, with nothing else that decides whether they go.
+deleteServed :: StoreMaintenance -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]
+deleteServed store name = deleteVersions store testDeleteGuard name . servedVersions
