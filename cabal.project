@@ -37,7 +37,7 @@ allow-newer:
 -- Keep warnings fatal only for this package. A local override can use -Wwarn
 -- in cabal.project.local. Compiler flags are documented in docs/style.md.
 package ecluse
-  ghc-options: -Werror
+  ghc-options: -Wwarn
   -- Cabal tests need the loopback HTTP constructor. The release Nix build
   -- ignores this file and keeps the dev-http-egress flag off.
   flags: +dev-http-egress

@@ -32,6 +32,7 @@ import UnliftIO.Exception (tryAny)
 import Ecluse.BenchLoad.Cargo (cargoLoadNotes)
 import Ecluse.BenchLoad.Error (benchFail)
 import Ecluse.BenchLoad.Evidence (loadEvidence)
+import Ecluse.BenchLoad.ExpProbe (runExpProbe)
 import Ecluse.BenchLoad.Fixture (probeLiveFetch)
 import Ecluse.BenchLoad.Floors (
     Calibration (calConditions),
@@ -85,6 +86,7 @@ main =
     getArgs >>= \case
         [] -> runDriver
         [flag] | flag == serveProxyFlag -> runServeProxy
+        ["--exp-probe"] -> runExpProbe
         [name] -> runChild Loaded (toText name)
         ["--service-time", name] -> runChild ConcurrencyOne (toText name)
         _ -> benchFail "usage: bench-load [<ecosystem>/<scenario-name> | --service-time <ecosystem>/<scenario-name> | --serve-proxy]"

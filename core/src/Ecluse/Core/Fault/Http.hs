@@ -24,22 +24,24 @@ module Ecluse.Core.Fault.Http (
 import Data.List (lookup)
 import Data.Text qualified as T
 import GHC.IO.Exception (IOErrorType (ResourceVanished, TimeExpired))
-import Network.Connection (HostCannotConnect, HostNotResolved)
+import Network.Connection (HostCannotConnect, HostNotResolved, TLSSettings (TLSSettingsSimple))
 import Network.HTTP.Client (
     BodyReader,
     HttpException (HttpExceptionRequest, InvalidUrlException),
     HttpExceptionContent (..),
-    ManagerSettings (managerModifyResponse),
+    ManagerSettings (managerModifyResponse, managerRawConnection),
     Request (host, port),
     Response,
     getOriginalRequest,
+    rawConnectionModifySocketSize,
     responseStatus,
  )
 import Network.HTTP.Client.Internal (unHttpExceptionContentWrapper)
-import Network.HTTP.Client.TLS (tlsManagerSettings)
+import Network.HTTP.Client.TLS (mkManagerSettings, tlsManagerSettings)
 import Network.HTTP.Types.Status (statusCode)
 import Network.TLS qualified as TLS
 import System.IO.Error (IOError, ioeGetErrorType)
+import System.IO.Unsafe (unsafePerformIO)
 import UnliftIO.Exception (catchJust, throwIO)
 
 import Ecluse.Core.Fault (
@@ -127,7 +129,7 @@ typedBodyReads settings = settings{managerModifyResponse = fmap typedReads . man
 
 -- | 'tlsManagerSettings' under 'typedBodyReads': every manager the roles build starts from this value.
 typedTlsManagerSettings :: ManagerSettings
-typedTlsManagerSettings = typedBodyReads tlsManagerSettings
+typedTlsManagerSettings = typedBodyReads expSettings
 
 -- http-client wraps an exception only until the response arrives, so a failure in the body reaches the reader bare.
 typedReads :: Response BodyReader -> Response BodyReader
@@ -182,3 +184,14 @@ contentReason = \case
 -- GHC 9.10 appends the exception context, a backtrace, to a SomeException's display. The exception inside renders without it.
 displayWithoutContext :: SomeException -> Text
 displayWithoutContext (SomeException inner) = displayExceptionT inner
+
+-- Experiment only. EXP_TLS trusts the stubs' own certificate and refuses a plain dial. EXP_READ sets the plain read size.
+expSettings :: ManagerSettings
+expSettings = unsafePerformIO $ do
+    overTls <- lookupEnv "EXP_TLS"
+    size <- (>>= readMaybe) <$> lookupEnv "EXP_READ"
+    pure $ case (overTls, size) of
+        (Just _, _) -> (mkManagerSettings (TLSSettingsSimple True False False TLS.defaultSupported) Nothing){managerRawConnection = pure (\_ _ _ -> fail "EXP_TLS: a plain dial")}
+        (_, Just n) -> tlsManagerSettings{managerRawConnection = ($ n) <$> rawConnectionModifySocketSize (const pass)}
+        _ -> tlsManagerSettings
+{-# NOINLINE expSettings #-}

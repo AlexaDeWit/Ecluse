@@ -39,6 +39,12 @@ import Ecluse.Core.Server.Upstream (mountUpstreams)
 import Ecluse.Core.Text (displayExceptionT)
 import Ecluse.Service (mountBindingFor)
 import Ecluse.Startup (runWith)
+import System.IO.Unsafe (unsafePerformIO)
+
+-- Experiment only: keep the https upstreams as configured.
+expTls :: Bool
+expTls = unsafePerformIO (isJust <$> lookupEnv "EXP_TLS")
+{-# NOINLINE expTls #-}
 
 {- | Boot and serve until SIGTERM, exiting as @ecluse proxy@ would. The start-up keeps the main
 thread, and a control listener failure reaches it through 'link'.
@@ -90,6 +96,7 @@ overLoopback clock deps =
         }
 
 plainHttp :: RegistryUrl -> RegistryUrl
+plainHttp url | expTls = url
 plainHttp url = loopbackRegistryUrl (maybe text ("http://" <>) (T.stripPrefix "https://" text))
   where
     text = registryUrlText url

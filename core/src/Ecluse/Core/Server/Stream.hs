@@ -23,6 +23,10 @@ module Ecluse.Core.Server.Stream (
 
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (Builder, byteString)
+import Data.ByteString.Builder.Extra (byteStringCopy)
+import Data.ByteString.Builder.Internal (ensureFree)
+import GHC.Clock (getMonotonicTimeNSec)
+import System.IO.Unsafe (unsafePerformIO)
 import Network.HTTP.Client (BodyReader, Request, brRead, responseBody, responseClose, responseHeaders, responseStatus)
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (ResponseHeaders, Status, statusCode, statusIsSuccessful)
@@ -160,11 +164,51 @@ pumpBody readChunk write flush = do
     unless (BS.null opening) $ do
         write (byteString opening)
         flush
-        rest
+        case expPump of
+            PumpShipped -> rest
+            PumpCopy -> copied
+            PumpGrow size -> grown size
+            PumpGrowTimed size held -> timed size held
   where
+    -- Every chunk is copied into the sink's own buffer, which warp makes 16 KiB.
+    copied = do
+        chunk <- readChunk
+        unless (BS.null chunk) (write (byteStringCopy chunk) >> copied)
+    -- The first write asks the sink for a larger buffer, which it then keeps for this response.
+    grown size = do
+        chunk <- readChunk
+        unless (BS.null chunk) (write (ensureFree size <> byteStringCopy chunk) >> copied)
+    -- As 'grown', with a flush once the oldest held byte is older than the bound when a chunk lands.
+    timed size held = do
+        chunk <- readChunk
+        unless (BS.null chunk) $ do
+            now <- getMonotonicTimeNSec
+            write (ensureFree size <> byteStringCopy chunk)
+            timedRest held now
+    timedRest held since = do
+        chunk <- readChunk
+        unless (BS.null chunk) $ do
+            now <- getMonotonicTimeNSec
+            write (byteStringCopy chunk)
+            if now - since > held then flush >> timedRest held now else timedRest held since
     rest :: IO ()
     rest = do
         chunk <- readChunk
         unless (BS.null chunk) $ do
             write (byteString chunk)
             rest
+
+-- Experiment only: which pump this process runs, from EXP_PUMP.
+data ExpPump = PumpShipped | PumpCopy | PumpGrow Int | PumpGrowTimed Int Word64
+
+expPump :: ExpPump
+expPump = unsafePerformIO $ do
+    raw <- lookupEnv "EXP_PUMP"
+    pure $ case words . toText <$> raw of
+        Just ["copy"] -> PumpCopy
+        Just ["grow", size] -> maybe (error "EXP_PUMP") PumpGrow (readMaybe (toString size))
+        Just ["timed", size, ms] -> maybe (error "EXP_PUMP") (\(s, m) -> PumpGrowTimed s (m * 1_000_000)) ((,) <$> readMaybe (toString size) <*> readMaybe (toString ms))
+        Just ["shipped"] -> PumpShipped
+        Nothing -> PumpShipped
+        _ -> error "EXP_PUMP"
+{-# NOINLINE expPump #-}

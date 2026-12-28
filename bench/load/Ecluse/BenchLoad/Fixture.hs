@@ -44,6 +44,7 @@ import Network.HTTP.Types (Header, Status, status200, status304, status404)
 import Network.HTTP.Types.Header (hETag, hIfNoneMatch)
 import Network.Socket (Socket, close, setCloseOnExecIfNeeded, withFdSocket)
 import Network.Wai (Application, responseLBS)
+import Network.Wai.Handler.WarpTLS (OnInsecure (AllowInsecure), onInsecure, runTLSSocket, tlsSettings)
 import Network.Wai.Handler.Warp (Port, defaultSettings, defaultShouldDisplayException, runSettingsSocket)
 import System.IO.Error (ioeGetErrorType, isAlreadyInUseError)
 import UnliftIO (bracket, catch, evaluate, onException, throwIO, tryIO)
@@ -102,8 +103,15 @@ withLoopbackStub app use = do
     bracket loopbackListeners (traverse_ close . snd) $ \(port, listeners) -> do
         -- The measured proxy is a child process, so it must not inherit a listener.
         traverse_ (`withFdSocket` setCloseOnExecIfNeeded) listeners
-        withAsync (mapConcurrently_ (\listener -> runSettingsSocket defaultSettings listener reported) listeners) $ \server ->
+        withAsync (mapConcurrently_ (\listener -> serveStub listener reported) listeners) $ \server ->
             link server >> use port
+
+-- Experiment only: with EXP_TLS set to a directory, the stub answers TLS and plain HTTP on one port.
+serveStub :: Socket -> Application -> IO ()
+serveStub listener app =
+    lookupEnv "EXP_TLS" >>= \case
+        Nothing -> runSettingsSocket defaultSettings listener app
+        Just dir -> runTLSSocket (tlsSettings (dir <> "/cert.pem") (dir <> "/key.pem")){onInsecure = AllowInsecure} defaultSettings listener app
 
 -- One free port at 127.0.0.1, bound at ::1 as well unless the host has no IPv6 loopback.
 loopbackListeners :: IO (Port, [Socket])

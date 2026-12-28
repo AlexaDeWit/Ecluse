@@ -2401,6 +2401,7 @@ executable bench-load
     Ecluse.BenchLoad.Stress
     Ecluse.BenchLoad.Error
     Ecluse.BenchLoad.EventlogMarker
+    Ecluse.BenchLoad.ExpProbe
     Ecluse.BenchLoad.Fixture
     Ecluse.BenchLoad.Listing
     Ecluse.BenchLoad.Harness
@@ -2460,6 +2461,7 @@ executable bench-load
     , unix             ^>=2.8
     , unliftio         ^>=0.2.25
     , wai              ^>=3.2
+    , warp-tls         ^>=3.4
     , warp             ^>=3.4
 
 -- Pure load-report arithmetic, pod shapes, success floors, and verdicts, shared by the bench-load
