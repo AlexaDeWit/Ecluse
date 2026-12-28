@@ -111,9 +111,10 @@ version collision before assembly.
 For npm, PyPI, Cargo, and RubyGems, the proxy pulls from upstream only as fast as the client drains.
 These streamed bodies use constant memory regardless of artifact size. Only the time spent waiting on upstream counts toward the
 progress floor (`limits.progressWindow`, `limits.minProgressBytes`), so a slow client never trips it.
-The first bytes go out at once. After them, Écluse gathers at least 32 KiB before each send, so a
-slow upstream's bytes can wait for the ones that follow them.
 An upstream that falls below it aborts the stream, and the client sees an incomplete download.
+
+A download's first bytes go out at once. After them, Écluse gathers 32 KiB before each send, so the
+bytes of a slow upstream can wait for the ones that follow them.
 
 Five deadlines bound a request and its upstream exchanges: the 60-second request timeout, the
 300-second download timeout, the serve-path cap 10 seconds under the request timeout, the progress

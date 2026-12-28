@@ -1307,8 +1307,8 @@ pipe buffers (at most 64 KiB per pipe) but not for the log's page cache. On CI t
 just built or restored the executable, so its text pages are already cached when the proxy starts
 and are not charged to it. The harness does not enforce that.
 
-A stub declares the length of each artifact it serves, as the public registries do, so a relay adds
-no chunked framing. It cannot copy their TLS: a plain read is at most 8 KiB, where a registry's TLS
+A stub declares the length of each artifact a relay reads, as the public registries do, so the relay
+adds no chunked framing. It cannot copy their TLS: a plain read is at most 8 KiB, where a registry's TLS
 record is up to 16 KiB. The relay joins both into the same 32 KiB sends, so the rows price the sends
 a real download makes and leave out its decryption.
 

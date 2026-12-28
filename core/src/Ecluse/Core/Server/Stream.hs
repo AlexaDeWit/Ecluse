@@ -129,11 +129,15 @@ exchange divert control client progress request body accept relay respond = do
         Right (Right received) -> pure received
   where
     answerOrDivert upstream = do
-        answered <- divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer upstream) (pure . Left)
+        taken <- newIORef False
+        -- Over HTTP/2 a responder can return while its pump still reads, or before the pump starts. The
+        -- first of the pump and the drain to ask for the body is therefore its only reader.
+        let takingBody action = atomicModifyIORef' taken (True,) >>= (`unless` action)
+        answered <- divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer takingBody upstream) (pure . Left)
         unless (statusIsSuccessful (responseStatus upstream)) $
-            drainUnread (ecDeadlines client) (brRead (responseBody upstream))
+            takingBody (drainUnread (ecDeadlines client) (brRead (responseBody upstream)))
         pure answered
-    answer upstream
+    answer takingBody upstream
         | not (accept upstreamStatus) = UpstreamRejected upstreamStatus <$> responseRetryAfter (responseHeaders upstream)
         | otherwise = do
             (status, headers, verdict) <- relay upstreamStatus (responseHeaders upstream)
@@ -147,40 +151,41 @@ exchange divert control client progress request body accept relay respond = do
         bodiless = body == NoBody || isNotModified upstreamStatus
         -- A body read fails with the upstream request inside, so the fault is typed before it leaves.
         pump write flush =
-            try (watchedRaising (ecDeadlines client) progress (\watch -> pumpBody (meteredReader watch (brRead (HTTP.responseBody upstream))) write flush))
-                >>= either (throwIO . UpstreamBodyFailed . classifyTransport) pure
+            takingBody $
+                try (watchedRaising (ecDeadlines client) progress (\watch -> pumpBody (meteredReader watch (brRead (HTTP.responseBody upstream))) write flush))
+                    >>= either (throwIO . UpstreamBodyFailed . classifyTransport) pure
 
 -- A client failure keeps its typed cause. Anything else raised before a response opened is named by its own text.
 unopenedFault :: SomeException -> TransportFault
 unopenedFault fault = maybe (transportFault TransportProtocol (displayFaultT fault)) classifyTransport (fromException fault)
 
--- | Pump chunks, flushing the first and joining the rest into pieces of at least 32 KiB. An empty chunk ends the body.
+-- | Pump chunks, flushing the first and joining the rest into 32 KiB pieces. An empty chunk ends the body.
 pumpBody :: BodyReader -> (Builder -> IO ()) -> IO () -> IO ()
 pumpBody readChunk write flush = do
     opening <- readChunk
     unless (BS.null opening) $ do
         write (byteString opening)
         flush
-        rest
+        gather 0 []
   where
-    rest :: IO ()
-    rest = do
-        piece <- gather 0 []
-        unless (BS.null piece) $ write (byteString piece)
-        when (BS.length piece >= sendBytes) rest
-    -- Only the end of the body leaves a piece short.
-    gather :: Int -> [ByteString] -> IO ByteString
-    gather size held
-        | size >= sendBytes = pure (joined held)
-        | otherwise = do
-            chunk <- readChunk
-            if BS.null chunk
-                then pure (joined held)
-                else gather (size + BS.length chunk) (chunk : held)
-    joined = BS.concat . reverse
+    gather :: Int -> [ByteString] -> IO ()
+    gather size held = readChunk >>= hold size held
+    hold size held chunk
+        | BS.null chunk = send held
+        | size' >= sendBytes || length held' >= heldChunks = send held' >> gather 0 []
+        | otherwise = gather size' held'
+      where
+        size' = size + BS.length chunk
+        held' = chunk : held
+    send held = unless (null held) $ write (byteString (BS.concat (reverse held)))
 
 -- Warp checks that the socket is ready before every send, which costs more than joining two of a CDN's
 -- 16 KiB TLS records. They are joined here because Warp's own buffer holds 16 KiB, and a builder that
 -- asks for a larger one never completes over HTTP/2.
 sendBytes :: Int
 sendBytes = 32 * 1024
+
+-- An upstream that sends a byte at a time would otherwise fill a list of 32,768 chunks. A piece this many
+-- small chunks make is copied into Warp's buffer, which waits for more before it sends.
+heldChunks :: Int
+heldChunks = 64

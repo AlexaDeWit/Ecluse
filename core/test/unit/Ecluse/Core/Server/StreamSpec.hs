@@ -31,7 +31,7 @@ import Network.Wai.Handler.Warp (defaultSettings, setOnOpen, testWithApplication
 import System.Timeout qualified as Timeout
 import Test.Hspec
 import UnliftIO (concurrently)
-import UnliftIO.Async (asyncThreadId, waitCatch, withAsync)
+import UnliftIO.Async (async, asyncThreadId, waitCatch, withAsync)
 import UnliftIO.Concurrent (threadDelay, yield)
 import UnliftIO.Exception (bracket, mask, tryAny, withException)
 
@@ -77,6 +77,8 @@ spec = do
             -- A CDN's 16 KiB TLS records, then S3's, which alternate with 1 KiB ones.
             pieceSizes ([1369] <> replicate 5 16384 <> [700]) `shouldReturn` [1369, 32768, 32768, 17084]
             pieceSizes [16384, 1024, 16384, 1024, 16384] `shouldReturn` [16384, 34816]
+        it "holds at most 64 chunks, however small the upstream sends them" $
+            pieceSizes (replicate 150 1) `shouldReturn` [1, 64, 64, 21]
         it "writes every chunk in order and stops at the empty terminator" $ do
             let chunks = ["alpha", "beta", "gamma"]
             src <- newSource chunks
@@ -153,7 +155,34 @@ spec = do
                     testWithApplication (pure (conditionalProxy client upstreamPort)) $ \proxyPort ->
                         (fmap (== bigBody) <$> Timeout.timeout 10_000_000 (fetchHttp2 proxyPort)) `shouldReturn` Just True
 
-    describe "withUpstreamResultUsing, a refused relay" $
+    describe "withUpstreamResultUsing, a refused relay" $ do
+        it "closes a connection whose pump still reads, as HTTP/2 leaves one for a client that reset its stream" $ do
+            returned <- newEmptyMVar
+            closed <- newEmptyMVar
+            let peer connection = do
+                    awaitRequestHead connection ""
+                    sendAll connection "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 10\r\n\r\nfirst"
+                    takeMVar returned
+                    -- The rest arrives inside the drain's one second, so a drain would finish the body.
+                    threadDelay 300_000
+                    void (tryAny (sendAll connection "later"))
+                    tryAny (recv connection 1) >>= putMVar closed . fromRight ""
+            withRawServer peer $ \port ->
+                withExchangeClient (newManager defaultManagerSettings) $ \client -> do
+                    request <- parseRequest ("http://127.0.0.1:" <> show port <> "/")
+                    pumping <- newEmptyMVar
+                    let detached =
+                            RelayResponder
+                                ( \_ _ body -> do
+                                    started <- newEmptyMVar
+                                    async (body (const pass) (putMVar started ())) >>= putMVar pumping
+                                    takeMVar started
+                                    putMVar returned ()
+                                )
+                                (\_ _ -> pass)
+                    void $ withUpstreamResultUsing Uncontrolled client (progressFloor defaultLimits) request StreamBody (const True) relayUnjudged detached
+                    Timeout.timeout 5_000_000 (takeMVar closed) `shouldReturn` Just ""
+                    void (takeMVar pumping >>= waitCatch)
         for_ [("reports to its caller", statusIsSuccessful), ("answers itself", const True)] $ \(way, accept) ->
             it ("keeps the upstream's connection for the next read when the refusal is one it " <> way) $ do
                 opened <- newIORef (0 :: Int)
