@@ -113,8 +113,8 @@ These streamed bodies use constant memory regardless of artifact size. Only the 
 progress floor (`limits.progressWindow`, `limits.minProgressBytes`), so a slow client never trips it.
 An upstream that falls below it aborts the stream, and the client sees an incomplete download.
 
-A download's first bytes go out at once. After them, Écluse gathers 32 KiB before each send, so the
-bytes of a slow upstream can wait for the ones that follow them.
+A download's first bytes go out at once. After them, Écluse gathers about 32 KiB before each send, so
+the bytes of a slow upstream can wait for the ones that follow them.
 
 Five deadlines bound a request and its upstream exchanges: the 60-second request timeout, the
 300-second download timeout, the serve-path cap 10 seconds under the request timeout, the progress

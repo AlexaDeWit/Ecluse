@@ -1931,8 +1931,8 @@ A send only counts the bytes it receives. Every pump writes with `byteString`, w
 of at most 8160 bytes into the buffer and hands a larger one to the sink whole, as Warp sends it on
 the serve path. The shipped pump first copies chunks under 32 KiB once to join them. The other two
 write each chunk as it came, so their 16384-byte and 65536-byte rows copy no body bytes. A CPU gap
-between the shipped rows and theirs is the price of that join, which the sends it saves repay in the
-load test.
+between the shipped rows and theirs is the price of that join. Its return, fewer socket sends, is
+outside these rows.
 
 The [comparison against main](#comparison-against-main) pairs rows by name, so it lists a row with
 no namesake under "Only in this run" or "Only on `main`" and compares no figure for it. The first

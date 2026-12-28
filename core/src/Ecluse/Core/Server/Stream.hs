@@ -54,7 +54,7 @@ data RelayResponder response = RelayResponder
 data UpstreamBody
     = -- | Stream the body, except for a bodiless @304@.
       StreamBody
-    | -- | Never read the upstream body, including for @HEAD@.
+    | -- | Answer without the upstream body, including for @HEAD@.
       NoBody
     deriving stock (Eq, Show)
 
@@ -131,7 +131,8 @@ exchange divert control client progress request body accept relay respond = do
     answerOrDivert upstream = do
         taken <- newIORef False
         -- Over HTTP/2 a responder can return while its pump still reads, or before the pump starts. The
-        -- first of the pump and the drain to ask for the body is therefore its only reader.
+        -- first of the pump and the drain to ask for the body is therefore its only reader. A pump that
+        -- comes second belongs to a stream already closed, so its client gets a reset, not a short body.
         let takingBody action = atomicModifyIORef' taken (True,) >>= (`unless` action)
         answered <- divert (responseStatus upstream) (responseHeaders upstream) >>= maybe (Right <$> answer takingBody upstream) (pure . Left)
         unless (statusIsSuccessful (responseStatus upstream)) $
