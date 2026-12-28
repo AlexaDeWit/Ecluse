@@ -16,13 +16,14 @@ case $((RUNNER_SLOT % 3)) in
   1) ORDER="old send new new send old old send new new send old" ;;
   2) ORDER="send new old old new send send new old old new send" ;;
 esac
+ORDER="${ORDER//old/$THIRD}"
 slot=0
 for arm in $ORDER; do slot=$((slot + 1)); run "$slot" "$arm" "$SCENARIOS"; done
 
 # How many poll and send calls each build makes, counted by the kernel over the whole machine.
 # The harness is the same build in every arm, so a difference is the proxy's.
 t=/sys/kernel/tracing/events/syscalls
-for arm in new old send; do
+for arm in new "$THIRD" send; do
   for c in ppoll sendto; do sudo sh -c "echo 'hist:keys=__syscall_nr' > $t/sys_enter_$c/trigger"; done
   run "trace-$arm" "$arm" npm/tarball-hot-path
   for c in ppoll sendto; do
