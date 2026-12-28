@@ -311,7 +311,7 @@ deleteCases store = describe "the handle's chunked delete" $ do
 
     it "deletes a denied version the store lists as unlisted, beside a published one" $ do
         statuses <- newIORef (Map.fromList [("1.0.0", CA.PackageVersionStatus_Published), ("1.1.0", CA.PackageVersionStatus_Unlisted)])
-        (halt, recorded) <- sweptOver store (statusPlane statuses pass)
+        (halt, recorded) <- sweptOver store (statusPlane statuses pass) pass
         halt `shouldBe` Nothing
         recResults recorded `shouldReturn` [SweepExamined, SweepExamined, SweepDeleted, SweepDeleted]
         readIORef statuses `shouldReturn` mempty
@@ -319,11 +319,19 @@ deleteCases store = describe "the handle's chunked delete" $ do
     it "keeps a version whose status changed after the sweep last read it" $ do
         statuses <- newIORef (one ("1.1.0", CA.PackageVersionStatus_Unlisted))
         let archived = one ("1.1.0", CA.PackageVersionStatus_Archived)
-        (halt, recorded) <- sweptOver store (statusPlane statuses (writeIORef statuses archived))
+        (halt, recorded) <- sweptOver store (statusPlane statuses (writeIORef statuses archived)) pass
         halt `shouldBe` Nothing
         recResults recorded `shouldReturn` [SweepExamined, SweepKept]
         recErrors recorded >>= (`shouldSatisfy` any (T.isInfixOf "MISMATCHED_STATUS"))
         readIORef statuses `shouldReturn` archived
+
+    it "keeps a version whose status changed between the listing that selected it and the check before the delete" $ do
+        statuses <- newIORef (one ("1.1.0", CA.PackageVersionStatus_Published))
+        let unlisted = one ("1.1.0", CA.PackageVersionStatus_Unlisted)
+        (halt, recorded) <- sweptOver store (statusPlane statuses pass) (writeIORef statuses unlisted)
+        halt `shouldBe` Nothing
+        recResults recorded `shouldReturn` [SweepExamined, SweepKept]
+        readIORef statuses `shouldReturn` unlisted
 
     it "splits 101 versions into a call of 100 and a call of 1, and reports one outcome each" $ do
         sizes <- newIORef []
@@ -350,13 +358,14 @@ deleteCases store = describe "the handle's chunked delete" $ do
         readIORef calls `shouldReturn` 1
         map snd outcomes `shouldBe` replicate 100 (VersionUncertain storeUnreachable) <> [VersionUnreached storeUnreachable]
 
-{- A repository that holds each version under a status, and refuses a delete the way AWS records it for
-the sibling call that takes the same condition: a version whose status differs fails with
-@MISMATCHED_STATUS@, and it takes the rest of its call with it as @SKIPPED@. AWS publishes both from the
-real service in @check_update_status_expected_status_mismatch_rejected.py@ and
-@check_update_package_version_status_invalid_target_rejected.py@, under @behavioral\/codeartifact@ of
-@https:\/\/github.com\/aws\/aws-emulator-evaluation-suite@. No check there gives @DeletePackageVersions@
-a condition, so that it answers alike is assumed. The action runs before each delete is judged. -}
+{- A repository that holds each version under a status. A delete that expects another status fails that
+version with @MISMATCHED_STATUS@ and the rest of its call with @SKIPPED@. This is assumed from what AWS
+records of @UpdatePackageVersionsStatus@, under @behavioral\/codeartifact@ of
+@https:\/\/github.com\/aws\/aws-emulator-evaluation-suite@: a lone version of another status fails with
+the first code (@check_update_status_expected_status_mismatch_rejected.py@), and a version refused for
+another cause leaves its siblings the second
+(@check_update_package_version_status_invalid_target_rejected.py@). No check there gives
+@DeletePackageVersions@ a condition. The action runs before each delete is judged. -}
 statusPlane :: IORef (Map Text CA.PackageVersionStatus) -> IO () -> ControlPlane
 statusPlane statuses beforeDelete =
     (reading listing)
@@ -379,13 +388,15 @@ refusedWith failed =
         & CAL.deletePackageVersionsResponse_failedVersions
         ?~ fromList [(raw, CA.newPackageVersionError & CAL.packageVersionError_errorCode ?~ CA.PackageVersionErrorCode' code) | (raw, code) <- failed]
 
--- One package swept through the real handle, under a rule that denies every version of it.
-sweptOver :: CodeArtifactStore -> ControlPlane -> IO (Maybe CycleHalt, RecordedSweep)
-sweptOver store plane = do
+-- One package swept through the real handle, under a rule that denies every version of it. The action
+-- runs once the versions are listed.
+sweptOver :: CodeArtifactStore -> ControlPlane -> IO () -> IO (Maybe CycleHalt, RecordedSweep)
+sweptOver store plane afterListing = do
     recorded <- recordingPorts Nothing
     counters <- newSweepState
     let swept = testMount ((handleOver store plane){readStoreManifest = \_ -> pure (Right (sampleManifest lodashName []))}) [denyRule] []
     listed <- either (fail . show) pure =<< enumerateVersions (handleOver store plane) lodashName
+    afterListing
     halt <- sweepPackageGroup testPacing (recPorts recorded) counters swept Nothing lodashName [(smStore swept, listed)]
     pure (halt, recorded)
 

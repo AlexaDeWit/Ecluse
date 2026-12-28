@@ -35,7 +35,7 @@ import Ecluse.Core.Package (PackageName, renderPackageName)
 import Ecluse.Core.Queue (noMirrorQueue)
 import Ecluse.Core.Registry.Maintenance (
     ConsentVerdict (ConsentWithheld),
-    StoredVersion (StoredVersion),
+    StoredVersion (storedVersion),
  )
 import Ecluse.Core.Registry.Maintenance.Upstream (noUpstreamMechanism)
 import Ecluse.Core.Registry.Sweep (sweepCycle)
@@ -278,9 +278,7 @@ cappedPacing :: SweepPacing
 cappedPacing = testPacing{swpDeletionCap = 1}
 
 held :: FakeStore -> IO [Version]
-held store = concatMap (map storedVersionOf) . Map.elems <$> readFakeContents store
-  where
-    storedVersionOf (StoredVersion v _ _) = v
+held store = concatMap (map storedVersion) . Map.elems <$> readFakeContents store
 
 generation :: Maybe DbEtag
 generation = Just (DbEtag "etag-1")

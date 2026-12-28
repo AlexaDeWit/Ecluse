@@ -323,8 +323,10 @@ establish a complete local version inventory.
 
 Before each backend batch, Dredger rechecks policy, consent, classification and both inventories.
 Each CodeArtifact request requires the status that the listing gave, `Published` or `Unlisted`, so a
-version whose status changed since then is kept for a later cycle. Revision changes during evidence collection defer
-the version. The API has no revision precondition, so this does not make deletion atomic.
+version whose status changed since then is kept for a later cycle. That is what AWS's API reference
+describes. No delete has been run against a real CodeArtifact. Revision changes during evidence
+collection defer the version. The API has no revision precondition, so this does not make deletion
+atomic.
 An uncertain call triggers fresh observation before at most one retry, with bounded backoff.
 The backend stops later batches after that fault. Confirmed results, uncertain outcomes and unsent
 versions remain distinct. Residual local versions make the cycle incomplete and remain eligible for later scans.
@@ -352,7 +354,8 @@ count. The process stays up on purpose: exiting would bring a pod restart, and t
 begin sweeping the same poisoned generation again.
 
 The halt credits the exact denial that reached the cap. A preview crossing inside a batch credits
-that same threshold item, even when later denials use other generations.
+that same threshold item, even when later denials use other generations. A CodeArtifact delete that
+covers both statuses charges one status and then the other, so it can credit another item.
 
 Investigate the generation that filled the cap. Then either restart the Dredger, or raise the cap
 deliberately and restart it.
