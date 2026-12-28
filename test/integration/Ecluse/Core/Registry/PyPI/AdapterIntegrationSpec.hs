@@ -236,6 +236,7 @@ sidecarSpec = describe "the metadata companion" $ do
             index <- getIndex app
             response <- getPath (sdistPath <> ".metadata") app
             statusOf response `shouldBe` 200
+            length (servedFiles index) `shouldBe` 2
             mapMaybe (textAtPath ["core-metadata", "sha256"]) (servedFiles index) `shouldBe` (hexSha256Of (LBS.toStrict (simpleBody response)) <$ servedFiles index)
             metadataDigest `shouldNotBe` sha256Digest
 

@@ -53,6 +53,7 @@
 # --- Unbounded body reads ----------------------------------------------------
 # The registry exchanges hold their own reads to the progress floor. Every other client must start
 # from the floored settings, or an upstream that stalls part way through a body holds its loop.
+# Tests, smoke checks and the measurement tools (Main) are exempt, because they end with their process.
 - functions:
     - {name: Ecluse.Core.Fault.Http.typedTlsManagerSettings, within: [Ecluse.Core.Registry.Progress, Ecluse.Composition.Maintenance, Ecluse.Composition.Upstream, Ecluse.Service.Internal, Ecluse.Core.Fault.HttpSpec, Ecluse.Core.Osv.CompileSpec], message: "A stalled body would hold this client for ever: start from 'flooredTlsManagerSettings'."}
     - {name: Network.HTTP.Client.TLS.tlsManagerSettings, within: [Ecluse.Core.Fault.Http, Ecluse.Core.Fault.HttpSpec, Ecluse.Runtime.Telemetry.TracingSpec, Ecluse.Core.VersionSmokeSpec, Ecluse.Core.Registry.CargoSmokeSpec, Ecluse.Core.Registry.NpmSmokeSpec, Ecluse.Core.Registry.PyPISmokeSpec, Ecluse.Core.Registry.RubyGemsSmokeSpec, Main], message: "A stalled body would hold this client for ever: start from 'flooredTlsManagerSettings'."}
