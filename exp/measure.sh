@@ -4,12 +4,11 @@ set -uo pipefail
 chmod +x bin/*
 export BENCH_LOAD_PASSES=loaded BENCH_LOAD_PROBE_RTT=0 BENCH_LOAD_UPSTREAM_LATENCY_MS=20
 run() { # run <label> <arm> <scenarios>
-  rm -f bench-load-results.md
   echo "@@ARM $1 $2"
   BENCH_LOAD_SCENARIOS="$3" BENCH_LOAD_PROXY_EXE="$PWD/bin/proxy-$2" \
     bash scripts/load-cgroup.sh enter bin/proxy-new +RTS -N3 -RTS > "harness-$1.log" 2>&1 || { echo "@@FAILED $1 $2"; tail -30 "harness-$1.log"; }
   # The tables alone: the at-a-glance rows and each scenario's metric rows.
-  grep -E '^\| \[|^### |^\| (proxy CPU-seconds|CPU 0 busy|allocation / attempt|harness cgroup|CPU throttled|success latency)' bench-load-results.md 2>/dev/null
+  grep -E '^\| \[|^### |^\| (proxy CPU-seconds|CPU 0 busy|allocation / attempt|harness cgroup|CPU throttled|success latency)' "harness-$1.log"
   echo "@@END $1"
 }
 case $((RUNNER_SLOT % 3)) in
