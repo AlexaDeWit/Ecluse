@@ -30,6 +30,7 @@ import Ecluse.Core.Security (
     LimitError (..),
     Limits (..),
     ProgressFloorError (..),
+    backgroundFloor,
     boundedRead,
     checkVersionCountOf,
     defaultLimits,
@@ -98,6 +99,9 @@ progressFloorSpec = describe "mkProgressFloor" $ do
 
     it "gives a streamed file 300 seconds in all, and every other request 60" $
         (downloadTimeoutSeconds, requestTimeoutSeconds) `shouldBe` (300, 60)
+
+    it "holds a client outside the registry protocols to 1 MiB in 30 seconds, which outlasts an SQS long poll" $
+        (floorWindowMicros backgroundFloor, floorMinBytes backgroundFloor) `shouldBe` (30_000_000, 1024 * 1024)
 
     it "ships 1 MiB per 10-second window under the 50-second serve-path cap by default" $
         parts (progressFloor defaultLimits) `shouldBe` (10_000_000, 1048576, 50_000_000)

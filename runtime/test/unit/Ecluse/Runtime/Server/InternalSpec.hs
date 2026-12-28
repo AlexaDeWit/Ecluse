@@ -30,8 +30,8 @@ import Ecluse.Core.Server.Admission (newServeAdmissionTuned, withOverflow, withS
 import Ecluse.Core.Server.Admission.Overflow (newOverflowTuned)
 import Ecluse.Core.Server.Context (ServeRuntime)
 import Ecluse.Core.Server.Pipeline.Shared (shedMessage, shedStatus, withMetadataAdmission)
-import Ecluse.Runtime.Server.Internal (logOverrun, mkServerConfig, serverMiddleware)
-import Ecluse.Runtime.Server.Middleware (Overrun (Overrun))
+import Ecluse.Runtime.Server.Internal (logOverrun, mkServerConfig, servedLimits, serverMiddleware)
+import Ecluse.Runtime.Server.Middleware (Overrun (Overrun), RequestLimits (rlDownload, rlRequest))
 import Ecluse.Runtime.Telemetry (telemetryDisabled)
 import Ecluse.Runtime.Test.Server (withProductionListener)
 import Ecluse.Runtime.Test.Support (newTestEnvLogging)
@@ -44,6 +44,9 @@ import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
 
 spec :: Spec
 spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp connection lifetime" $ do
+    it "serves a download under the longer limit, and every other request under the shorter" $
+        (rlRequest servedLimits, rlDownload servedLimits) `shouldBe` (60, 300)
+
     for_ ["HTTP/1.0", "HTTP/1.1"] $ \version ->
         for_ [methodGet, methodHead] $ \method ->
             it ("reuses one connection for two complete past-cap 503 responses with " <> B8.unpack version <> " " <> B8.unpack method) $

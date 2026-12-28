@@ -10,6 +10,7 @@ import GHC.Clock (getMonotonicTime)
 import OpenTelemetry.Attributes (Attributes, emptyAttributes)
 import OpenTelemetry.Metric.Core (ObservableResult (ObservableResult))
 import Test.Hspec
+import UnliftIO.Concurrent (threadDelay)
 
 import Ecluse.Core.Ecosystem (Ecosystem (Npm, PyPI))
 import Ecluse.Core.Telemetry.Metrics (
@@ -23,7 +24,7 @@ import Ecluse.Core.Telemetry.Metrics (
     Cause (Connection, Decode, Timeout),
     CredentialResult (RefreshFailed, Refreshed),
     Decision (Admit, Deny, Unavailable),
-    Label (LCacheResult, LCacheStore, LEcosystem, LProvider, LRequestKind, LRequestStatus, LServerAddress),
+    Label (LAdvisoryCompileResult, LAdvisoryDropCause, LCacheResult, LCacheStore, LEcosystem, LProvider, LRequestKind, LRequestStatus, LServerAddress),
     MirrorResult (Failed, Published),
     Provider (ProviderCodeArtifact, ProviderRegistry, ProviderVerdaccio),
     ReasonClass (ReasonMissingIntegrity, ReasonPolicy),
@@ -207,20 +208,25 @@ spec = describe "Ecluse.Telemetry.Instruments" $ do
         reportAdvisorySourceAge PyPI (pure (Just (UTCTime (fromGregorian 2999 1 1) 0))) (capture reported)
         readIORef reported `shouldReturn` [(0, metricAttributes [LEcosystem PyPI])]
 
-    it "binds the compile port to one ecosystem, and stays total for a name outside the closed enum" $ do
-        m <- newMetrics telemetryDisabled
-        -- 'Nothing' is a compile of an ecosystem the enum does not carry, so the port has no
-        -- bounded label to record under and every field must still be total.
-        for_ [advisoryCompileMetricsPortOf m (Just Npm), advisoryCompileMetricsPortOf m Nothing] $ \port -> do
-            acmpCompileAccepted port 10
-            acmpCompileDropped port DropOversize 1
-            acmpCompileRun port CompileCompleted
-        pure () :: Expectation
+    it "records a compile under the ecosystem its port is bound to, and nothing for one outside the closed enum" $
+        withTestTelemetry $ \telemetry meterEnv -> do
+            m <- newMetrics telemetry
+            for_ [Just Npm, Just PyPI, Nothing] $ \ecosystem -> do
+                let port = advisoryCompileMetricsPortOf m ecosystem
+                    count = if ecosystem == Just PyPI then 20 else 10
+                acmpCompileAccepted port count
+                acmpCompileDropped port DropOversize 3
+                acmpCompileRun port CompileCompleted
+            let under ecosystem labels = metricAttributes (LEcosystem ecosystem : labels)
+            sumPoints "ecluse.advisory.compile.accepted" meterEnv >>= (`shouldMatchList` [(under Npm [], 10), (under PyPI [], 20)])
+            sumPoints "ecluse.advisory.compile.dropped" meterEnv >>= (`shouldMatchList` [(under eco [LAdvisoryDropCause DropOversize], 3) | eco <- [Npm, PyPI]])
+            sumPoints "ecluse.advisory.compile.runs" meterEnv >>= (`shouldMatchList` [(under eco [LAdvisoryCompileResult CompileCompleted], 1) | eco <- [Npm, PyPI]])
 
-    it "times an action on the monotonic clock, never returning a negative duration" $ do
-        (value, seconds) <- timedSeconds (pure (42 :: Int))
+    it "times an action in seconds on the monotonic clock" $ do
+        (value, seconds) <- timedSeconds (threadDelay 50_000 $> (42 :: Int))
         value `shouldBe` 42
-        seconds `shouldSatisfy` (>= 0)
+        -- Milliseconds would read 50 or more, and no runner sleeps that long over a 50 ms delay.
+        seconds `shouldSatisfy` (\elapsed -> elapsed >= 0.05 && elapsed < 30)
 
 admissionMetricsSpec :: Spec
 admissionMetricsSpec = describe "enabled admission observations" $ do

@@ -26,13 +26,14 @@ import Ecluse.Core.Ecosystem (Ecosystem (Npm))
 import Ecluse.Core.Fault (TransportCause (TransportUnreachable), transportFault)
 import Ecluse.Core.Queue (noMirrorQueue)
 import Ecluse.Core.Registry.Maintenance.Upstream (noUpstreamMechanism)
+import Ecluse.Core.Worker (Liveness (Liveness))
 import Ecluse.Cve.Sync (CveSyncHandle (csClock, csEnv, csReady), cveSyncTasks)
 import Ecluse.Proxy (runProxy)
 import Ecluse.Runtime.Cve.Sync.Internal (CveFetch (..), OsvDbFetchFault (OsvDbTransport), SyncEnv (..), SyncSchedule (SyncSchedule))
 import Ecluse.Runtime.Env (envMetrics)
 import Ecluse.Runtime.Telemetry (telemetryDisabled)
 import Ecluse.Runtime.Test.Cve (fetchServingAt, headOnlyFetch)
-import Ecluse.Service (ServiceRuntime (svcEnv, svcSyncTasks), mountBindingFor, withServiceRuntime)
+import Ecluse.Service (ServiceRuntime (svcCheckLive, svcEnv, svcSyncTasks), mountBindingFor, withServiceRuntime)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Log (captureJsonLog)
 import Ecluse.Test.Osv (mkDbWithWrongEpoch, mkMinimalValidDbWithMeta)
@@ -41,7 +42,21 @@ import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Wai (freePort)
 
 spec :: Spec
-spec = describe "runProxy advisory startup lifecycle" $
+spec = advisoryStartupSpec >> livenessSpec
+
+livenessSpec :: Spec
+livenessSpec =
+    it "answers /livez from the runtime's own check, so a stalled mirror queue fails the probe" $ do
+        port <- freePort
+        manager <- newManager defaultManagerSettings
+        void $ captureJsonLog $ \logEnv ->
+            withProxyRuntime logEnv port mempty $ \runtime ->
+                withAsync (runProxy runtime{svcCheckLive = pure (Liveness False Nothing)}) $ \proxy -> do
+                    link proxy
+                    pollUntil 200 25_000 isJust (proxyStatus manager port "/livez") `shouldReturn` Just 503
+
+advisoryStartupSpec :: Spec
+advisoryStartupSpec = describe "runProxy advisory startup lifecycle" $
     for_ ["unavailable S3", "missing object", "rejected artifact"] $ \failure ->
         it ("keeps the listener alive through " <> failure <> " and recovers without restart") $
             withSystemTempDirectory "proxy-startup" $ \dir -> do
