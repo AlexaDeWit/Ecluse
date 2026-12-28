@@ -7,16 +7,17 @@ module Ecluse.BenchLoad.ExpProbe (runExpProbe, runExpSizes) where
 
 import Control.Concurrent (forkIO, threadDelay)
 import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as LBS
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Streaming.Network (bindRandomPortTCP)
 import GHC.Clock (getMonotonicTime)
 import GHC.Stats (GCDetails (gcdetails_large_objects_bytes, gcdetails_live_bytes, gcdetails_mem_in_use_bytes), RTSStats (gc), getRTSStats)
-import Network.HTTP.Client (brRead, defaultManagerSettings, managerConnCount, managerRawConnection, managerResponseTimeout, newManager, parseRequest, rawConnectionModifySocketSize, responseBody, responseHeaders, responseStatus, responseTimeoutNone, withResponse)
+import Network.HTTP.Client (Manager, brRead, defaultManagerSettings, managerConnCount, managerRawConnection, managerResponseTimeout, newManager, parseRequest, rawConnectionModifySocketSize, responseBody, responseHeaders, responseStatus, responseTimeoutNone, withResponse)
 import Network.HTTP.Types (hContentLength, status200, statusCode)
 import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), Socket, SocketOption (RecvBuffer), SocketType (Stream), accept, close, connect, defaultProtocol, setSocketOption, socket, tupleToHostAddress)
 import Network.Socket.ByteString (recv, sendAll)
-import Network.Wai (Application, responseStream)
+import Network.Wai (Application, responseLBS, responseStream)
 import Network.Wai.Handler.Warp (testWithApplication)
 import System.Mem (performMajorGC)
 import UnliftIO (bracket, tryAny)
@@ -145,6 +146,13 @@ highest = foldl' max 0
 runExpSizes :: [String] -> IO ()
 runExpSizes urls = do
     manager <- newManager typedTlsManagerSettings
+    -- The load test's own artifact stub, plain, as the nightly runs dial it.
+    testWithApplication (pure (\_ respond -> respond (responseLBS status200 [] (LBS.replicate 363520 0x61)))) $ \port ->
+        readSizes manager ["http://127.0.0.1:" <> show port <> "/"]
+    readSizes manager urls
+
+readSizes :: Manager -> [String] -> IO ()
+readSizes manager urls =
     for_ urls $ \url -> for_ ["fresh", "reused" :: Text] $ \connection -> do
         request <- parseRequest url
         outcome <- tryAny $ withResponse request manager $ \response -> do
