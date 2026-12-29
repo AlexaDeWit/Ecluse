@@ -37,7 +37,7 @@ compactSpecOf document = do
         text = orElse (nativeString "") (fmap nativeString . yamlText)
         nullable = orElse MNil nullableValue
         listed = orElse (MArray []) stringList
-    name <- field "name" >>= yamlText
+    name <- field "name" >>= yamlNativeText
     version <- field "version" >>= versionValue
     schema <- field "specification_version" >>= yamlText >>= maybeToRight (ParseError "invalid gem specification version") . schemaNumber
     requiredRuby <- field "required_ruby_version" >>= requirementValue
@@ -102,7 +102,7 @@ anyVersion = MUserMarshal "Gem::Requirement" (MArray [MArray [MArray [nativeStri
 
 versionValue :: YamlValue -> Either ParseError MarshalValue
 versionValue value = do
-    raw <- yamlMapping value >>= yamlField "version" >>= yamlText
+    raw <- yamlMapping value >>= yamlField "version" >>= yamlNativeText
     pure (MUserMarshal "Gem::Version" (MArray [nativeString raw]))
 
 requirementValue :: YamlValue -> Either ParseError MarshalValue
@@ -118,7 +118,8 @@ requirementValue value = do
 dependencyValue :: YamlValue -> Either ParseError MarshalValue
 dependencyValue value = do
     fields <- yamlMapping value
-    name <- yamlField "name" fields >>= yamlText
+    name <- yamlField "name" fields >>= yamlNativeText
+    unless (maybe True isYamlNull (Map.lookup "version_requirement" fields)) (Left (ParseError "unsupported Gem::Dependency YAML field"))
     -- Gems built before RubyGems 1.4 state the requirement under its older name alone.
     wanted <- maybe (yamlField "version_requirements" fields) Right (Map.lookup "requirement" fields) >>= requirementValue
     kind <- maybe (Right "runtime") yamlText (Map.lookup "type" fields)

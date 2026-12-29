@@ -138,7 +138,7 @@ verifyChecksums :: ByteString -> ByteString -> YamlValue -> Either ParseError ()
 verifyChecksums metadataBytes dataBytes value = do
     plainMapping value
     algorithms <- yamlMapping value
-    -- RubyGems 2 wrote SHA1 and SHA512. The index states a SHA-256 of the whole archive, and 'checkGemArchive' holds it.
+    -- RubyGems 2 wrote SHA1 and SHA512. A mirrored gem is also held to the public SHA-256 of the whole archive, in 'checkGemArchive'.
     when (Map.null algorithms) (parseRefusal "missing or unsupported gem checksum algorithm")
     for_ (Map.toList algorithms) $ \(algorithm, entries) -> do
         plainMapping entries

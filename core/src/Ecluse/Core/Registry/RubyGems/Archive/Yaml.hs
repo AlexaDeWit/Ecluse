@@ -249,6 +249,8 @@ psychNumber signed = integer || float
             Just (leading, others) -> digit leading && T.all (\c -> digit c || separated c) others
             Nothing -> False
         Nothing -> False
+    -- Unlike the other two bases, octal needs no digit among its separators.
+    octal = maybe False (\rest -> not (T.null rest) && T.all (\c -> c `elem` ['0' .. '7'] || separated c) rest) (T.stripPrefix "0" text)
     decimal = case T.uncons text of
         Just ('0', rest) -> T.null rest
         Just (leading, rest) -> leading `elem` ['1' .. '9'] && grouped (T.unpack rest)
@@ -258,7 +260,7 @@ psychNumber signed = integer || float
         c : cs | isDigit c -> grouped cs
         c : d : cs | separated c && isDigit d -> grouped cs
         _ -> False
-    integer = radix "0b" (`elem` ['0', '1']) || radix "0x" isHexDigit || radix "0" (`elem` ['0' .. '7']) || decimal
+    integer = radix "0b" (`elem` ['0', '1']) || radix "0x" isHexDigit || octal || decimal
     float = case T.breakOn "." text of
         (whole, point)
             | Just after <- T.stripPrefix "." point ->

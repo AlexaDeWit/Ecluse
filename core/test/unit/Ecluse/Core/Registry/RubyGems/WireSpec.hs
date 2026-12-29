@@ -50,7 +50,7 @@ spec = describe "RubyGems compact info rows" $ do
         parsed <- expectRight (decodeInfoRow name (RecordEntry 1) ("1.0 |checksum:" <> digest <> ",created_at:not-a-time"))
         grPublishedAt parsed `shouldBe` Nothing
         Map.lookup "created_at" (grExtras parsed) `shouldBe` Just "not-a-time"
-    for_ ["1.0 |checksum:bad", "1.0 |checksum:" <> digest <> ",checksum:" <> digest, "1.0 child:bogus|checksum:" <> digest, "1.0-|checksum:" <> digest, "1.0-a/b |checksum:" <> digest, "x-java |checksum:" <> digest] $ \bytes ->
+    for_ ["1.0 |checksum:bad", "1.0 |checksum:" <> digest <> ",checksum:" <> digest, "1.0 child:bogus|checksum:" <> digest, "1.0- |checksum:" <> digest, "1.0-a/b |checksum:" <> digest, "x-java |checksum:" <> digest] $ \bytes ->
         it ("refuses malformed data " <> show bytes) $ do
             name <- expectRight (projectName "rack")
             decodeInfoRow name (RecordEntry 1) bytes `shouldSatisfy` \case Left (GemRowMalformed _) -> True; _ -> False

@@ -289,7 +289,7 @@ Clients still download that version through Écluse, but the mirror holds no cop
 Archives that `gem build` writes carry none of them.
 
 Mirroring copies every supported platform artifact of an admitted raw version, after checking the specification inside each archive against its public `/info` row.
-Écluse reads the layouts of older RubyGems releases too. A gem built before RubyGems 2.0 holds no checksums of its own, and one from RubyGems 2 holds SHA-1 and SHA-512, which Écluse verifies. The public SHA-256 of the whole archive covers every gem. Whether CodeArtifact accepts a gem without checksums is untested.
+Écluse reads the layouts of older RubyGems releases too. A gem built before RubyGems 2.0 holds no checksums of its own, and one from RubyGems 2 holds SHA-1 and SHA-512, which Écluse verifies. Écluse holds every gem it mirrors to the public SHA-256 of the whole archive. A gem you publish yourself has no public SHA-256, so one without checksums is taken as sent. Whether CodeArtifact accepts a gem without checksums is untested.
 The worker verifies exact archives and native identities without executing Ruby, constructing YAML objects, or extracting files to disk.
 Target publication timestamps do not replace the original public age.
 The target's current inventory and verified digests prove completion. A duplicate upload response or version name does not.

@@ -58,9 +58,9 @@ spec = describe "native gem metadata schema" $ do
         let requirement kind extra = "!ruby/object:Gem::" <> kind <> " {" <> extra <> "requirements: [[! '>=', !ruby/object:Gem::Version {version: ! '1.2.3', segments: [1, 2], hash: 7}]]}"
             older = foldl' (\bytes (needle, replacement) -> replace needle replacement bytes) metadata
         for_
-            [ older [("name: owned", "name: ! 'owned'"), ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: ! 'child', type: ':runtime', prerelease: false, requirement: " <> requirement "Requirement" "none: false, " <> "}]")]
+            [ older [("name: owned", "name: ! 'owned'"), ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: ! 'child', type: ! ':runtime', prerelease: false, requirement: " <> requirement "Requirement" "none: false, " <> "}]")]
             , older [("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, version_requirement: ~, version_requirements: " <> requirement "Version::Requirement" "version: ~, " <> "}]")]
-            , older [("name: owned", "name: !binary |-\n  b3duZWQ="), ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, type: runtime, version_requirements: " <> requirement "Requirement" "" <> "}]")]
+            , older [("name: owned", "name: !binary |-\n  b3duZWQ="), ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, type: ! ':runtime', version_requirements: " <> requirement "Requirement" "" <> "}]")]
             ]
             $ \bytes -> do
                 parsed <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight . (>>= parseGemMetadata)
@@ -78,7 +78,7 @@ spec = describe "native gem metadata schema" $ do
             parsed <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight . (>>= parseGemMetadata)
             specificationRequiredRubyGems (metadataSpecification parsed) `shouldBe` (">= 0" :| [])
     it "refuses identity scalars Psych would load as nil, a Boolean or a number" $
-        for_ [replace "{version: '1.0'}" "{version: 1.0}" metadata, replace "name: owned" "name: 010" metadata, replace "name: owned" "name: Yes" metadata, replace "name: owned" "name: ~" metadata, replace "name: owned" "name: !!float 1" metadata, replace "name: owned" "name: ! '010'" metadata, replace "name: owned" "name: ! 'yes'" metadata, replace "name: owned" "name: ! '~'" metadata, replace "{version: '1.0'}" "{version: ! '1.10'}" metadata] $ \bytes -> do
+        for_ [replace "{version: '1.0'}" "{version: 1.0}" metadata, replace "name: owned" "name: 010" metadata, replace "name: owned" "name: Yes" metadata, replace "name: owned" "name: ~" metadata, replace "name: owned" "name: !!float 1" metadata, replace "name: owned" "name: ! '010'" metadata, replace "name: owned" "name: 0_" metadata, replace "name: owned" "name: ! 'yes'" metadata, replace "name: owned" "name: ! '~'" metadata, replace "{version: '1.0'}" "{version: ! '1.10'}" metadata] $ \bytes -> do
             raw <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight
             parseGemMetadata raw `shouldBe` Left (ParseError "YAML scalar does not load as a native string")
   where
