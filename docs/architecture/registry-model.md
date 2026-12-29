@@ -629,7 +629,7 @@ Selected compact specifications and archives use exact native coordinates.
 The [operator protocol reference](https://ecluse-proxy.com/docs/protocol-support/#rubygems) owns the route and client contract.
 
 Raw version identity differs from native version ordering. Platforms identify separate physical artifacts of the same raw version.
-A conflicting coordinate quarantines its version. Selected reads still scan through EOF and enforce counts before selection.
+A malformed row or a conflicting coordinate quarantines its version. A well-formed row for an artifact Écluse does not serve drops alone, as older native clients skip it. Selected reads still scan through EOF and enforce counts before selection.
 Full and selected reads count every nonblank row before projection against the version count, including malformed or skipped rows.
 
 RubyGems supplies no supported deprecation flag or scope. Native builds are normal installation behaviour.

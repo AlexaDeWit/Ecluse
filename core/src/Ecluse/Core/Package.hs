@@ -307,6 +307,7 @@ droppedEveryEntry info = null (infoVersions info) && any (dropsVersion . invalid
     dropsVersion = \case
         InvalidVersionManifest -> True
         InvalidIndexFile -> True
+        UnsupportedArtifact -> True
         InvalidDistTag -> False
         InvalidPublishTime -> False
         InvalidVersionListing -> False

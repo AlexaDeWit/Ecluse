@@ -88,6 +88,8 @@ data InvalidEntryKind
       InvalidIndexFile
     | -- | A versions-listing entry that was not a usable version string.
       InvalidVersionListing
+    | -- | A well-formed entry for an artifact this build does not serve. It is keyed by its raw version.
+      UnsupportedArtifact
     deriving stock (Eq, Ord, Show)
 
 {- | The operator-facing label for a drop kind. It is the bucket key an operator filters on, so
@@ -100,6 +102,7 @@ renderInvalidEntryKind = \case
     InvalidPublishTime -> "publish-time"
     InvalidIndexFile -> "index-file"
     InvalidVersionListing -> "version-listing"
+    UnsupportedArtifact -> "unsupported-artifact"
 
 {- | How many entries dropped under each kind's label. Only the kinds actually seen appear, so
 a document's drop profile carries no bucket its ecosystem has no entries for.
