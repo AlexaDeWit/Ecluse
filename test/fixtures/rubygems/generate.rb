@@ -206,6 +206,20 @@ legacy_dependencies[9] = Marshal.load(Marshal.dump(fields[9])).map do |dependenc
   dependency
 end
 capture_legacy.call('spec-version-requirements', legacy_dependencies)
+# rubygems.org serves these for gems that RubyGems before 3 built. Field 10 is rubyforge_project and 15 is has_rdoc.
+null_fields = fields.dup
+null_fields[7] = nil
+null_fields[10] = nil
+null_fields[11] = [nil, 'owned@example.test']
+null_fields[15] = nil
+capture_legacy.call('spec-null-fields', null_fields)
+old_dependencies = fields.dup
+old_dependencies[9] = Marshal.load(Marshal.dump(fields[9])).first(1).map do |dependency|
+  %i[@requirement @type @prerelease].each { |name| dependency.remove_instance_variable(name) if dependency.instance_variable_defined?(name) }
+  dependency.instance_variable_set(:@version_requirement, nil)
+  dependency
+end
+capture_legacy.call('spec-untyped-dependency', old_dependencies)
 File.write(File.join(root, 'legacy.json'), JSON.pretty_generate({ruby: RUBY_VERSION, rubygems: Gem::VERSION, layouts: legacy}) + "\n")
 require 'psych'
 shared = ['owned', 'native']

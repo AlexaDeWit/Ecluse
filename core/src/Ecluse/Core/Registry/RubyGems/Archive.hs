@@ -19,18 +19,17 @@ module Ecluse.Core.Registry.RubyGems.Archive (
 ) where
 
 import Conduit
-import Control.Monad.Except (throwError)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BSL
+import Data.List (lookup)
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Data.Text qualified as T
 import Text.Libyaml qualified as Y
 import Text.Show (showString, shows, showsPrec)
 import UnliftIO.Exception (evaluate)
 
 import Ecluse.Core.Package (PackageName)
-import Ecluse.Core.Package.Hash (HashAlg (SHA512), computeDigest, hexDigestText, sha256Hex)
+import Ecluse.Core.Package.Hash (HashAlg (SHA1, SHA256, SHA512), computeDigest, hexDigestText, sha256Hex)
 import Ecluse.Core.Registry (ParseError (..), parseRefusal)
 import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (GzipMembers), inflateBounded, withInflatedChunks)
 import Ecluse.Core.Registry.Archive.Tar (TarMember (..), TarScan, scanTar, sourceReader, tarContents, tarMembers, tarRawNames)
@@ -61,12 +60,13 @@ inspectGemArchive limits charge bytes
     | BS.length bytes > maxMirrorArtifactBytes limits = pure (parseRefusal "gem archive exceeds its byte bound")
     | otherwise = runExceptT $ do
         (!rawNames, (metadataGzip, dataGzip, checksumsGzip)) <- ExceptT (envelopeMembers limits charge bytes)
-        let pay extra = charge (BS.length bytes + BS.length metadataGzip + BS.length dataGzip + BS.length checksumsGzip + extra)
+        let pay extra = charge (BS.length bytes + BS.length metadataGzip + BS.length dataGzip + maybe 0 BS.length checksumsGzip + extra)
         (raw, sums) <- ExceptT (inflateMembers limits pay metadataGzip checksumsGzip)
-        let nativePay extra = pay (128 * (BS.length raw + BS.length sums) + extra)
+        let inflated = BS.length raw + maybe 0 BS.length sums
+            nativePay extra = pay (128 * inflated + extra)
         metadata <- ExceptT (decodeMembers limits nativePay metadataGzip dataGzip raw sums)
-        inventory <- ExceptT (dataInventory limits nativePay (BS.length raw + BS.length sums) dataGzip)
-        unless (inventory == Set.fromList (metadataFiles metadata)) (throwError (ParseError "gem data inventory disagrees with metadata files"))
+        -- RubyGems installs a gem whose metadata lists other files than it packs, and old gems list their tests apart.
+        inventory <- ExceptT (dataInventory limits nativePay inflated dataGzip)
         digest <- evaluate (sha256Hex bytes)
         evaluate (GemArchive bytes metadata inventory digest rawNames)
 
@@ -93,35 +93,38 @@ derivedCompactSpec limits pay metadataGzip = runExceptT $ do
     -- One request builds this, so it takes less than the worker does. A gem of thousands of files has about 1 MiB.
     bound = min (maxMetadataBytes limits) (8 * 1024 * 1024)
 
--- Whether every outer member kept its raw name, then the metadata, data and checksum members, each still compressed.
-envelopeMembers :: Limits -> (Int -> IO ()) -> ByteString -> IO (Either ParseError (Bool, (ByteString, ByteString, ByteString)))
+-- Whether every outer member kept its raw name, then the metadata, data and any checksum members, each still compressed.
+envelopeMembers :: Limits -> (Int -> IO ()) -> ByteString -> IO (Either ParseError (Bool, (ByteString, ByteString, Maybe ByteString)))
 envelopeMembers limits charge bytes = (>>= \scan -> (tarRawNames scan,) <$> envelope scan) <$> scanTar limits{maxMetadataBytes = maxMirrorArtifactBytes limits} charge (\parts -> Right (parts `elem` [["metadata.gz"], ["data.tar.gz"], ["checksums.yaml.gz"]])) (\consume -> consume (yield bytes))
 
-envelope :: TarScan -> Either ParseError (ByteString, ByteString, ByteString)
+envelope :: TarScan -> Either ParseError (ByteString, ByteString, Maybe ByteString)
 envelope scan = do
     let members = tarMembers scan
-        mandatory = ["metadata.gz", "data.tar.gz", "checksums.yaml.gz"]
-        allowed = mandatory <> map (<> ".sig") mandatory
+        mandatory = ["metadata.gz", "data.tar.gz"]
+        native = "checksums.yaml.gz" : mandatory
+        allowed = native <> map (<> ".sig") native
     unless (all (`elem` allowed) (Map.keys members) && all (== Regular) (Map.elems members)) (parseRefusal "unsupported gem envelope member")
     traverse_ (\name -> unless (Map.member name members) (parseRefusal "missing required gem envelope member")) mandatory
     let content name = maybeToRight (ParseError "missing gem member payload") (Map.lookup name (tarContents scan))
-    (,,) <$> content "metadata.gz" <*> content "data.tar.gz" <*> content "checksums.yaml.gz"
+    -- RubyGems before 2.0 wrote no checksums.
+    checksums <- traverse (const (content "checksums.yaml.gz")) (Map.lookup "checksums.yaml.gz" members)
+    (,,checksums) <$> content "metadata.gz" <*> content "data.tar.gz"
 
 -- Inflate both small members, the checksums charged on top of the inflated metadata. Both always run.
-inflateMembers :: Limits -> (Int -> IO ()) -> ByteString -> ByteString -> IO (Either ParseError (ByteString, ByteString))
+inflateMembers :: Limits -> (Int -> IO ()) -> ByteString -> Maybe ByteString -> IO (Either ParseError (ByteString, Maybe ByteString))
 inflateMembers limits pay metadataGzip checksumsGzip = do
     metadataBytes <- inflate pay metadataGzip
-    checksumBytes <- inflate (\extra -> pay (either (const 0) ((3 *) . BS.length) metadataBytes + extra)) checksumsGzip
-    pure ((,) <$> metadataBytes <*> checksumBytes)
+    checksumBytes <- traverse (inflate (\extra -> pay (either (const 0) ((3 *) . BS.length) metadataBytes + extra))) checksumsGzip
+    pure ((,) <$> metadataBytes <*> sequence checksumBytes)
   where
     inflate = inflateBounded (GzipMembers 1) "gem compressed metadata exceeds its inflated byte bound" (maxMetadataBytes limits)
 
 -- Decode both YAML documents, then the metadata schema ahead of the member checksums.
-decodeMembers :: Limits -> (Int -> IO ()) -> ByteString -> ByteString -> ByteString -> ByteString -> IO (Either ParseError GemMetadata)
+decodeMembers :: Limits -> (Int -> IO ()) -> ByteString -> ByteString -> ByteString -> Maybe ByteString -> IO (Either ParseError GemMetadata)
 decodeMembers limits nativePay metadataGzip dataGzip raw sums = do
     parsed <- decodeYaml limits nativePay raw
-    checksums <- decodeYaml limits nativePay sums
-    pure ((parsed >>= parseGemMetadata) <* (checksums >>= verifyChecksums metadataGzip dataGzip))
+    checksums <- traverse (decodeYaml limits nativePay) sums
+    pure ((parsed >>= parseGemMetadata) <* traverse_ (>>= verifyChecksums metadataGzip dataGzip) checksums)
 
 -- The inner data tar's non-directory members, within what the decoded metadata left of the artifact bound.
 dataInventory :: Limits -> (Int -> IO ()) -> Int -> ByteString -> IO (Either ParseError (Set Text))
@@ -135,16 +138,18 @@ verifyChecksums :: ByteString -> ByteString -> YamlValue -> Either ParseError ()
 verifyChecksums metadataBytes dataBytes value = do
     plainMapping value
     algorithms <- yamlMapping value
-    unless (Map.member "SHA256" algorithms && all (`elem` ["SHA256", "SHA512"]) (Map.keys algorithms)) (parseRefusal "missing or unsupported gem checksum algorithm")
+    -- RubyGems 2 wrote SHA1 and SHA512. The index states a SHA-256 of the whole archive, and 'checkGemArchive' holds it.
+    when (Map.null algorithms) (parseRefusal "missing or unsupported gem checksum algorithm")
     for_ (Map.toList algorithms) $ \(algorithm, entries) -> do
         plainMapping entries
         digests <- yamlMapping entries
         unless (Map.keys digests == ["data.tar.gz", "metadata.gz"]) (parseRefusal "gem checksum member inventory disagrees")
         for_ [("metadata.gz", metadataBytes), ("data.tar.gz", dataBytes)] $ \(name, bytes) -> do
             expected <- yamlField name digests >>= yamlText
-            digest <- maybeToRight (ParseError "SHA512 computation is unavailable") (computeDigest SHA512)
-            let actual = if algorithm == "SHA256" then sha256Hex bytes else hexDigestText (digest (BSL.fromStrict bytes))
-            unless (T.toLower expected == actual) (parseRefusal "gem member checksum disagrees")
+            digest <- maybeToRight (ParseError "missing or unsupported gem checksum algorithm") (lookup algorithm native >>= computeDigest)
+            unless (T.toLower expected == hexDigestText (digest (BSL.fromStrict bytes))) (parseRefusal "gem member checksum disagrees")
+  where
+    native = [("SHA1", SHA1), ("SHA256", SHA256), ("SHA512", SHA512)]
 
 plainMapping :: YamlValue -> Either ParseError ()
 plainMapping value = unless (yamlTag value `elem` [Y.NoTag, Y.MapTag]) (parseRefusal "gem checksum mapping has an unsupported native tag")

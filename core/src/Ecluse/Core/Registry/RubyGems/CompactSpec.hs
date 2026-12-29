@@ -64,11 +64,11 @@ decodeGemSpecification limits bytes = do
     normalised <- normaliseLayout inner
     case normalised of
         MArray [rubyGems, MInteger _, name, version, date, summary, ruby, gems, original, dependencies, rubyforge, email, authors, description, homepage, rdoc, platform, licences, metadata] -> do
-            traverse_ scalar [rubyGems, summary, original, rubyforge]
-            traverse_ nullable [email, description, homepage]
+            traverse_ scalar [rubyGems, summary, original]
+            traverse_ nullable [email, description, homepage, rubyforge]
             stringArray authors
             stringArray licences
-            case rdoc of MBool _ -> Right (); _ -> parseRefusal "invalid specification documentation flag"
+            case rdoc of MBool _ -> Right (); MNil -> Right (); _ -> parseRefusal "invalid specification documentation flag"
             case stripInstanceVariables date of
                 MUserDefined "Time" raw | BS.length raw >= 8 && BS.length raw <= 122 -> Right ()
                 MUserMarshal "Date" (MArray values) | length values == 6 -> traverse_ dateNumber values
@@ -78,7 +78,7 @@ decodeGemSpecification limits bytes = do
             checkedPlatform <- nativePlatform original
             void (nativePlatform platform)
             requiredRuby <- requirement ruby
-            requiredGems <- requirement gems
+            requiredGems <- case stripInstanceVariables gems of MNil -> Right (">= 0" :| []); stated -> requirement stated
             runtime <- array dependencies >>= traverse dependency
             extras <- textMap metadata
             pure (GemSpecification checkedName checkedVersion checkedPlatform (catMaybes runtime) requiredRuby requiredGems extras)
@@ -88,8 +88,9 @@ decodeGemSpecification limits bytes = do
     dateNumber (MFloat _) = Right ()
     dateNumber _ = parseRefusal "invalid native Date component"
     scalar = void . marshalText
-    nullable value = case stripInstanceVariables value of MNil -> Right (); MArray values -> traverse_ scalar values; other -> scalar other
-    stringArray value = case stripInstanceVariables value of MNil -> Right (); other -> array other >>= traverse_ scalar
+    unlessNil value = case stripInstanceVariables value of MNil -> Right (); other -> scalar other
+    nullable value = case stripInstanceVariables value of MArray values -> traverse_ unlessNil values; other -> unlessNil other
+    stringArray value = case stripInstanceVariables value of MNil -> Right (); other -> array other >>= traverse_ unlessNil
 
 normaliseLayout :: MarshalValue -> Either ParseError MarshalValue
 normaliseLayout value = case stripInstanceVariables value of
@@ -131,9 +132,12 @@ checkGemSpecification coordinate row specification = do
     actual <- specificationCoordinate specification
     unless (actual == coordinate && grCoordinate row == coordinate) (parseRefusal "native specification identity disagrees with its selected coordinate")
     unless (normalDependencies (specificationDependencies specification) == normalDependencies (grDependencies row)) (parseRefusal "native specification runtime dependencies disagree with source metadata")
-    unless (normalRequirement (specificationRequiredRuby specification) == normalRequirement (grRequiredRuby row)) (parseRefusal "native specification required Ruby disagrees with source metadata")
-    unless (normalRequirement (specificationRequiredRubyGems specification) == normalRequirement (grRequiredRubyGems row)) (parseRefusal "native specification required RubyGems disagrees with source metadata")
+    unless (agrees "ruby" specificationRequiredRuby grRequiredRuby) (parseRefusal "native specification required Ruby disagrees with source metadata")
+    unless (agrees "rubygems" specificationRequiredRubyGems grRequiredRubyGems) (parseRefusal "native specification required RubyGems disagrees with source metadata")
     pure specification
+  where
+    -- A row whose field is empty lost its requirement, so it states nothing to disagree with.
+    agrees key specified stated = Map.lookup key (grExtras row) == Just "" || normalRequirement (specified specification) == normalRequirement (stated row)
 
 -- | Build the checked physical artifact coordinate from native specification facts.
 specificationCoordinate :: GemSpecification -> Either ParseError GemCoordinate
@@ -174,7 +178,7 @@ requirement value = case stripInstanceVariables value of
 dependency :: MarshalValue -> Either ParseError (Maybe GemDependency)
 dependency value = case stripInstanceVariables value of
     MObject "Gem::Dependency" attributes -> do
-        unless (all ((`elem` ["@name", "@requirement", "@type", "@prerelease", "@version_requirements", "@force_ruby_platform"]) . fst) attributes) (parseRefusal "unsupported Gem::Dependency field")
+        unless (all ((`elem` ["@name", "@requirement", "@type", "@prerelease", "@version_requirement", "@version_requirements", "@force_ruby_platform"]) . fst) attributes) (parseRefusal "unsupported Gem::Dependency field")
         name <- field "@name" attributes >>= marshalText >>= projectName
         wanted <- case lookup "@requirement" attributes of
             Just MNil -> field "@version_requirements" attributes >>= requirement
@@ -187,7 +191,7 @@ dependency value = case stripInstanceVariables value of
                 unless (normalRequirement old == normalRequirement wanted) (parseRefusal "conflicting gem dependency requirements")
         for_ (lookup "@force_ruby_platform" attributes) $ \case MBool _ -> Right (); _ -> parseRefusal "invalid dependency platform flag"
         for_ (lookup "@prerelease" attributes) $ \case MBool _ -> Right (); _ -> parseRefusal "invalid dependency prerelease flag"
-        field "@type" attributes >>= \case
+        case fromMaybe (MSymbol "runtime") (lookup "@type" attributes) of
             MSymbol "runtime" -> Right (Just (GemDependency name wanted))
             MSymbol "development" -> Right Nothing
             _ -> parseRefusal "unsupported gem dependency type"

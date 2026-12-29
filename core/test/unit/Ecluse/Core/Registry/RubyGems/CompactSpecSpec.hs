@@ -66,6 +66,10 @@ nativeSpec = describe "native compact specifications" $ do
         for_ [row{grDependencies = []}, row{grRequiredRuby = ">= 999" :| []}, row{grRequiredRubyGems = ">= 999" :| []}] $ \changed -> do
             result <- validateCompactSpec defaultLimits (const (pure ())) coordinate changed bytes
             result `shouldSatisfy` isLeft
+        -- rubygems.org writes an empty field for a requirement its index lost.
+        let unstated = row{grRequiredRubyGems = ">= 0" :| []}
+        checkGemSpecification coordinate unstated specification `shouldSatisfy` isLeft
+        checkGemSpecification coordinate unstated{grExtras = Map.singleton "rubygems" ""} specification `shouldBe` Right specification
     it "accepts historical native layouts observed through Ruby's reference loader" $ do
         manifest <- readFileBS "test/fixtures/rubygems/legacy.json" >>= expectRight . eitherDecodeStrict'
         layouts <- case manifest of

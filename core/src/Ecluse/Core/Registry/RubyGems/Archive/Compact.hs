@@ -117,7 +117,7 @@ dependencyValue value = do
     name <- yamlField "name" fields >>= yamlText
     -- Gems built before RubyGems 1.4 state the requirement under its older name alone.
     wanted <- maybe (yamlField "version_requirements" fields) Right (Map.lookup "requirement" fields) >>= requirementValue
-    kind <- yamlField "type" fields >>= yamlText
+    kind <- maybe (Right "runtime") yamlText (Map.lookup "type" fields)
     let prerelease = (Map.lookup "prerelease" fields >>= rightToMaybe . yamlText) == Just "true"
     pure . MObject "Gem::Dependency" $
         [ ("@name", nativeString name)

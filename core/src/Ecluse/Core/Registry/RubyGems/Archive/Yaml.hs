@@ -19,6 +19,7 @@ module Ecluse.Core.Registry.RubyGems.Archive.Yaml (
 import Conduit
 import Control.Monad (foldM)
 import Control.Monad.Except (throwError)
+import Data.ByteArray.Encoding (Base (Base64), convertFromBase)
 import Data.ByteString qualified as BS
 import Data.Char (isAlpha, isDigit, isHexDigit, isSpace)
 import Data.Map.Strict qualified as Map
@@ -79,10 +80,14 @@ node depth event = do
                     when (depth + height > maxNestingDepth limits) (refuse "YAML referenced depth exceeds its bound")
                     consume cost
                     pure value
-        Y.EventScalar bytes tag style anchor -> do
-            checkTag tag
-            value <- either (const (refuse "YAML scalar is not UTF-8")) pure (TE.decodeUtf8' bytes)
-            retain anchor 1 (YamlScalar tag style value)
+        Y.EventScalar bytes tag style anchor
+            | tag `elem` [Y.UriTag "tag:yaml.org,2002:binary", Y.UriTag "!binary"] -> do
+                raw <- either (const (refuse "malformed YAML binary scalar")) pure (convertFromBase Base64 (BS.filter (`notElem` [9, 10, 13, 32]) bytes))
+                retain anchor 1 (YamlScalar Y.StrTag Y.Literal (decodeUtf8 (raw :: ByteString)))
+            | otherwise -> do
+                checkTag tag
+                value <- either (const (refuse "YAML scalar is not UTF-8")) pure (TE.decodeUtf8' bytes)
+                retain anchor 1 (YamlScalar tag style value)
         Y.EventSequenceStart tag _ anchor -> do
             checkTag tag
             before <- gets ysNodes
@@ -140,7 +145,7 @@ consume amount = do
 
 checkTag :: Y.Tag -> Decoder ()
 checkTag = \case
-    Y.UriTag tag | toText tag `elem` ["!ruby/object:Gem::Specification", "!ruby/object:Gem::Version", "!ruby/object:Gem::Requirement", "!ruby/object:Gem::Dependency", "!ruby/object:Gem::Platform", "tag:yaml.org,2002:timestamp", "!ruby/symbol"] -> pure ()
+    Y.UriTag tag | toText tag `elem` ["!ruby/object:Gem::Specification", "!ruby/object:Gem::Version", "!ruby/object:Gem::Requirement", "!ruby/object:Gem::Version::Requirement", "!ruby/object:Gem::Dependency", "!ruby/object:Gem::Platform", "tag:yaml.org,2002:timestamp", "!ruby/symbol", "!"] -> pure ()
     Y.UriTag _ -> refuse "unsupported YAML tag"
     Y.SetTag -> refuse "unsupported YAML set"
     _ -> pure ()
@@ -197,7 +202,7 @@ otherwise. Text outside @[A-Za-z0-9._-]@ is left to the caller's name grammar.
 yamlNativeString :: YamlValue -> Either ParseError (Maybe Text)
 yamlNativeString = \case
     YamlScalar tag style value
-        | tag == Y.StrTag || (tag == Y.NoTag && style `elem` [Y.SingleQuoted, Y.DoubleQuoted, Y.Literal, Y.Folded]) -> Right (Just value)
+        | tag == Y.StrTag || (tag `elem` [Y.NoTag, Y.UriTag "!"] && style `elem` [Y.SingleQuoted, Y.DoubleQuoted, Y.Literal, Y.Folded]) -> Right (Just value)
         | tag == Y.FloatTag || tag == Y.UriTag "!ruby/symbol" -> Left notNativeString
         -- Psych re-scans the text of a plain scalar and of every other tag it accepts.
         | otherwise -> plainNativeString value

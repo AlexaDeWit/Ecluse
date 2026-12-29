@@ -24,7 +24,7 @@ import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Package (renderPackageName)
-import Ecluse.Core.Package.Hash (sha256Hex)
+import Ecluse.Core.Package.Hash (HashAlg (SHA1, SHA512), computeDigest, hexDigestText, sha256Hex)
 import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.Archive
 import Ecluse.Core.Registry.RubyGems.CompactSpec (GemSpecification (specificationPlatform, specificationVersion), specificationCoordinate)
@@ -96,6 +96,8 @@ nativeSpec = describe "native gem validation" $ do
         for_
             [ ("---\nSHA256:\n  metadata.gz: " <> sha256Hex metadataGzip <> "\n  data.tar.gz: " <> T.replicate 64 "0" <> "\n", "gem member checksum disagrees")
             , ("---\n" <> sha256 <> "SHA512:\n  metadata.gz: " <> zeros <> "\n  data.tar.gz: " <> zeros <> "\n", "gem member checksum disagrees")
+            , ("--- {}\n", "missing or unsupported gem checksum algorithm")
+            , ("---\nSHA1:\n  metadata.gz: " <> T.replicate 40 "0" <> "\n  data.tar.gz: " <> T.replicate 40 "0" <> "\n", "gem member checksum disagrees")
             , ("---\n" <> sha256 <> "MD5:\n  metadata.gz: " <> zeros <> "\n  data.tar.gz: " <> zeros <> "\n", "missing or unsupported gem checksum algorithm")
             , ("--- !ruby/object:Gem::Specification\n" <> sha256, "gem checksum mapping has an unsupported native tag")
             , ("---\nSHA256:\n  metadata.gz: " <> sha256Hex metadataGzip <> "\n", "gem checksum member inventory disagrees")
@@ -103,6 +105,23 @@ nativeSpec = describe "native gem validation" $ do
             $ \(checksums, reason) -> do
                 changed <- repackChecksums members checksums
                 void <$> inspect defaultLimits changed `shouldReturn` Left (ParseError reason)
+    -- RubyGems before 2.0 wrote no checksums, and RubyGems 2 wrote SHA1 and SHA512.
+    it "accepts the envelopes that older RubyGems wrote, as RubyGems itself does" $ do
+        members <- readFileBS fixture >>= nativeMembers
+        metadataGzip <- fixtureMember "metadata.gz" members
+        dataGzip <- fixtureMember "data.tar.gz" members
+        let digests algorithm = do
+                digest <- maybe (fail "digest unavailable") pure (computeDigest algorithm)
+                pure ("  metadata.gz: " <> hexDigestText (digest (BSL.fromStrict metadataGzip)) <> "\n  data.tar.gz: " <> hexDigestText (digest (BSL.fromStrict dataGzip)) <> "\n")
+        sha1 <- digests SHA1
+        sha512 <- digests SHA512
+        unchecked <- BSL.toStrict <$> tarBytes [("data.tar.gz", dataGzip), ("metadata.gz", metadataGzip)]
+        older <- repackChecksums members ("---\nSHA1:\n" <> sha1 <> "SHA512:\n" <> sha512)
+        for_ [unchecked, older] $ \bytes -> do
+            fmap (renderPackageName . gemArchiveName) <$> published bytes `shouldReturn` Right "ecluse-fixture-root"
+            runRubyReference "archive" bytes >>= \case
+                Object native -> KeyMap.lookup "name" native `shouldBe` Just (String "ecluse-fixture-root")
+                _ -> fail "native archive reference is not an object"
     it "reaches nested tar validation after accepting recomputed member checksums" $ do
         bytes <- readFileBS fixture
         members <- nativeMembers bytes
@@ -110,8 +129,9 @@ nativeSpec = describe "native gem validation" $ do
         let nativeTar = GZip.decompress (BSL.fromStrict dataGzip)
         trailing <- repack members (BSL.toStrict (GZip.compress (nativeTar <> "junk")))
         void <$> inspect defaultLimits trailing `shouldReturn` Left (ParseError "tar archive has trailing nonzero bytes")
+        -- RubyGems installs a gem that packs other files than its metadata lists.
         missing <- repack members (BSL.toStrict (GZip.compress (Tar.write [])))
-        void <$> inspect defaultLimits missing `shouldReturn` Left (ParseError "gem data inventory disagrees with metadata files")
+        fmap gemArchiveInventory <$> inspect defaultLimits missing `shouldReturn` Right Set.empty
         padded <- repack members (BSL.toStrict (GZip.compress (nativeTar <> BSL.replicate 32768 0)))
         let cap = 2 * BS.length bytes
         BS.length padded `shouldSatisfy` (< cap)

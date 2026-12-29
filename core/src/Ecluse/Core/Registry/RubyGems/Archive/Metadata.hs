@@ -43,7 +43,7 @@ parseGemMetadata document = do
     unless (specificationVersion `elem` ["1", "2", "3", "4"]) (parseRefusal "unsupported gem metadata specification version")
     dependencies <- yamlField "dependencies" fields >>= yamlSequence >>= traverse nativeDependency
     ruby <- yamlField "required_ruby_version" fields >>= nativeRequirement
-    gems <- yamlField "required_rubygems_version" fields >>= nativeRequirement
+    gems <- optionalRequirement (Map.lookup "required_rubygems_version" fields)
     metadata <- case Map.lookup "metadata" fields of
         Nothing -> Right Map.empty
         Just raw -> yamlMapping raw >>= traverse yamlText
@@ -68,24 +68,29 @@ paths value =
 
 tagged :: Text -> YamlValue -> Either ParseError (Map Text YamlValue)
 tagged className value = do
-    unless (yamlTag value == Y.UriTag (toString ("!ruby/object:" <> className))) (parseRefusal "incorrect native gem YAML tag")
+    unless (yamlTag value == rubyObject className) (parseRefusal "incorrect native gem YAML tag")
     yamlMapping value
+
+rubyObject :: Text -> Y.Tag
+rubyObject className = Y.UriTag (toString ("!ruby/object:" <> className))
 
 nativeVersion :: YamlValue -> Either ParseError Version
 nativeVersion value = do
     fields <- tagged "Gem::Version" value
-    unless (Map.keys fields == ["version"]) (parseRefusal "invalid Gem::Version YAML fields")
+    unless (all (`elem` ["version", "segments", "hash", "prerelease"]) (Map.keys fields)) (parseRefusal "invalid Gem::Version YAML fields")
     raw <- yamlField "version" fields >>= yamlNativeText
     unless (isJust (parseGem raw)) (parseRefusal "invalid gem metadata version")
     pure (mkVersion RubyGems raw)
 
 nativeRequirement :: YamlValue -> Either ParseError GemRequirement
 nativeRequirement value = do
-    fields <- tagged "Gem::Requirement" value
-    unless (Map.keys fields == ["requirements"]) (parseRefusal "invalid Gem::Requirement YAML fields")
+    -- RubyGems before 1.0 wrote the older class name.
+    fields <- tagged (if yamlTag value == rubyObject older then older else "Gem::Requirement") value
+    unless (all (`elem` ["requirements", "none", "version"]) (Map.keys fields)) (parseRefusal "invalid Gem::Requirement YAML fields")
     clauses <- yamlField "requirements" fields >>= yamlSequence >>= traverse clause
     maybeToRight (ParseError "empty gem metadata requirement") (nonEmpty clauses)
   where
+    older = "Gem::Version::Requirement"
     clause raw =
         yamlSequence raw >>= \case
             [operator, version] -> do
@@ -95,16 +100,25 @@ nativeRequirement value = do
                 pure (op <> " " <> text)
             _ -> parseRefusal "invalid gem metadata requirement clause"
 
+-- An old gem can leave out the RubyGems it needs, or write null.
+optionalRequirement :: Maybe YamlValue -> Either ParseError GemRequirement
+optionalRequirement = \case
+    Just value@YamlMapping{} -> nativeRequirement value
+    Just value@YamlScalar{} | yamlNativeString value == Right Nothing -> Right (">= 0" :| [])
+    Nothing -> Right (">= 0" :| [])
+    Just _ -> parseRefusal "invalid gem metadata requirement"
+
 nativeDependency :: YamlValue -> Either ParseError (Maybe GemDependency)
 nativeDependency value = do
     fields <- tagged "Gem::Dependency" value
-    unless (all (`elem` ["name", "requirement", "type", "prerelease", "version_requirements"]) (Map.keys fields)) (parseRefusal "unsupported Gem::Dependency YAML field")
+    unless (all (`elem` ["name", "requirement", "type", "prerelease", "version_requirement", "version_requirements"]) (Map.keys fields)) (parseRefusal "unsupported Gem::Dependency YAML field")
     name <- yamlField "name" fields >>= yamlNativeText >>= projectName
-    wanted <- yamlField "requirement" fields >>= nativeRequirement
+    -- RubyGems before 1.4 wrote the requirement under its older name alone.
+    wanted <- maybe (yamlField "version_requirements" fields) Right (Map.lookup "requirement" fields) >>= nativeRequirement
     for_ (Map.lookup "version_requirements" fields) $ \other -> do
         old <- nativeRequirement other
         unless (sort (toList wanted) == sort (toList old)) (parseRefusal "conflicting gem metadata requirements")
-    kind <- yamlField "type" fields >>= yamlText
+    kind <- maybe (Right "runtime") yamlText (Map.lookup "type" fields)
     case kind of
         ":runtime" -> Right (Just (GemDependency name wanted))
         "runtime" -> Right (Just (GemDependency name wanted))
