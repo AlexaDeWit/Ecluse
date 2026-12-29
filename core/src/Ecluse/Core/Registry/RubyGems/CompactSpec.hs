@@ -179,6 +179,8 @@ dependency :: MarshalValue -> Either ParseError (Maybe GemDependency)
 dependency value = case stripInstanceVariables value of
     MObject "Gem::Dependency" attributes -> do
         unless (all ((`elem` ["@name", "@requirement", "@type", "@prerelease", "@version_requirement", "@version_requirements", "@force_ruby_platform"]) . fst) attributes) (parseRefusal "unsupported Gem::Dependency field")
+        -- Ruby reads the oldest field ahead of @version_requirements, and every gem that carries it leaves it null.
+        for_ (lookup "@version_requirement" attributes) $ \case MNil -> Right (); _ -> parseRefusal "unsupported Gem::Dependency field"
         name <- field "@name" attributes >>= marshalText >>= projectName
         wanted <- case lookup "@requirement" attributes of
             Just MNil -> field "@version_requirements" attributes >>= requirement

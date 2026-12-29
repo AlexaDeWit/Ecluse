@@ -12,6 +12,7 @@ module Ecluse.Core.Registry.RubyGems.Archive.Yaml (
     yamlText,
     yamlNativeText,
     yamlNativeString,
+    isYamlNull,
     yamlField,
     yamlTag,
 ) where
@@ -202,11 +203,15 @@ otherwise. Text outside @[A-Za-z0-9._-]@ is left to the caller's name grammar.
 yamlNativeString :: YamlValue -> Either ParseError (Maybe Text)
 yamlNativeString = \case
     YamlScalar tag style value
-        | tag == Y.StrTag || (tag `elem` [Y.NoTag, Y.UriTag "!"] && style `elem` [Y.SingleQuoted, Y.DoubleQuoted, Y.Literal, Y.Folded]) -> Right (Just value)
+        | tag == Y.StrTag || (tag == Y.NoTag && style `elem` [Y.SingleQuoted, Y.DoubleQuoted, Y.Literal, Y.Folded]) -> Right (Just value)
         | tag == Y.FloatTag || tag == Y.UriTag "!ruby/symbol" -> Left notNativeString
-        -- Psych re-scans the text of a plain scalar and of every other tag it accepts.
+        -- Psych re-scans the text of a plain scalar and of every other tag it accepts, a quoted one after a bare ! included.
         | otherwise -> plainNativeString value
     _ -> Left (ParseError "expected YAML scalar")
+
+-- | Whether Psych loads the value as nil.
+isYamlNull :: YamlValue -> Bool
+isYamlNull value = yamlNativeString value == Right Nothing
 
 -- Psych's ScalarScanner#tokenize, deciding only between a String, nil and another type.
 plainNativeString :: Text -> Either ParseError (Maybe Text)

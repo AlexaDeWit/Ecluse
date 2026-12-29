@@ -97,6 +97,13 @@ nativeSpec = describe "native compact specifications" $ do
             , (specificationOf ("[\x06I\x22\x06x\x06" <> symbol "E" <> "o" <> symbol "Evil" <> "\x00"), "unsupported Marshal object class")
             ]
         $ \(bytes, reason) -> decodeGemSpecification defaultLimits bytes `shouldBe` Left (ParseError reason)
+    it "refuses a dependency whose oldest requirement field holds a value, which Ruby reads first" $ do
+        layout <- BSL.toStrict . Zlib.decompress . BSL.fromStrict <$> readFileBS "test/fixtures/rubygems/legacy/spec-untyped-dependency.gemspec.rz"
+        let oldest = "@version_requirement"
+            (kept, held) = BS.breakSubstring (oldest <> "0") layout
+            stated = kept <> oldest <> "T" <> BS.drop (BS.length oldest + 1) held
+        decodeGemSpecification defaultLimits layout `shouldSatisfy` isRight
+        decodeGemSpecification defaultLimits stated `shouldBe` Left (ParseError "unsupported Gem::Dependency field")
     it "rejects trailing compressed or Marshal bytes and checks body/depth bounds" $ do
         bytes <- readFileBS "test/fixtures/rubygems/quick/Marshal.4.8/ecluse-fixture-root-1.0.0.gemspec.rz"
         for_ [bytes <> "junk", BS.take (BS.length bytes - 1) bytes, BSL.toStrict (Zlib.compress "\x04\x08\x30")] $ \malformed -> do

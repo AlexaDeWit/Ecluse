@@ -103,10 +103,8 @@ nativeRequirement value = do
 -- An old gem can leave out the RubyGems it needs, or write null.
 optionalRequirement :: Maybe YamlValue -> Either ParseError GemRequirement
 optionalRequirement = \case
-    Just value@YamlMapping{} -> nativeRequirement value
-    Just value@YamlScalar{} | yamlNativeString value == Right Nothing -> Right (">= 0" :| [])
-    Nothing -> Right (">= 0" :| [])
-    Just _ -> parseRefusal "invalid gem metadata requirement"
+    Just value | not (isYamlNull value) -> nativeRequirement value
+    _ -> Right (">= 0" :| [])
 
 nativeDependency :: YamlValue -> Either ParseError (Maybe GemDependency)
 nativeDependency value = do
@@ -118,6 +116,8 @@ nativeDependency value = do
     for_ (Map.lookup "version_requirements" fields) $ \other -> do
         old <- nativeRequirement other
         unless (sort (toList wanted) == sort (toList old)) (parseRefusal "conflicting gem metadata requirements")
+    -- Ruby reads the oldest field ahead of version_requirements, and every gem that carries it leaves it null.
+    unless (maybe True isYamlNull (Map.lookup "version_requirement" fields)) (parseRefusal "unsupported Gem::Dependency YAML field")
     kind <- maybe (Right "runtime") yamlText (Map.lookup "type" fields)
     case kind of
         ":runtime" -> Right (Just (GemDependency name wanted))

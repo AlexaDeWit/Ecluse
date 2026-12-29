@@ -41,7 +41,7 @@ compactSpecOf document = do
     version <- field "version" >>= versionValue
     schema <- field "specification_version" >>= yamlText >>= maybeToRight (ParseError "invalid gem specification version") . schemaNumber
     requiredRuby <- field "required_ruby_version" >>= requirementValue
-    requiredGems <- field "required_rubygems_version" >>= requirementValue
+    requiredGems <- maybe (Right anyVersion) requirementValue (mfilter (not . isYamlNull) (Map.lookup "required_rubygems_version" fields))
     dependencies <- field "dependencies" >>= yamlSequence >>= traverse dependencyValue
     platform <- field "platform" >>= platformText
     summary <- text "summary"
@@ -95,6 +95,10 @@ stringList = \case
 
 stringHash :: YamlValue -> Either ParseError MarshalValue
 stringHash value = MHash . map (bimap nativeString nativeString) . Map.toAscList <$> (yamlMapping value >>= traverse yamlText)
+
+-- What RubyGems assumes of a gem that states no requirement on it.
+anyVersion :: MarshalValue
+anyVersion = MUserMarshal "Gem::Requirement" (MArray [MArray [MArray [nativeString ">=", MUserMarshal "Gem::Version" (MArray [nativeString "0"])]]])
 
 versionValue :: YamlValue -> Either ParseError MarshalValue
 versionValue value = do
