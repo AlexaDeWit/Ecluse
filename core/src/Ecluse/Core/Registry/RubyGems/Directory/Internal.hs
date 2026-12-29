@@ -43,7 +43,7 @@ data DirectoryRead = DirectoryRead {readDirectory :: GemDirectory, readDropped :
 directoryNameCeiling :: Int
 directoryNameCeiling = 2_000_000
 
--- The kept rows' weight is charged twice, once more for packing. A dropped row holds 256 bytes until it is logged.
+-- The kept rows' weight is charged twice, once more for packing. A gem of several rows weighs its text twice, for the fold. A dropped row holds 256 bytes until it is logged.
 data Scan = Scan
     { scanHeaderDone :: Bool
     , scanOrdinal :: Int
@@ -75,7 +75,7 @@ directoryStepsWithin nameCeiling pay = recordSteps reserve consume complete (Sca
                 let !row = BS.copy changes
                     !(kept, gem@(GemRows folding _)) = case Map.lookup name (scanRows scan) of
                         Nothing -> (BS.length name + 256, GemRows (decodedDocumentCharge row) (row :| []))
-                        Just (GemRows charged listed) -> (96, GemRows (saturatingCharge (toInteger charged + toInteger (decodedFragmentCharge "," + decodedFragmentCharge row))) (NE.cons row listed))
+                        Just (GemRows charged listed) -> (96 + BS.length row + (case listed of only :| [] -> BS.length only; _ -> 0), GemRows (saturatingCharge (toInteger charged + toInteger (decodedFragmentCharge "," + decodedFragmentCharge row))) (NE.cons row listed))
                     rows = Map.insert (BS.copy name) gem (scanRows scan)
                 withinCeiling TooManyVersions nameCeiling (Map.size rows)
                 Right next{scanRetained = scanRetained scan + BS.length row + kept, scanWorkspace = max (scanWorkspace scan) folding, scanRows = rows}
