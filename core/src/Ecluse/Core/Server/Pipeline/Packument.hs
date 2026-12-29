@@ -336,7 +336,7 @@ serveMergedPackument serving evalCtx privResult pubResult
     unlisted refused = case [(upstream, url, manifest) | (upstream, url, result) <- origins, Just manifest <- [originManifest result], droppedEveryEntry (manifestInfo manifest)] of
         [] -> notFound "no upstream lists a version of the requested package"
         dropped -> do
-            for_ dropped $ \(upstream, url, manifest) -> logVersionlessRefusal name upstream url (length (infoInvalidEntries (manifestInfo manifest)))
+            for_ dropped $ \(upstream, url, manifest) -> logVersionlessRefusal name upstream url (infoInvalidEntries (manifestInfo manifest))
             noServeableVersions serving (ctxAdvisoryEtag evalCtx) refused [malformedEntries [upstream | (upstream, _, _) <- dropped]]
     origins = [("the private upstream", maybe "" registryUrlText (pdPrivateBaseUrl deps), privResult), ("the public upstream", registryUrlText (pdPublicBaseUrl deps), pubResult)]
     deps = psvDeps serving

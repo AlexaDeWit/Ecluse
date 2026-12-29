@@ -33,7 +33,7 @@ import Ecluse.Core.Version.Gem (isGemRequirementOperator)
 data GemRowError
     = -- | A required field or its grammar is invalid.
       GemRowMalformed Text
-    | -- | The row describes a well-formed artifact outside the supported client contract. It keeps the version it offers.
+    | -- | The row names an artifact outside the supported client contract. It keeps the version it offers.
       GemRowUnsupported Version Text
     deriving stock (Eq, Show)
 
@@ -92,7 +92,7 @@ parseGemRequirement raw = do
         unless (isGemRequirementOperator operator && not (T.null version) && isRight (projectVersion version)) (malformed "invalid RubyGems requirement")
         pure (T.copy stripped)
 
--- A well-formed row for an artifact this build does not serve says nothing against the version's other rows.
+-- A row that names an artifact this build does not serve says nothing against the version's other rows.
 decodeIdentity :: PackageName -> Text -> Either GemRowError GemCoordinate
 decodeIdentity name nativeIdentity = case (projectVersion rawVersion, mkGemPlatform label) of
     (Right version, Left _)
@@ -102,7 +102,7 @@ decodeIdentity name nativeIdentity = case (projectVersion rawVersion, mkGemPlatf
     (rawVersion, suffix) = T.breakOn "-" nativeIdentity
     label = if T.null suffix then "ruby" else T.drop 1 suffix
     unsupported version
-        | T.length label >= 8 && T.all isHexDigit label = contentAddressed version
+        | T.compareLength label 8 /= LT && T.all isHexDigit label = contentAddressed version
         | otherwise = GemRowUnsupported version "unsupported RubyGems platform"
 
 contentAddressed :: Version -> GemRowError

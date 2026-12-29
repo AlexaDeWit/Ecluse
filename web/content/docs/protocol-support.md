@@ -289,7 +289,7 @@ Clients still download that version through Écluse, but the mirror holds no cop
 Archives that `gem build` writes carry none of them.
 
 Mirroring copies every supported platform artifact of an admitted raw version, after checking the specification inside each archive against its public `/info` row.
-Écluse reads the layouts of older RubyGems releases too. A gem built before RubyGems 2.0 holds no checksums of its own, and one from RubyGems 2 holds SHA-1 and SHA-512, which Écluse verifies. The public SHA-256 of the whole archive covers every gem. Of 1,146 gems sampled from rubygems.org in December 2026, 1,137 passed these checks. Whether CodeArtifact accepts a gem without checksums is untested.
+Écluse reads the layouts of older RubyGems releases too. A gem built before RubyGems 2.0 holds no checksums of its own, and one from RubyGems 2 holds SHA-1 and SHA-512, which Écluse verifies. The public SHA-256 of the whole archive covers every gem. Whether CodeArtifact accepts a gem without checksums is untested.
 The worker verifies exact archives and native identities without executing Ruby, constructing YAML objects, or extracting files to disk.
 Target publication timestamps do not replace the original public age.
 The target's current inventory and verified digests prove completion. A duplicate upload response or version name does not.
@@ -300,7 +300,7 @@ A native yank is not physical deletion.
 ### Rows that Écluse leaves out {#gem-rows}
 
 A malformed row, or two rows for one file, removes its whole version, because Écluse cannot tell which files the version has.
-A well-formed row for a file that Écluse does not serve is left out alone, and the version keeps its other files:
+A row for a file that Écluse does not serve is left out alone, and the version keeps its other files:
 
 - **Content-addressed gems:** precompiled gems named by a hash, such as `re2-2.30.0-78be552b.gem`, which need RubyGems 4.1. Older clients skip these rows too, and install the platform gem or build the generic one. RubyGems 4.1 sees no such row through Écluse, so it should do the same. No test here runs that client.
 - **Unknown platforms:** a platform outside the families Écluse knows, such as `universal-rubinius-1.2`.

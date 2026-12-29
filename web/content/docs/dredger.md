@@ -283,8 +283,8 @@ version only when `/versions` marks it and `/info` no longer offers any of its p
   last cycle of a month or while the Dredger was down across the change. To remove such a copy, deny
   it with `DenyByIdentity`.
 - An `/info` with a malformed row confirms no yank. The cycle logs a warning and counts a gap for
-  that gem, and `DenyByIdentity` can still remove a copy. A well-formed row for a file that Écluse
-  does not serve, such as a [content-addressed gem](@/docs/protocol-support.md#gem-rows), is no gap.
+  that gem, and `DenyByIdentity` can still remove a copy. A row for a file that Écluse does
+  not serve, such as a [content-addressed gem](@/docs/protocol-support.md#gem-rows), is no gap.
   Its version still counts as offered.
 - When `/versions` cannot be read, the cycle logs a warning, counts one gap, and deletes nothing on
   a yank.
