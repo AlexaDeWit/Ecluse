@@ -15,7 +15,7 @@ import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 
-import Ecluse.Core.Package (InvalidEntry, InvalidEntryKind (InvalidVersionManifest), PackageInfo (..), PackageName, mkInvalidEntry)
+import Ecluse.Core.Package (InvalidEntry, InvalidEntryKind (InvalidVersionManifest, UnsupportedArtifact), PackageInfo (..), PackageName, mkInvalidEntry)
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
 import Ecluse.Core.Registry.JsonStream (Steps (..), readStepsWithEnd)
 import Ecluse.Core.Registry.Metadata.Fetch.Types (DocumentWalk)
@@ -91,15 +91,20 @@ gemInfoSteps pay limits name base mode = recordSteps reserve consume complete in
                 next = scan{scanOrdinal = scanOrdinal scan + 1, scanCount = count, scanDecoded = scanDecoded scan || isRight decoded, scanSeen = seen}
             checkVersionCountOf limits count
             case decoded of
-                Left fault ->
-                    let reason = case fault of GemRowMalformed detail -> detail; GemRowUnsupported detail -> detail
-                        bad = case claimedVersion of Just raw | selected raw -> Set.insert raw (scanBad next); _ -> scanBad next
-                        retain = case mode of FullRead -> True; SelectedRead _ -> null (scanInvalid next)
-                        invalid = if retain then mkInvalidEntry InvalidVersionManifest (show key) Null reason : scanInvalid next else scanInvalid next
-                     in Right next{scanBad = bad, scanInvalid = invalid, scanKeptCharge = if retain then addCharge next 256 else scanKeptCharge next}
+                Left (GemRowMalformed reason) ->
+                    let bad = case claimedVersion of Just raw | selected raw -> Set.insert raw (scanBad next); _ -> scanBad next
+                     in Right (dropping next{scanBad = bad} (mkInvalidEntry InvalidVersionManifest (show key) Null reason))
+                -- Only the row goes, as older native clients skip it. Its version stays named, because the source still offers it.
+                Left (GemRowUnsupported version reason) -> Right (dropping next (mkInvalidEntry UnsupportedArtifact (renderVersion version) Null reason))
                 Right row
                     | selected (renderVersion (coordinateVersion (grCoordinate row))) -> Right next{scanRows = row : scanRows next, scanKeptCharge = addCharge next charge}
                     | otherwise -> Right next
+    dropping scan entry
+        | FullRead <- mode = kept
+        | null (scanInvalid scan) = kept
+        | otherwise = scan
+      where
+        kept = scan{scanInvalid = entry : scanInvalid scan, scanKeptCharge = addCharge scan 256}
     addCharge :: Scan -> Int -> Int
     addCharge scan charge = saturatingCharge (toInteger (scanKeptCharge scan) + toInteger charge)
     complete scan

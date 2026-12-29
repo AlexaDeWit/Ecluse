@@ -23,6 +23,7 @@ module Ecluse.Core.Server.Pipeline.Diagnostics (
 
 import Data.Aeson (Value)
 import Data.Aeson.Text (encodeToLazyText)
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as TL
@@ -33,6 +34,7 @@ import Ecluse.Core.Fault (TransportFault (tfCause, tfDetail))
 import Ecluse.Core.Package (
     HashAlg,
     InvalidEntry (invalidKey, invalidKind, invalidReason, invalidValue),
+    InvalidEntryKind (UnsupportedArtifact),
     PackageInfo (infoInvalidEntries, infoVersions),
     PackageName,
     dropCountsByKind,
@@ -187,7 +189,7 @@ warnUnreachable subject origin fault =
         )
         "an upstream metadata fetch could not reach the origin; its contribution degrades this request"
 
--- | The malformed packument entries the projection dropped rather than failing the whole document.
+-- | The malformed or unsupported packument entries the projection dropped rather than failing the whole document.
 logInvalidEntries :: (KatipContext m) => PackageName -> Text -> [InvalidEntry] -> m ()
 logInvalidEntries = logDroppedEntries "the rest is served" . PackageSubject
 
@@ -198,10 +200,10 @@ logPackumentDrops name baseUrl info
     | otherwise = logInvalidEntries name baseUrl (infoInvalidEntries info)
 
 -- | A request refused because this upstream's packument kept no version. Its read logged the dropped entries.
-logVersionlessRefusal :: (KatipContext m) => PackageName -> Text -> Text -> Int -> m ()
+logVersionlessRefusal :: (KatipContext m) => PackageName -> Text -> Text -> [InvalidEntry] -> m ()
 logVersionlessRefusal name upstream baseUrl dropped =
-    katipAddContext (sl "module" pipelineModule <> subjectPayload (PackageSubject name) <> sl "upstream" (authorityLabel baseUrl) <> sl "dropped" dropped) $
-        logFM WarningS (ls ("refused the request: " <> upstream <> "'s packument kept no version after dropping " <> malformedCount dropped))
+    katipAddContext (sl "module" pipelineModule <> subjectPayload (PackageSubject name) <> sl "upstream" (authorityLabel baseUrl) <> sl "dropped" (length dropped)) $
+        logFM WarningS (ls ("refused the request: " <> upstream <> "'s packument kept no version after dropping " <> droppedCount dropped))
 
 -- | The malformed rows a registry-wide directory dropped. The line names no package.
 logDirectoryInvalidEntries :: (KatipContext m) => Text -> [InvalidEntry] -> m ()
@@ -218,10 +220,16 @@ logDroppedEntries outcome subject baseUrl entries =
             <> sl "upstream" (authorityLabel baseUrl)
             <> sl "droppedByKind" (dropCountsByKind entries)
             <> sl "droppedEntries" (map renderDroppedEntry (take maxRenderedDrops entries))
-    message = "dropped " <> malformedCount (length entries) <> " from an upstream " <> documentNoun subject <> " (" <> outcome <> ")"
+    message = "dropped " <> droppedCount entries <> " from an upstream " <> documentNoun subject <> " (" <> outcome <> ")"
 
-malformedCount :: Int -> Text
-malformedCount count = show count <> " malformed entr" <> if count == 1 then "y" else "ies"
+-- An entry this build does not support is no damage, so the count says which of the two it saw.
+droppedCount :: [InvalidEntry] -> Text
+droppedCount entries = show (length entries) <> " " <> fault <> " entr" <> if length entries == 1 then "y" else "ies"
+  where
+    fault = case partition ((== UnsupportedArtifact) . invalidKind) entries of
+        (_ : _, []) -> "unsupported"
+        (_ : _, _) -> "malformed or unsupported"
+        ([], _) -> "malformed"
 
 renderDroppedEntry :: InvalidEntry -> Text
 renderDroppedEntry e =

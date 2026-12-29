@@ -17,7 +17,7 @@ import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks, modifyMaxSuccess)
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
-import Ecluse.Core.Package (Artifact (..), Availability (Available), CodeExecSignal (CodeExecUnknown), HashAlg (SHA256), PackageDetails (..), PackageInfo (..), hashAlg, hashValue, renderPackageName)
+import Ecluse.Core.Package (Artifact (..), Availability (Available), CodeExecSignal (CodeExecUnknown), HashAlg (SHA256), InvalidEntry (..), InvalidEntryKind (UnsupportedArtifact), PackageDetails (..), PackageInfo (..), hashAlg, hashValue, renderPackageName)
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
 import Ecluse.Core.Registry.JsonStream (StreamResult (..))
 import Ecluse.Core.Registry.RubyGems.Document (GemDependency (..), GemDocument (..), GemRow (..))
@@ -57,7 +57,7 @@ spec = describe "RubyGems complete named reads" $ do
         result <- readResult (SelectedRead (mkVersion RubyGems "1.0")) bytes
         infoVersions (gemReadInfo result) `shouldBe` Map.empty
         infoInvalidEntries (gemReadInfo result) `shouldSatisfy` (not . null)
-    for_ [("invalid UTF-8 metadata", "1.0 |checksum:" <> digest <> ",opaque:" <> BS.singleton 255), ("unsupported platform", "1.0-unknown-platform |checksum:" <> digest), ("invalid UTF-8 platform", "1.0-" <> BS.singleton 255 <> " |checksum:" <> digest)] $ \(label, malformed) ->
+    for_ [("invalid UTF-8 metadata", "1.0 |checksum:" <> digest <> ",opaque:" <> BS.singleton 255), ("invalid UTF-8 platform", "1.0-" <> BS.singleton 255 <> " |checksum:" <> digest)] $ \(label, malformed) ->
         it ("quarantines an EOF duplicate with " <> label <> " without removing unrelated versions") $ do
             let bytes = "---\n" <> row "1.0" "2026-01-01T00:00:00Z" <> "\n" <> row "2.0" "2026-01-01T00:00:00Z" <> "\n" <> malformed
             full <- readResult FullRead bytes
@@ -68,6 +68,22 @@ spec = describe "RubyGems complete named reads" $ do
             gemRows (gemReadDocument selected) `shouldBe` []
             unrelated <- readResult (SelectedRead (mkVersion RubyGems "2.0")) bytes
             Map.keys (infoVersions (gemReadInfo unrelated)) `shouldBe` ["2.0"]
+    for_ [("a content-addressed artifact", "1.0-78be552b |checksum:" <> digest <> ",ruby:~> 4.0.0,rubygems:>= 4.1.0.a,platform:x86_64-linux"), ("an unknown platform", "1.0-universal-rubinius-1.2 |checksum:" <> digest)] $ \(label, unsupported) ->
+        it ("drops only the row of " <> label <> " and still names the version it offers") $ do
+            let bytes = "---\n" <> unsupported <> "\n" <> row "1.0" "2026-01-01T00:00:00Z" <> "\n" <> row "1.0-java" "2026-01-02T00:00:00Z" <> "\n" <> BS.concat ["2.0" <> BS.drop 3 unsupported]
+                drops = map (\entry -> (invalidKind entry, invalidKey entry)) . infoInvalidEntries . gemReadInfo
+                filenames = map (map (unFilename . coordinateFilename . grCoordinate) . gemRows . gemReadDocument)
+            full <- readResult FullRead bytes
+            selected <- readResult (SelectedRead (mkVersion RubyGems "1.0")) bytes
+            map (Map.keys . infoVersions . gemReadInfo) [full, selected] `shouldBe` [["1.0"], ["1.0"]]
+            filenames [full, selected] `shouldBe` replicate 2 ["native-gem-1.0.gem", "native-gem-1.0-java.gem"]
+            drops full `shouldBe` [(UnsupportedArtifact, "1.0"), (UnsupportedArtifact, "2.0")]
+            absent <- readResult (SelectedRead (mkVersion RubyGems "2.0")) bytes
+            infoVersions (gemReadInfo absent) `shouldBe` Map.empty
+            gemReadUnusable absent `shouldBe` False
+    it "still quarantines a version that states one coordinate twice, once as a content-addressed row" $ do
+        result <- readResult FullRead ("---\n" <> row "1.0" "2026-01-01T00:00:00Z" <> "\n1.0 |checksum:" <> digest <> ",platform:x86_64-linux")
+        infoVersions (gemReadInfo result) `shouldBe` Map.empty
     it "tells an index of no decodable row from one that lacks the selected version" $ do
         let selecting bytes = gemReadUnusable <$> readResult (SelectedRead (mkVersion RubyGems "2.0")) bytes
         selecting "---\n1.0 |checksum:invalid\n2.0 |checksum:invalid\n" `shouldReturn` True

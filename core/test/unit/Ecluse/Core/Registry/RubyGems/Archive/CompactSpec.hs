@@ -10,10 +10,13 @@ import Data.ByteString qualified as BS
 import System.Directory (listDirectory)
 import Test.Hspec
 
-import Ecluse.Core.Registry (ParseError)
+import Ecluse.Core.Package (renderPackageName)
+import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.Archive.Inflate (InflateFormat (GzipMembers, ZlibStream), inflateBounded)
 import Ecluse.Core.Registry.RubyGems.Archive (derivedCompactSpec, gemMetadataMember)
 import Ecluse.Core.Registry.RubyGems.Archive.Compact (nativePlatformParts)
+import Ecluse.Core.Registry.RubyGems.CompactSpec (GemSpecification (specificationDependencies, specificationRequiredRubyGems), compactSpecification, decodeCompactSpec)
+import Ecluse.Core.Registry.RubyGems.Document (GemDependency (gdName))
 import Ecluse.Core.Registry.RubyGems.Marshal
 import Ecluse.Core.Registry.RubyGems.Project (gemFileStem)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
@@ -55,6 +58,37 @@ spec = describe "a compact specification built from its gem" $ do
         -- More than one request may spend, though the worker reads it.
         derived (replacing "description" (BS.intercalate " " (replicate 1200000 "a word"))) >>= (`shouldSatisfy` isLeft)
         derived (replacing "specification_version" (BS.replicate 3000000 57)) >>= (`shouldSatisfy` isLeft)
+    it "refuses metadata that Ruby reads as another name or requirement" $ do
+        plain <- readFileBS (toString gems <> "/ecluse-fixture-root-1.0.0.gem") >>= member defaultLimits . one >>= expectRight
+        yaml <- inflateBounded (GzipMembers 1) "too long" (maxMetadataBytes defaultLimits) free plain >>= expectRight
+        let derived rows = derivedCompactSpec defaultLimits free (toStrict (GZip.compress (toLazy (BS.intercalate "\n" rows))))
+            at key row = concatMap (\held -> if key `BS.isPrefixOf` held then row held else [held]) (BS.split 10 yaml)
+            older stated = at "  requirement:" (\held -> ["  version_requirement: " <> stated, held])
+        derived (older "") >>= (`shouldSatisfy` isRight)
+        derived (older "'= 6'") `shouldReturn` Left (ParseError "unsupported Gem::Dependency YAML field")
+        for_
+            [ at "name:" (const ["name: ! '010'"])
+            , at "  version: " (const ["  version: ! '1.10'"])
+            , at "  name: " (const ["  name: ! '010'"])
+            ]
+            $ \rows -> derived rows `shouldReturn` Left (ParseError "YAML scalar does not load as a native string")
+    it "derives a runtime dependency from one that states no type, as a gem from before 1.2 does" $ do
+        plain <- readFileBS (toString gems <> "/ecluse-fixture-root-1.0.0.gem") >>= member defaultLimits . one >>= expectRight
+        yaml <- inflateBounded (GzipMembers 1) "too long" (maxMetadataBytes defaultLimits) free plain >>= expectRight
+        let untyped = filter (not . BS.isPrefixOf "  type:") (BS.split 10 yaml)
+        compact <- derivedCompactSpec defaultLimits free (toStrict (GZip.compress (toLazy (BS.intercalate "\n" untyped)))) >>= expectRight
+        specification <- compactSpecification <$> (decodeCompactSpec defaultLimits free compact >>= expectRight)
+        map (renderPackageName . gdName) (specificationDependencies specification) `shouldBe` ["ecluse-fixture-leaf", "ecluse-fixture-dev"]
+    it "derives no RubyGems requirement from metadata that states none, as a gem from before 1.0 does" $ do
+        plain <- readFileBS (toString gems <> "/ecluse-fixture-root-1.0.0.gem") >>= member defaultLimits . one >>= expectRight
+        yaml <- inflateBounded (GzipMembers 1) "too long" (maxMetadataBytes defaultLimits) free plain >>= expectRight
+        let (kept, stated) = break ("required_rubygems_version:" `BS.isPrefixOf`) (BS.split 10 yaml)
+            rest = dropWhile (\row -> any (`BS.isPrefixOf` row) [" ", "-"]) (drop 1 stated)
+        stated `shouldSatisfy` (not . null)
+        for_ [[], ["required_rubygems_version: "]] $ \field -> do
+            compact <- derivedCompactSpec defaultLimits free (toStrict (GZip.compress (toLazy (BS.intercalate "\n" (kept <> field <> rest))))) >>= expectRight
+            specification <- compactSpecification <$> (decodeCompactSpec defaultLimits free compact >>= expectRight)
+            specificationRequiredRubyGems specification `shouldBe` (">= 0" :| [])
     it "splits a platform name as Gem::Platform does" $
         for_ rubyPlatforms $
             \(name, parts) -> (name, nativePlatformParts name) `shouldBe` (name, parts)

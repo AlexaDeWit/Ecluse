@@ -12,6 +12,7 @@ module Ecluse.Core.Server.MemoryModel (
     mirrorJobEstimatedBytes,
     bufferedChunkCharge,
     decodedDocumentCharge,
+    decodedFragmentCharge,
     saturatingCharge,
 ) where
 
@@ -50,7 +51,11 @@ bufferedChargeInteger bytes
 decodedDocumentCharge :: ByteString -> Int
 decodedDocumentCharge bytes
     | BS.null bytes = 0
-    | otherwise = saturatingCharge (4096 + 8 * toInteger (BS.length bytes) + 512 * markers)
+    | otherwise = saturatingCharge (4096 + toInteger (decodedFragmentCharge bytes))
+
+-- | One part's share of 'decodedDocumentCharge', without the fixed cost, so a document read in parts sums them.
+decodedFragmentCharge :: ByteString -> Int
+decodedFragmentCharge bytes = saturatingCharge (8 * toInteger (BS.length bytes) + 512 * markers)
   where
     markers = BS.foldl' (\count byte -> if byte `elem` [34, 44, 58, 60, 62, 91, 93, 123, 125] then count + 1 else count) 0 bytes
 

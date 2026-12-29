@@ -1,5 +1,5 @@
 {
-  "ruby": "3.4.9",
+  "ruby": "3.4.12",
   "rubygems": "3.7.2",
   "layouts": [
     {
@@ -228,6 +228,57 @@
           "ecluse-fixture-dev",
           "development",
           "~> 1.0, >= 1.0.1"
+        ]
+      ]
+    },
+    {
+      "path": "legacy/spec-null-fields.gemspec.rz",
+      "specification_version": 4,
+      "field_count": 19,
+      "sha256": "1e8cf459f1b32e9d89c4c4abc257a3a6c22b2090db90cbc39eec30ac127483da",
+      "decoded_name": "ecluse-fixture-root",
+      "decoded_version": "1.0.0",
+      "decoded_platform": "ruby",
+      "decoded_licenses": [
+        "MIT"
+      ],
+      "decoded_metadata": {
+        "fixture-kind": "owned",
+        "source_code_uri": "https://example.invalid/source"
+      },
+      "dependencies": [
+        [
+          "ecluse-fixture-leaf",
+          "runtime",
+          ">= 1.0, < 2.0"
+        ],
+        [
+          "ecluse-fixture-dev",
+          "development",
+          "~> 1.0, >= 1.0.1"
+        ]
+      ]
+    },
+    {
+      "path": "legacy/spec-untyped-dependency.gemspec.rz",
+      "specification_version": 4,
+      "field_count": 19,
+      "sha256": "5f2708fbd7a38d168c2207e9f50694c4d231e723eceab41a71b32a71a513e9dd",
+      "decoded_name": "ecluse-fixture-root",
+      "decoded_version": "1.0.0",
+      "decoded_platform": "ruby",
+      "decoded_licenses": [
+        "MIT"
+      ],
+      "decoded_metadata": {
+        "fixture-kind": "owned",
+        "source_code_uri": "https://example.invalid/source"
+      },
+      "dependencies": [
+        [
+          "ecluse-fixture-leaf",
+          "runtime",
+          ">= 1.0, < 2.0"
         ]
       ]
     }

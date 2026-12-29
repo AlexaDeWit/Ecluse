@@ -7,6 +7,7 @@
 module Ecluse.Core.Registry.PyPI.UploadMetadataSpec (spec) where
 
 import Data.ByteString qualified as BS
+import Data.List (lookup)
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
@@ -61,6 +62,10 @@ fieldsSpec = describe "parseUploadMetadata" $ do
     for_ ["Name: other\n", "Version: 2\n", "Metadata-Version: 2.4\n", "Summary: a\nSummary: b\n", "Dynamic: Name\n", "No colon\n", "Unknown-Field: value\n"] $ \suffix ->
         it ("refuses malformed or ambiguous metadata: " <> show suffix) $
             parse (base <> suffix) `shouldSatisfy` isLeft
+    it "accepts every version that build tools wrote, the withdrawn 2.0 included" $
+        for_ ["1.0", "1.1", "1.2", "2.0", "2.1", "2.2", "2.3", "2.4"] $ \format ->
+            lookup "metadata_version" . uploadFields <$> parse ("Metadata-Version: " <> encodeUtf8 format <> "\nName: example-pkg\nVersion: 1\n")
+                `shouldBe` Right (Just format)
     it "rejects missing required metadata" $
         parse "Name: example-pkg\nVersion: 1\n" `shouldSatisfy` isLeft
     it "rejects invalid UTF-8 and oversized metadata" $ do

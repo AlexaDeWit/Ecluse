@@ -66,6 +66,7 @@ import Ecluse.Test.Contract.Catalogue (caseLabel)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Registry.Cargo.Fixtures (CargoRelease (releaseArchive), cargoUpload, cargoUploadMetadata, cargoUploadWithMetadata)
 import Ecluse.Test.Registry.Cargo.Publish (cargoForeignDevArchive, cargoForeignDevMetadata, cargoForeignRegistryArchive, cargoForeignRegistryMetadata, cargoForeignRegistryRefusal, cargoPublicationFixture, cargoResolverAgreements, cargoResolverArchive, cargoResolverContradictions, cargoResolverDependencyField, cargoResolverMetadata, cargoUnstableManifestArchive, cargoUnstableManifestRefusal)
+import Ecluse.Test.Registry.Cargo.Reference (referenceErrors)
 import Ecluse.Test.Registry.Npm.Publish (npmDependentRelease, npmDeprecateDocument, npmExternalDependencyRefusal, npmMisfiledVersion, npmReleaseDocument, npmRepeatedAttachments, npmTaggedRelease)
 import Ecluse.Test.Server.Mount (inertDepsFor, inertPackumentDeps)
 import Ecluse.Test.Stub (Captured (capBody, capHeaders, capMethod, capPath), Stub, allCaptured, headerValue, stubBaseUrl, stubPort, withRoutedStub, withStubHeaders)
@@ -680,7 +681,7 @@ cargoPublishSpec = describe "first-party Cargo publication relay" $ do
                 bytes <- expectRight (cargoUploadWithMetadata (cargoResolverDependencyField key (Aeson.Bool True)) archive)
                 reply <- cargoPut (fromStrict bytes) app
                 status reply `shouldBe` 400
-                decodeUtf8 (simpleBody reply) `shouldSatisfy` T.isInfixOf "Cargo upload dependency 'tool' carries an unstable artifact, bindep_target, lib or public field"
+                referenceErrors (toStrict (simpleBody reply)) `shouldSatisfy` either (const False) (any (T.isInfixOf "Cargo upload dependency 'tool' carries an unstable artifact, bindep_target, lib or public field"))
             allCaptured stub `shouldReturn` []
     it (caseLabel "integration/publication/cargo-006" "refuses a dependency on another registry with 400 naming it and the fix before any upstream request") $ do
         archive <- cargoForeignRegistryArchive
@@ -689,7 +690,7 @@ cargoPublishSpec = describe "first-party Cargo publication relay" $ do
             app <- cargoProxy deadlines stub
             reply <- cargoPut (fromStrict bytes) app
             status reply `shouldBe` 400
-            decodeUtf8 (simpleBody reply) `shouldBe` cargoForeignRegistryRefusal
+            referenceErrors (toStrict (simpleBody reply)) `shouldBe` Right [cargoForeignRegistryRefusal]
             allCaptured stub `shouldReturn` []
     it (caseLabel "integration/publication/cargo-007" "relays a crate whose only dependency on another registry is a dev-dependency") $ do
         archive <- cargoForeignDevArchive
@@ -709,7 +710,7 @@ cargoPublishSpec = describe "first-party Cargo publication relay" $ do
                 bytes <- expectRight (cargoUploadWithMetadata cargoResolverMetadata archive)
                 reply <- cargoPut (fromStrict bytes) app
                 status reply `shouldBe` 400
-                decodeUtf8 (simpleBody reply) `shouldBe` cargoUnstableManifestRefusal "tool"
+                referenceErrors (toStrict (simpleBody reply)) `shouldBe` Right [cargoUnstableManifestRefusal "tool"]
             allCaptured stub `shouldReturn` []
   where
     uploadRefusal captured
