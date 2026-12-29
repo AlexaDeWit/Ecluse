@@ -45,7 +45,7 @@ import Ecluse.Test.Log (newTestLogEnv)
 import Ecluse.Test.Port (noopMetricsPort)
 import Ecluse.Test.Registry.Cargo.Fixtures (cargoUpload)
 import Ecluse.Test.Registry.Cargo.Publish (cargoPublicationFixture)
-import Ecluse.Test.Registry.Cargo.Reference (referenceDiscovery)
+import Ecluse.Test.Registry.Cargo.Reference (referenceDiscovery, referenceErrors)
 import Ecluse.Test.Server.Handler (responseBytes, testServeRuntime, testServeRuntimeWith)
 import Ecluse.Test.Server.Mount (serveDepsFor, withPrivateBaseUrl)
 import Ecluse.Test.Stub (Captured (..), Stub, allCaptured, stubBaseUrl, withRoutedStub, withStub)
@@ -130,14 +130,15 @@ spec = do
                         absent <- captureCargo runtime disabled methodPut path bytes
                         simpleStatus absent `shouldBe` status405
                         lookup "Allow" (simpleHeaders absent) `shouldBe` Just "PUT"
-                        simpleBody absent `shouldBe` "publishing is not enabled on this view"
+                        referenceErrors (toStrict (simpleBody absent)) `shouldBe` Right ["publishing is not enabled on this view"]
+                        lookup "Content-Type" (simpleHeaders absent) `shouldBe` Just "application/json"
                         malformed <- captureCargo runtime enabled methodPut path "broken"
                         simpleStatus malformed `shouldBe` status400
-                        simpleBody malformed `shouldBe` "Cargo upload section exceeds its byte bound"
+                        referenceErrors (toStrict (simpleBody malformed)) `shouldBe` Right ["Cargo upload section exceeds its byte bound"]
                         lookup "Cache-Control" (simpleHeaders malformed) `shouldBe` Just "no-store"
                         unauthorised <- captureCargo runtime (enabled{bindingPublishDeps = Just ((routePublication stub budget){pubInboundToken = Just (mkSecret "required-edge-token")})}) methodPut path bytes
                         simpleStatus unauthorised `shouldBe` status401
-                        simpleBody unauthorised `shouldBe` "authentication required"
+                        referenceErrors (toStrict (simpleBody unauthorised)) `shouldBe` Right ["authentication required"]
                         lookup "WWW-Authenticate" (simpleHeaders unauthorised) `shouldBe` Just "Cargo"
                         allCaptured stub `shouldReturn` []
                         response <- captureCargo runtime enabled methodPut path bytes
