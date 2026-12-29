@@ -10,7 +10,7 @@ import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Test.Hspec
 
-import Ecluse.Core.Registry (ParseError)
+import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.Archive.Yaml
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Test.Support (expectRight)
@@ -32,6 +32,15 @@ spec = describe "inert bounded gem YAML" $ do
         for_ ["--- &a [*a]", "--- [*missing]", "--- {name: one, name: two}", "--- {a: &a {}, b: {<<: *a}}", "--- !ruby/object:Kernel {}", "--- one\n--- two", "--- [unterminated", "--- {? " <> BS.replicate 1025 97 <> " : b}"] $ \bytes -> do
             result <- decode defaultLimits bytes
             result `shouldSatisfy` isLeft
+    it "decodes a binary scalar as Ruby does and refuses one that is not Base64" $ do
+        for_ ["!binary", "!!binary"] $ \tag -> do
+            value <- decode defaultLimits ("--- " <> tag <> " |-\n  b3du\n  ZWQ=\n") >>= expectRight
+            yamlNativeText value `shouldBe` Right "owned"
+        decode defaultLimits "--- !binary 'b3du!'" `shouldReturn` Left (ParseError "malformed YAML binary scalar")
+    it "knows the scalars that Psych loads as nil" $
+        for_ [("--- ~", True), ("--- null", True), ("--- ! ''", True), ("--- '~'", False), ("--- 010", False), ("--- []", False)] $ \(bytes, expected) -> do
+            value <- decode defaultLimits bytes >>= expectRight
+            isYamlNull value `shouldBe` expected
     it "accepts a key of 1 KiB" $
         decode defaultLimits ("--- {? " <> BS.replicate 1024 97 <> " : b}") >>= (`shouldSatisfy` isRight)
     it "refuses the reached depth, node, byte and alias-work bounds" $ do

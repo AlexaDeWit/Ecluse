@@ -294,7 +294,7 @@ data PackageInfo = PackageInfo
     , infoDistTags :: Map Text Version
     -- ^ Distribution tags (e.g. @"latest"@, @"next"@) to the 'Version' they point at.
     , infoInvalidEntries :: [InvalidEntry]
-    {- ^ The malformed entries the projection __dropped__ rather than failing the whole
+    {- ^ The malformed or unsupported entries the projection __dropped__ rather than failing the whole
     document, kept so the serve path can surface them to an operator.
     -}
     }

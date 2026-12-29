@@ -72,6 +72,15 @@ spec = describe "native gem metadata schema" $ do
             bytes = replace "dependencies: []" ("dependencies: [!ruby/object:Gem::Dependency {name: child, version_requirement: " <> requirement <> ", version_requirements: " <> requirement <> "}]") metadata
         raw <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight
         parseGemMetadata raw `shouldBe` Left (ParseError "unsupported Gem::Dependency YAML field")
+    it "refuses a field that no RubyGems release wrote"
+        $ for_
+            [ ("{version: '1.0'}", "{version: '1.0', evil: 1}", "invalid Gem::Version YAML fields")
+            , ("{requirements: [['>=', !ruby/object:Gem::Version {version: '3.2'}]]}", "{requirements: [['>=', !ruby/object:Gem::Version {version: '3.2'}]], evil: 1}", "invalid Gem::Requirement YAML fields")
+            , ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, evil: 1}]", "unsupported Gem::Dependency YAML field")
+            ]
+        $ \(needle, replacement, reason) -> do
+            raw <- decodeYaml defaultLimits (const (pure ())) (replace needle replacement metadata) >>= expectRight
+            parseGemMetadata raw `shouldBe` Left (ParseError reason)
     it "reads a missing or null RubyGems requirement as none" $
         for_ ["", "required_rubygems_version: \n"] $ \stated -> do
             let bytes = TE.encodeUtf8 (T.unlines (filter (not . T.isPrefixOf "required_rubygems_version") (T.lines (TE.decodeUtf8 metadata)))) <> stated

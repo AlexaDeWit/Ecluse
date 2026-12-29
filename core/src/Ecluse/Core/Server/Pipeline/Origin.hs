@@ -206,7 +206,7 @@ originMiss = \case
     OriginAbsent -> Just MissAbsent
 
 {- | Why the public origin supplied neither a document nor a settled absence. Its anonymous read makes a
-@401@ or @403@ an unusable reply, and so is a document whose every version entry is malformed.
+@401@ or @403@ an unusable reply, and so is a document whose every version entry was dropped.
 -}
 publicFailure :: OriginResult -> Maybe ReadFailure
 publicFailure = \case

@@ -61,7 +61,7 @@ spec = do
                     , infoDistTags = Map.empty
                     , infoInvalidEntries = [mkInvalidEntry kind "1.0" Null "malformed" | kind <- kinds]
                     }
-        for_ [(InvalidVersionManifest, True), (InvalidIndexFile, True), (InvalidDistTag, False), (InvalidPublishTime, False), (InvalidVersionListing, False)] $ \(kind, dropped) ->
+        for_ [(InvalidVersionManifest, True), (InvalidIndexFile, True), (UnsupportedArtifact, True), (InvalidDistTag, False), (InvalidPublishTime, False), (InvalidVersionListing, False)] $ \(kind, dropped) ->
             it (toString ("reads a document emptied by its " <> renderInvalidEntryKind kind <> " entries as " <> if dropped then "a failed read" else "holding no version")) $
                 droppedEveryEntry (emptied [kind]) `shouldBe` dropped
         it "keeps a document that still lists a version" $
