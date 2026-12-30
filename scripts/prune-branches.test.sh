@@ -11,7 +11,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 # Answers as the REST API does, from {branches, pulls, pushes}. BREAK names the query to fail
 # after a partial answer, LOOSE the pull request filter (head or base) to ignore, and MOVE a branch
-# that takes a push once it has been judged.
+# that takes a push once it has been judged. HOLLOW names the query to answer without a list: with
+# {}, or with nothing at all when HOLLOW_BODY is empty.
 cat >"$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -27,6 +28,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 query_name="$path${head:+:head}${base:+:base}"
+if [ "${HOLLOW:-}" = "$query_name" ]; then
+  [ -z "${HOLLOW_BODY-}" ] || jq -c "$filter" <<<"$HOLLOW_BODY"
+  exit 0
+fi
 case "${LOOSE:-}" in
   head) [ -z "$head" ] || head="" ;;
   base) [ -z "$base" ] || { base="" && state=all; } ;;
@@ -174,6 +179,21 @@ fresh
 branch fix/merged && pull 10 fix/merged merged && edit '.pulls[0].head.sha = null'
 run 0
 says "an incomplete request keeps the branch" fix/merged undecided "a pull request came back incomplete"
+
+for query in pulls:head pulls:base activity branches; do
+  for body in '{}' ''; do
+    fresh
+    branch experiment/old 90
+    run "$([ "$query" = activity ] && echo 0 || echo 1)" HOLLOW="$query" HOLLOW_BODY="$body"
+    git -C "$remote" show-ref -q --verify refs/heads/experiment/old || { result 1 "a $query answer of '$body'" && continue; }
+    result 0 "a $query answer of '$body' deletes nothing"
+  done
+done
+
+fresh
+branch fix/merged && pull 10 fix/merged merged && edit '.pulls[0].head.ref = null'
+run 0 LOOSE=head
+says "a request without its branch name keeps the branch" fix/merged undecided "a pull request came back incomplete"
 
 for repos in '.head.repo = null' '.head.repo = null | .base.repo = null'; do
   for state in open closed merged; do

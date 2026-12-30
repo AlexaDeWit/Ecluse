@@ -55,19 +55,24 @@ end
 JQ
 )"
 
-pr_fields='.[] | {number, state, merged: (.merged_at != null), sha: .head.sha, head: .head.ref,
-  base: .base.ref,
-  same_repo: ([.head.repo.id, .base.repo.id] | if all then .[0] == .[1] else null end)}'
+# Prints one list of pull requests, or fails unless GitHub answered with lists. An empty answer
+# must not read as "no pull requests".
+pulls() {
+  api pulls --paginate "$@" --jq 'if type != "array" then error("not a list") else map({number, state,
+    merged: (.merged_at != null), sha: .head.sha, head: .head.ref, base: .base.ref,
+    same_repo: ([.head.repo.id, .base.repo.id] | if all then .[0] == .[1] else null end)}) end' |
+    jq -cse 'if length > 0 then add else error("no answer") end'
+}
 
 # Prints the verdict on one branch, or fails when any answer is missing or malformed.
 judge() {
   local name prs into pushes
   name="$(jq -r .name <<<"$1")"
-  prs="$(api pulls --paginate -f state=all -f head="${REPO%%/*}:$name" --jq "$pr_fields")" &&
-    into="$(api pulls --paginate -f state=open -f base="$name" --jq "$pr_fields")" &&
+  prs="$(pulls -f state=all -f head="${REPO%%/*}:$name")" &&
+    into="$(pulls -f state=open -f base="$name")" &&
     pushes="$(api activity -f ref="refs/heads/$name" --jq '.[] | {after, timestamp}')" &&
-    jq -rn --argjson branch "$1" --argjson idle_days "$idle_days" --argjson prs "$(jq -s . <<<"$prs")" \
-      --argjson into "$(jq -s . <<<"$into")" --argjson pushes "$(jq -s . <<<"$pushes")" "$decide"
+    jq -rn --argjson branch "$1" --argjson idle_days "$idle_days" --argjson prs "$prs" \
+      --argjson into "$into" --argjson pushes "$(jq -s . <<<"$pushes")" "$decide"
 }
 
 # Deletes the branch only if it still sits on the commit it was judged on. The server compares.
