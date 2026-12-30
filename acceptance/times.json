@@ -1,0 +1,260 @@
+{
+  "_note": "Reference times for the performance-acceptance captures run, by processor. milliseconds holds each leg's median time over the runs listed, which are allocation jobs of ci.yml. A leg whose median over an ecosystem's packages takes marginPercent longer raises a warning and never fails the job. docs/testing.md, Time references, owns the rule and the command that writes this file.",
+  "marginPercent": 25,
+  "processors": {
+    "Neoverse-N2": {
+      "runs": [
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52398573905/job/162081025789",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52449347338/job/162251436355",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52606797167/job/162786608625",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52612376315/job/162805796277",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52678339841/job/163026152909"
+      ],
+      "milliseconds": {
+        "npm": {
+          "lodash": {
+            "full": 3.129,
+            "singleVersion": 0.545,
+            "fullShippedAdvisories": 3.326,
+            "fullAllAdvisoryRules": 2.862
+          },
+          "request": {
+            "full": 4.778,
+            "singleVersion": 0.603,
+            "fullShippedAdvisories": 5.002,
+            "fullAllAdvisoryRules": 5.023
+          },
+          "react": {
+            "full": 116.284,
+            "singleVersion": 11.779,
+            "fullShippedAdvisories": 117.573,
+            "fullAllAdvisoryRules": 119.099
+          },
+          "@babel/core": {
+            "full": 12.392,
+            "singleVersion": 1.465,
+            "fullShippedAdvisories": 12.588,
+            "fullAllAdvisoryRules": 12.586
+          },
+          "typescript": {
+            "full": 306.513,
+            "singleVersion": 27.972,
+            "fullShippedAdvisories": 308.753,
+            "fullAllAdvisoryRules": 309.51
+          },
+          "express": {
+            "full": 14.348,
+            "singleVersion": 1.689,
+            "fullShippedAdvisories": 14.852,
+            "fullAllAdvisoryRules": 14.886
+          },
+          "@aws-sdk/client-s3": {
+            "full": 69.874,
+            "singleVersion": 7.028,
+            "fullShippedAdvisories": 70.862,
+            "fullAllAdvisoryRules": 70.87
+          },
+          "webpack": {
+            "full": 85.783,
+            "singleVersion": 8.719,
+            "fullShippedAdvisories": 86.982,
+            "fullAllAdvisoryRules": 85.629
+          },
+          "@types/node": {
+            "full": 92.507,
+            "singleVersion": 19.188,
+            "fullShippedAdvisories": 93.634,
+            "fullAllAdvisoryRules": 93.79
+          }
+        },
+        "pypi": {
+          "requests": {
+            "full": 3.068,
+            "singleVersion": 0.64,
+            "fullShippedAdvisories": 3.591,
+            "fullAllAdvisoryRules": 3.743
+          },
+          "numpy": {
+            "full": 52.324,
+            "singleVersion": 10.438,
+            "fullShippedAdvisories": 52.61,
+            "fullAllAdvisoryRules": 50.233
+          },
+          "boto3": {
+            "full": 55.205,
+            "singleVersion": 9.827,
+            "fullShippedAdvisories": 57.605,
+            "fullAllAdvisoryRules": 57.283
+          }
+        },
+        "cargo": {
+          "tokio": {
+            "full": 49.438,
+            "singleVersion": 41.034,
+            "fullShippedAdvisories": 49.654,
+            "fullAllAdvisoryRules": 48.821
+          },
+          "windows": {
+            "full": 58.638,
+            "singleVersion": 48.694,
+            "fullShippedAdvisories": 59.472,
+            "fullAllAdvisoryRules": 58.671
+          },
+          "aws-sdk-ec2": {
+            "full": 80.526,
+            "singleVersion": 66.312,
+            "fullShippedAdvisories": 80.377,
+            "fullAllAdvisoryRules": 81.525
+          }
+        },
+        "rubygems": {
+          "aws-sdk-ec2": {
+            "full": 11.35,
+            "singleVersion": 6.8,
+            "fullShippedAdvisories": 11.534,
+            "fullAllAdvisoryRules": 11.806
+          },
+          "nokogiri": {
+            "full": 19.757,
+            "singleVersion": 12.596,
+            "fullShippedAdvisories": 20.32,
+            "fullAllAdvisoryRules": 20.779
+          },
+          "rails": {
+            "full": 15.383,
+            "singleVersion": 11.52,
+            "fullShippedAdvisories": 15.968,
+            "fullAllAdvisoryRules": 16.144
+          }
+        }
+      }
+    },
+    "Neoverse-V3": {
+      "runs": [
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/51691991936/job/159792495043",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/51966287380/job/160670741768",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52017765888/job/160834990048",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52223884687/job/161495977256",
+        "https://github.com/AlexaDeWit/Ecluse/actions/runs/52600887447/job/162766698241"
+      ],
+      "milliseconds": {
+        "npm": {
+          "lodash": {
+            "full": 2.248,
+            "singleVersion": 0.387,
+            "fullShippedAdvisories": 2.39,
+            "fullAllAdvisoryRules": 2.015
+          },
+          "request": {
+            "full": 3.428,
+            "singleVersion": 0.449,
+            "fullShippedAdvisories": 3.601,
+            "fullAllAdvisoryRules": 3.613
+          },
+          "react": {
+            "full": 83.889,
+            "singleVersion": 9.044,
+            "fullShippedAdvisories": 85.589,
+            "fullAllAdvisoryRules": 86.051
+          },
+          "@babel/core": {
+            "full": 8.705,
+            "singleVersion": 1.08,
+            "fullShippedAdvisories": 8.842,
+            "fullAllAdvisoryRules": 8.935
+          },
+          "typescript": {
+            "full": 214.884,
+            "singleVersion": 20.787,
+            "fullShippedAdvisories": 216.734,
+            "fullAllAdvisoryRules": 217.413
+          },
+          "express": {
+            "full": 10.402,
+            "singleVersion": 1.24,
+            "fullShippedAdvisories": 10.481,
+            "fullAllAdvisoryRules": 10.531
+          },
+          "@aws-sdk/client-s3": {
+            "full": 49.786,
+            "singleVersion": 5.142,
+            "fullShippedAdvisories": 50.714,
+            "fullAllAdvisoryRules": 50.434
+          },
+          "webpack": {
+            "full": 59.773,
+            "singleVersion": 6.316,
+            "fullShippedAdvisories": 60.567,
+            "fullAllAdvisoryRules": 59.292
+          },
+          "@types/node": {
+            "full": 68.376,
+            "singleVersion": 14.288,
+            "fullShippedAdvisories": 68.826,
+            "fullAllAdvisoryRules": 69.372
+          }
+        },
+        "pypi": {
+          "requests": {
+            "full": 2.239,
+            "singleVersion": 0.453,
+            "fullShippedAdvisories": 2.611,
+            "fullAllAdvisoryRules": 2.789
+          },
+          "numpy": {
+            "full": 40.222,
+            "singleVersion": 7.698,
+            "fullShippedAdvisories": 40.756,
+            "fullAllAdvisoryRules": 38.855
+          },
+          "boto3": {
+            "full": 41.785,
+            "singleVersion": 7.235,
+            "fullShippedAdvisories": 41.792,
+            "fullAllAdvisoryRules": 43.265
+          }
+        },
+        "cargo": {
+          "tokio": {
+            "full": 32.678,
+            "singleVersion": 26.452,
+            "fullShippedAdvisories": 32.712,
+            "fullAllAdvisoryRules": 32.271
+          },
+          "windows": {
+            "full": 40.595,
+            "singleVersion": 32.969,
+            "fullShippedAdvisories": 40.55,
+            "fullAllAdvisoryRules": 40.624
+          },
+          "aws-sdk-ec2": {
+            "full": 53.13,
+            "singleVersion": 43.913,
+            "fullShippedAdvisories": 53.207,
+            "fullAllAdvisoryRules": 53.824
+          }
+        },
+        "rubygems": {
+          "aws-sdk-ec2": {
+            "full": 8.952,
+            "singleVersion": 5.733,
+            "fullShippedAdvisories": 9.171,
+            "fullAllAdvisoryRules": 9.374
+          },
+          "nokogiri": {
+            "full": 15.859,
+            "singleVersion": 9.53,
+            "fullShippedAdvisories": 16.028,
+            "fullAllAdvisoryRules": 15.984
+          },
+          "rails": {
+            "full": 12.707,
+            "singleVersion": 9.911,
+            "fullShippedAdvisories": 13.25,
+            "fullAllAdvisoryRules": 13.294
+          }
+        }
+      }
+    }
+  }
+}

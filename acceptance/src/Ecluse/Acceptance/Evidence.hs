@@ -19,7 +19,7 @@ capturesEvidence op report = evidence "captures" op outcome rows
     outcome = if capturesExitCode report == ExitSuccess then "passed" else "failed"
     rows =
         [ case row of
-            Assessed leg -> observation (prefix <> alPackage leg <> "/" <> legKey (alLeg leg)) (if alVerdict leg == Within then "passed" else "failed")
+            Assessed leg -> measured (alMeasurement leg) (prefix <> alPackage leg <> "/" <> legKey (alLeg leg)) (if alVerdict leg == Within then "passed" else "failed")
             FailedPackage name _ -> observation (prefix <> name) "failed"
         | section <- reportSections report
         , let prefix = ecosystemName (sectionEcosystem section) <> "/"
@@ -43,7 +43,7 @@ liveEvidence op runs = evidence "live" op outcome rows
         _ -> False
     rows = concat [observations (ecosystemName eco <> "/") item | (eco, items) <- runs, item <- items]
     observations prefix = \case
-        Measured sample -> [observation (prefix <> sampleName sample <> "/" <> legKey leg) "passed" | (leg, _) <- sampleLegs sample]
+        Measured sample -> [measured measurement (prefix <> sampleName sample <> "/" <> legKey leg) "passed" | (leg, measurement) <- sampleLegs sample]
         Failed name _ -> [observation (prefix <> name) "failed"]
         Unavailable name _ -> [observation (prefix <> name) "unavailable"]
 
@@ -58,8 +58,14 @@ evidence mode op outcome rows =
                 , ("passes", show (opPasses op))
                 , ("capabilities", show (opCapabilities op))
                 , ("allocationAreaBytes", show (opAllocationAreaBytes op))
+                , ("processor", fromMaybe "" (opProcessor op))
                 ]
         ]
 
 observation :: Text -> Text -> Value
 observation identifier outcome = object ["id" .= identifier, "outcome" .= outcome]
+
+-- A leg's observation with the two figures that scripts/perf-calibrate.sh reads back.
+measured :: Measurement -> Text -> Text -> Value
+measured measurement identifier outcome =
+    object ["id" .= identifier, "outcome" .= outcome, "allocatedBytes" .= measuredBytes measurement, "milliseconds" .= measuredMs measurement]

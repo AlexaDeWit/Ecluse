@@ -28,7 +28,7 @@ import Ecluse.Acceptance (
     Fetched (Fetched, Refused, Unreachable),
     Leg (FullAllAdvisoryRules, FullDocument, FullShippedAdvisories, SingleVersion),
     Measurement (Measurement),
-    OperatingPoint (OperatingPoint),
+    OperatingPoint (OperatingPoint, opProcessor),
     PackageOutcome (Failed, Measured, Unavailable),
     Sample (Sample),
     assessCaptures,
@@ -43,6 +43,7 @@ import Ecluse.Acceptance (
     renderLiveReport,
  )
 import Ecluse.Acceptance.Evidence (capturesEvidence, liveEvidence)
+import Ecluse.Acceptance.Time (assessTimes, loadTimeReferences, renderTimeReport, timeAnnotations)
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.Exchange.Types (ExchangeClient)
 import Ecluse.Core.Registry.Metadata (Manifest (manifestDigest, manifestInfo, manifestRaw))
@@ -54,6 +55,7 @@ import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), Limits (progressFloo
 import Ecluse.Core.Security.Egress (mkRegistryUrl)
 import Ecluse.Core.Snapshot (Snapshot (Snapshot))
 import Ecluse.Core.Version (Version, mkVersion)
+import Ecluse.Report.Processor (runningProcessor)
 import Ecluse.Rts (RtsPosture (rpAllocAreaBytes, rpCapabilities), currentRtsPosture)
 import Ecluse.Test.Corpus (CaptureRecord (crCapturedAt), CorpusPackage (cpPackage), cpName, permissiveAgeRules, readCaptureRecords)
 import Ecluse.Test.Corpus.Advisories (allAdvisoryRules, checkCapturesServed, compileCorpusAdvisories, configuredShippedPolicy)
@@ -71,10 +73,13 @@ main =
         ["live"] -> live
         _ -> die "usage: perf-acceptance (captures | live)"
 
--- | Hold each leg over the committed captures to its allocation budget, and exit 1 on any problem.
+{- | Hold each leg over the committed captures to its allocation budget, and exit 1 on any problem.
+A leg that takes longer than its reference raises a warning alone.
+-}
 captures :: IO ()
 captures = do
     criteria <- loadCriteria
+    references <- loadTimeReferences
     benches <- ecosystemBenches
     runs <- forM benches $ \bench -> withCorpusAdvisories bench $ \advisories -> do
         records <- readCaptureRecords (ebEcosystem bench) >>= either fail pure
@@ -85,9 +90,11 @@ captures = do
         pure (ebEcosystem bench, outcomes)
     let report = assessCaptures criteria runs
     op <- operatingPoint
+    let times = assessTimes references (opProcessor op) runs
     writeObservations (capturesEvidence op report)
-    publish (renderCapturesReport op report)
-    traverse_ putTextLn (capturesAnnotations report)
+    publish (renderCapturesReport op report <> renderTimeReport times)
+    -- GitHub shows ten warnings of a step, so the few on time come before one per leg on allocation.
+    traverse_ putTextLn (timeAnnotations times <> capturesAnnotations report)
     exitWith (capturesExitCode report)
 
 -- | Report each leg over live registry documents, and exit 1 when the proxy refused a document.
@@ -204,7 +211,7 @@ runSelective bench pkg version chunks =
 operatingPoint :: IO OperatingPoint
 operatingPoint = do
     posture <- currentRtsPosture
-    pure (OperatingPoint passCount (rpCapabilities posture) (rpAllocAreaBytes posture))
+    OperatingPoint passCount (rpCapabilities posture) (rpAllocAreaBytes posture) <$> runningProcessor
 
 publish :: Text -> IO ()
 publish rendered = do
