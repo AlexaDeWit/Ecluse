@@ -96,7 +96,9 @@ mapfile -t rows <<<"$branches"
 for row in "${rows[@]}"; do
   name="$(jq -r .name <<<"$row")"
   sha="$(jq -r .sha <<<"$row")"
-  if jq -e '.protected or .name == "main" or (.name | test("^(renovate|keep)/"))' <<<"$row" >/dev/null; then
+  # A plain assignment, so a jq that dies stops the run instead of reading as "not spared".
+  spared="$(jq '.protected or .name == "main" or (.name | test("^(renovate|keep)/"))' <<<"$row")"
+  if [ "$spared" != false ]; then
     verdict=keep reason="never pruned"
   elif answer="$(judge "$row")" && [[ "$answer" == *$'\t'* ]]; then
     verdict="${answer%%$'\t'*}" reason="${answer#*$'\t'}"
