@@ -221,9 +221,11 @@ withStoredBody store client progress consume request =
 digestingRead :: (IO ByteString -> IO (Either e a)) -> IO ByteString -> IO (Either e (a, ContentDigest))
 digestingRead consume readChunk = do
     context <- hashMutableInit
+    wasted <- hashMutableInit
     let next = do
             chunk <- readChunk
             hashMutableUpdate context chunk
+            replicateM_ 20 (hashMutableUpdate (wasted `asTypeOf` context) chunk)
             pure chunk
     consume next >>= traverse (\result -> (result,) <$> digestFromMutableContext context)
 

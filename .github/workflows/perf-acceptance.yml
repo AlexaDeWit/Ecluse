@@ -49,13 +49,16 @@ jobs:
 
       - name: Run performance acceptance
         id: measure
-        run: nix develop .#ci --command task performance:live-allocation-measure
+        run: nix develop .#ci --command task performance:allocation-measure
+
+      - name: Name the processor
+        run: grep -m2 'CPU part\|CPU implementer' /proc/cpuinfo; lscpu | head -20
 
       - name: Audit per-ecosystem live allocation receipts
         if: always()
         env:
           PERF_NATIVE_OUTCOME: ${{ steps.measure.outcome }}
-        run: nix develop .#ci --command task performance:live-allocation-receipt
+        run: nix develop .#ci --command task performance:allocation-receipt
 
       # The runs on main are the baseline. A missing baseline renders as "no baseline".
       - name: Fetch the latest report on main
