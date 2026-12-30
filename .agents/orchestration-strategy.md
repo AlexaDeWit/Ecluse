@@ -261,10 +261,13 @@ architect as a new issue.
 
 The pass also does housekeeping. Prune the spent worktrees and merged branches so
 `git worktree list` stays an accurate map. Surface a worktree that carries uncommitted or unmerged
-work to the architect, and never force-remove one. The pass also closes out the tracker. GitHub's
-issue auto-close is not configured on this repository, so a `Closes #N` keyword never closes
-anything. It is a cross-reference only. As each PR lands, the team lead closes its issue by hand
-with a `Resolved by #PR` note, and only after checking that the PR met that issue's acceptance
+work to the architect, and never force-remove one.
+[`branch-cleanup.yml`](../.github/workflows/branch-cleanup.yml) prunes finished remote branches
+weekly, by the rules in [`prune-branches.sh`](../scripts/prune-branches.sh). Name a throwaway branch
+`experiment/`, `probe/` or `check/`, and one to spare `keep/`. The pass also closes out the tracker.
+GitHub's issue auto-close is not configured on this repository, so a `Closes #N` keyword never
+closes anything. It is a cross-reference only. As each PR lands, the team lead closes its issue by
+hand with a `Resolved by #PR` note, and only after checking that the PR met that issue's acceptance
 criteria. Never close an issue a PR merely cross-references. As a backstop, scan the open issues
 against the wave's merged PRs and close any whose fix shipped. An issue left open for a real reason
 (partly addressed, or a follow-on tracked separately) keeps a note on what remains. The pass
