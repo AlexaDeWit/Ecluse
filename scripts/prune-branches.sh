@@ -64,13 +64,13 @@ pulls() {
     jq -cse 'if length > 0 then add else error("no answer") end'
 }
 
-# Prints the verdict on one branch, or fails when any answer is missing or malformed.
+# Prints the verdict on one branch, given its row and name, or fails when any answer is missing or
+# malformed. Callers test the result, which turns set -e off, so every step needs its &&.
 judge() {
-  local name prs into pushes
-  name="$(jq -r .name <<<"$1")"
-  prs="$(pulls -f state=all -f head="${REPO%%/*}:$name")" &&
-    into="$(pulls -f state=open -f base="$name")" &&
-    pushes="$(api activity -f ref="refs/heads/$name" --jq '.[] | {after, timestamp}')" &&
+  local prs into pushes
+  prs="$(pulls -f state=all -f head="${REPO%%/*}:$2")" &&
+    into="$(pulls -f state=open -f base="$2")" &&
+    pushes="$(api activity -f ref="refs/heads/$2" --jq '.[] | {after, timestamp}')" &&
     jq -rn --argjson branch "$1" --argjson idle_days "$idle_days" --argjson prs "$prs" \
       --argjson into "$into" --argjson pushes "$(jq -s . <<<"$pushes")" "$decide"
 }
@@ -100,7 +100,7 @@ for row in "${rows[@]}"; do
   spared="$(jq '.protected or .name == "main" or (.name | test("^(renovate|keep)/"))' <<<"$row")"
   if [ "$spared" != false ]; then
     verdict=keep reason="never pruned"
-  elif answer="$(judge "$row")" && [[ "$answer" == *$'\t'* ]]; then
+  elif answer="$(judge "$row" "$name")" && [[ "$answer" == *$'\t'* ]]; then
     verdict="${answer%%$'\t'*}" reason="${answer#*$'\t'}"
   else
     verdict=undecided reason="GitHub's answer was missing or malformed" failed=1
