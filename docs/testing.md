@@ -1140,7 +1140,7 @@ To recalibrate every leg from one arm64 CI run, name the run:
 task performance:calibrate -- <run-id>
 ```
 
-It replaces every figure and the default source together, and removes obsolete overrides. To
+It replaces every figure and the default source together, from the first run when you name several, and removes obsolete overrides. To
 recalibrate one ecosystem alone, take all its figures from one arm64 CI report by hand, record the
 runner, URL, and executed commit in its source override, and keep the other ecosystems' values and
 source records unchanged.
@@ -1161,9 +1161,11 @@ run attempt, and recorded build conditions. A missing or failed row keeps the al
 
 ### Time references
 
-The same job compares each leg's time with a reference, so a slowdown that allocates nothing is
-visible before merge. On 30 December 2026 a branch that hashed every metadata chunk 20 more times made
-npm listings 85% slower and stayed within every allocation budget.
+The same job compares each leg's time with a reference, so a large slowdown that
+allocates nothing is visible before merge. On 30 December 2026 a branch that hashed every metadata
+chunk 20 more times stayed within every allocation budget. Against these references it would have
+warned on npm, about 85% slower, and on PyPI, about 50%. Cargo's 24% and RubyGems' 11% stay under
+the margin.
 
 GitHub's `ubuntu-26.04-arm` label hands out two processors, the Neoverse-N2 and the Neoverse-V3, and
 the V3 runs the same leg in 65% to 85% of the time. A time therefore means something only beside a
@@ -1178,11 +1180,14 @@ each, and the job names the processor it ran on.
 - A leg more than the margin faster raises a warning that asks for a recalibration.
 - A processor without a reference gives a notice and no comparison, as on a local x86_64 run.
 
-The margin comes from 163 allocation jobs of 30 October to 30 December 2026. Within one
-processor, no ecosystem's leg read more than 16% above its median in any of them. A slowdown of one package
-alone, or one under 25%, still passes without a word.
+The margin comes from 163 allocation jobs, taken on either side of a run of speed changes that landed
+on 19 to 21 December 2026: 30 October to 18 December, and 22 to 30 December. Against the median of its
+own processor in its own stretch, no ecosystem's leg read more than 16% high in any of them. A slowdown
+of one package alone, or one under 25%, still passes without a word. A leg with no reference is not
+compared, and the job says which.
 
-Name several runs to write the references too. Each processor that at least three of them were on
+Name several runs to write the references too, the newest run on `main` first, because the first one
+sets the allocation budgets. Each processor that at least three of them were on
 takes its median times from those runs, and the other references stay:
 
 ```bash
@@ -2430,7 +2435,7 @@ Keep live unavailability distinct from refused product behaviour and planned cov
 | Metadata residency captures and limits, gating in `ecluse-residency` | Add a `Residency` record through `residencyFor` in [Probe.hs](../test/residency/Ecluse/Core/Server/MemoryModel/Probe.hs). Supply authenticated captures, an exact `Calibration` for the charges, measured `Figures` for each capture, the entry bound and probe hooks. Add the document cut and heavy-base text in `Ecluse.Test.Corpus.Subset` and `Ecluse.Test.Corpus.Merge` | The residency coverage check fails by ecosystem name when a registered adapter lacks its provider. It checks non-empty captures, and one `Figures` record for each capture and no other. Ecosystems without adapters remain excluded. The complete corpus needs a capture above 3,687,514 bytes. [Benchmark captures](#benchmark-captures) defines authentication. [Listing peaks](#listing-peaks) defines calibration and its checks. |
 | Read evaluation, gating in `ecluse-residency` | The same captures, and an arm for the ecosystem's served-document form in `documentKeys` in [MetadataResidencySpec.hs](../test/residency/Ecluse/Core/Registry/MetadataResidencySpec.hs) | Without that arm, the weak-pointer check of [Read evaluation](#read-evaluation) finds only the document itself and fails. |
 | Work-per-request instance and corpus | Register an `EcosystemBench` in [Ecluse.Test.EcosystemBench](../test/support/Ecluse/Test/EcosystemBench.hs), with frozen bytes under `bench/corpus/<ecosystem>/`, pins in `bench/corpus/pins.json`, and a synthetic byte generator | Every registered ecosystem runs each metadata group through the shared record. [PyPI captures](../bench/corpus/pypi/) use the shipped PEP 691 Simple JSON format. Generator checks cover decoding, projection, selective reads, and artifact URL rewriting. New instances require no changes to the benchmark groups or report renderer. |
-| Allocation budgets | Per-package, per-leg figures in the ecosystem's section of `acceptance/criteria.json`, and osv.dev records for at least one capture under `bench/corpus/advisories/<ecosystem>/`, pinned at `advisories.records.<ecosystem>` in `bench/corpus/pins.json` | The [harness](../acceptance/app/Main.hs) measures every entry of the registered `EcosystemBench` corpus: the committed captures in the gating `captures` mode, and live npm packuments and PyPI PEP 691 Simple JSON documents in the `live` mode. Each ecosystem has its own report section. A new corpus entry needs calibrated figures before the gate passes. Both modes run `checkCapturesServed` from `Ecluse.Test.Corpus.Advisories` before they measure, which stops the run unless the served advisories cover at least one capture and return rows for each capture they cover. |
+| Allocation budgets | Per-package, per-leg figures in the ecosystem's section of `acceptance/criteria.json` and, for the time warnings, `acceptance/times.json`, and osv.dev records for at least one capture under `bench/corpus/advisories/<ecosystem>/`, pinned at `advisories.records.<ecosystem>` in `bench/corpus/pins.json` | The [harness](../acceptance/app/Main.hs) measures every entry of the registered `EcosystemBench` corpus: the committed captures in the gating `captures` mode, and live npm packuments and PyPI PEP 691 Simple JSON documents in the `live` mode. Each ecosystem has its own report section. A new corpus entry needs calibrated figures before the gate passes. Both modes run `checkCapturesServed` from `Ecluse.Test.Corpus.Advisories` before they measure, which stops the run unless the served advisories cover at least one capture and return rows for each capture they cover. |
 | Load fixture | `bench/load/Ecluse/BenchLoad/<Ecosystem>.hs` exporting an `UpstreamFixture`, registered in `bench/load/Ecluse/BenchLoad/Scenarios.hs`, with a [success floor](#success-floors) cell for each scenario pass in `bench/load/floors.json`, uncalibrated until a calibration | [npm](../bench/load/Ecluse/BenchLoad/Npm.hs), [PyPI](../bench/load/Ecluse/BenchLoad/PyPI.hs), [Cargo](../bench/load/Ecluse/BenchLoad/Cargo.hs) and [RubyGems](../bench/load/Ecluse/BenchLoad/RubyGems.hs) run metadata, artifact, and cache scenarios through shared proxy wiring. Each fixture gives `Ecluse.BenchLoad.PrivateCopy` its corpus, stub, listing URL and `Ecluse.Test.Corpus.Subset` cut for the private-copy scenarios. PyPI checks PEP 691 indices and wheel bodies before load. Its eviction cache stays below the actual corpus working set. PyPI worker mirroring measures four native archive files per job through verified extraction, upload, durable state and final completion proof. |
 
 The shared residency gate remains in

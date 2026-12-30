@@ -6,7 +6,7 @@
 that is not flagged report-only takes the floor fraction of the median of its three first-attempt
 counts. The runs must be dispatches of one commit, every run must be held to the floors, and every
 count must come from a first attempt that ran clean. Under each pod shape, most of the runs must be on
-the calibration's processor, so each median is one of its counts or lies next to one.
+the calibration's processor, so each median is one of its counts or lies between two.
 -}
 module Ecluse.BenchReport.Calibration (
     RunObservations (..),
@@ -91,6 +91,7 @@ calibrate floors runs selection = do
         [ "under " <> renderPodShape shape <> ", most runs must be on the " <> processor <> ", and they were on: " <> T.intercalate ", " used <> ". Dispatch another run in place of one that was not"
         | shape <- ordNub (map fst targets)
         , let used = [soProcessor job | Just job <- map (Map.lookup shape . roShapes) runs]
+        , not (null used)
         , 2 * length (filter (== processor) used) <= length used
         ]
     processor = calProcessor (floorsCalibration floors)

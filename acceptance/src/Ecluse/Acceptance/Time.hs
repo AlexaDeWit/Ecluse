@@ -78,8 +78,8 @@ loadTimeReferences = readFileLBS path >>= either (\e -> fail (path <> " did not 
 data TimeReport
     = -- | No reference covers the processor, named where Linux names it.
       NoReference (Maybe Text)
-    | -- | The processor, the margin in percent, and each compared leg.
-      Compared Text Int [LegTime]
+    | -- | The processor, the margin in percent, each compared leg, and what the reference does not cover.
+      Compared Text Int [LegTime] [Text]
     deriving stock (Eq, Show)
 
 -- | One leg of an ecosystem: the median change over its packages, in percent.
@@ -107,6 +107,12 @@ assessTimes references processor runs = case processor >>= \name -> (name,) <$> 
             , leg <- universe
             , Just ratios <- [nonEmpty (mapMaybe (ratio reference ecosystem leg) outcomes)]
             ]
+            [ ecosystemName ecosystem <> " " <> sampleName sample <> " " <> legKey leg
+            | (ecosystem, outcomes) <- runs
+            , Measured sample <- outcomes
+            , (leg, _) <- sampleLegs sample
+            , Map.notMember (ecosystem, sampleName sample, leg) (prMilliseconds reference)
+            ]
   where
     ratio reference ecosystem leg = \case
         Measured sample -> (/) . measuredMs <$> lookupLeg leg sample <*> Map.lookup (ecosystem, sampleName sample, leg) (prMilliseconds reference)
@@ -130,7 +136,7 @@ renderTimeReport report = T.unlines (["### Time against this processor's referen
   where
     body = \case
         NoReference processor -> ["acceptance/times.json holds no reference for " <> maybe "this unnamed processor" ("the " <>) processor <> ", so this run compares no time."]
-        Compared processor margin legs ->
+        Compared processor margin legs uncovered ->
             [ "The median change over the ecosystem's packages, against acceptance/times.json on the " <> processor <> ". A leg more than " <> show margin <> "% slower raises a warning and does not change the result."
             , ""
             , "| Ecosystem | Leg | Packages | Time | |"
@@ -139,12 +145,13 @@ renderTimeReport report = T.unlines (["### Time against this processor's referen
                 <> [ cells [ecosystemName (ltEcosystem leg), legKey (ltLeg leg), show (ltPackages leg), signedPercent (ltChangePercent leg), fromMaybe "within" (outsideMargin margin leg)]
                    | leg <- legs
                    ]
+                <> (if null uncovered then [] else ["", "Without a reference, so not compared: " <> T.intercalate ", " uncovered <> "."])
 
 -- | A GitHub warning for each leg outside the margin, or a notice that no reference covers the processor.
 timeAnnotations :: TimeReport -> [Text]
 timeAnnotations = \case
     NoReference processor -> ["::notice title=No time reference for this processor::acceptance/times.json does not cover " <> fromMaybe "an unnamed processor" processor <> ", so this run compares no time."]
-    Compared processor margin legs ->
+    Compared processor margin legs uncovered ->
         [ "::warning title=Time outside its reference::"
             <> ecosystemName (ltEcosystem leg)
             <> " "
@@ -159,3 +166,4 @@ timeAnnotations = \case
         | leg <- legs
         , Just verdict <- [outsideMargin margin leg]
         ]
+            <> ["::notice title=Legs without a time reference::acceptance/times.json does not cover " <> show (length uncovered) <> " leg(s) on the " <> processor <> ". The report names them." | not (null uncovered)]
