@@ -875,8 +875,8 @@ selected reads as well as retained hits before admitting production traffic.
 
 ### Measured capacity
 
-The table shows about how many requests a second one proxy pod answers when its CPU is the limit. Use
-it to choose a first replica count, then load-test with your own packages.
+The table shows about how many requests a second one proxy pod answered under a steady load of 100
+connections. Use it to choose a first replica count, then load-test with your own packages.
 
 | Pod | Ecosystem | Listings | Files, private | Files, public |
 |---|---|--:|--:|--:|
@@ -899,21 +899,30 @@ it to choose a first replica count, then load-test with your own packages.
   that Écluse checks and fetches from the public registry.
 
 Each figure is the median of three load tests on 30 December 2026, on GitHub's arm64 runners with
-Neoverse-N2 processors. One hundred connections asked without pause for 30 seconds. Files were
-355 KiB, and listings came from popular packages, whose histories are long. The registries were
+Neoverse-N2 processors. Each test ran for 30 seconds with files of 355 KiB. The registries were
 simulated on the same machine and answered after 20 ms, so no network limit applied. The load
-generator shared the four CPUs of the larger pods, so those figures are on the low side.
+generator shared the four CPUs of the larger pods.
+
+The two kinds of figure read differently:
+
+- **CPU limited most of the listings.** They were of nine popular npm packages, and three for each
+  other ecosystem, so many requests at once asked for the same package and shared its work. Expect
+  fewer listings a second when your builds ask for many different packages.
+- **CPU did not limit most of the files.** The 20 ms wait, the pod's admission slots or the load
+  generator ran out first. Read these as rates a pod reached, not as its ceiling. They fall when your
+  registries answer more slowly.
 
 For sizing:
 
 - Size for listings, because one costs far more CPU than a file.
-- Add CPU before memory. Going from 2 to 4 CPUs doubled the listings or better, and going from 1 to
-  2 GiB did not raise them clearly.
-- Plan well below these rates. At them, the median npm listing took about a second or more, and the 2 CPU
+- Add CPU before memory. Going from 2 to 4 CPUs about doubled the listings or better, and going from
+  1 to 2 GiB did not raise them clearly.
+- Plan well below these rates. At them, the median npm listing took 0.8 to 2 seconds, and the 2 CPU
   pod refused about a quarter of them with `503`.
 - Check your network too. A thousand of these files a second is about 3 Gbit/s in and the same out.
-- Compression costs a fifth to a half of the npm, PyPI and Cargo listing rate. Turn it off with
-  `ECLUSE_SERVER__METADATA_GZIP=false` when a front proxy already compresses.
+- Compression costs a fifth to a half of the npm, PyPI and Cargo listing rate, and up to a fifth for
+  RubyGems. Turn it off with `ECLUSE_SERVER__METADATA_GZIP=false` when a front proxy already
+  compresses.
 
 ### Upgrade existing limits and admission pins
 

@@ -1140,10 +1140,10 @@ To recalibrate every leg from one arm64 CI run, name the run:
 task performance:calibrate -- <run-id>
 ```
 
-It replaces every figure and the default source together, from the first run when you name several, and removes obsolete overrides. To
-recalibrate one ecosystem alone, take all its figures from one arm64 CI report by hand, record the
-runner, URL, and executed commit in its source override, and keep the other ecosystems' values and
-source records unchanged.
+It replaces every figure and the default source together, from the first run when you name several,
+and removes obsolete overrides. To recalibrate one ecosystem alone, take all its figures from one arm64
+CI report by hand, record the runner, URL, and executed commit in its source override, and keep the
+other ecosystems' values and source records unchanged.
 A pull request run checks out the merge of its head into the base.
 The checkout log names that commit. The job writes its report to the run summary and uploads it as
 `perf-allocation-report.md`.
@@ -1161,11 +1161,11 @@ run attempt, and recorded build conditions. A missing or failed row keeps the al
 
 ### Time references
 
-The same job compares each leg's time with a reference, so a large slowdown that
-allocates nothing is visible before merge. On 30 December 2026 a branch that hashed every metadata
-chunk 20 more times stayed within every allocation budget. Against these references it would have
-warned on npm, about 85% slower, and on PyPI, about 50%. Cargo's 24% and RubyGems' 11% stay under
-the margin.
+The same job compares each leg's time with a reference, so a large slowdown that allocates almost
+nothing is visible before merge. On 30 December 2026 a branch that hashed every metadata chunk 20 more
+times stayed within every allocation budget of that day, with at most 1.3% more allocation. Against
+these references its whole-listing legs would have warned on npm, about 85% slower, and on PyPI, about
+50%. Cargo's 24% and RubyGems' 11% stay under the margin.
 
 GitHub's `ubuntu-26.04-arm` label hands out two processors, the Neoverse-N2 and the Neoverse-V3, and
 the V3 runs the same leg in 65% to 85% of the time. A time therefore means something only beside a
@@ -1187,8 +1187,8 @@ of one package alone, or one under 25%, still passes without a word. A leg with 
 compared, and the job says which.
 
 Name several runs to write the references too, the newest run on `main` first, because the first one
-sets the allocation budgets. Each processor that at least three of them were on
-takes its median times from those runs, and the other references stay:
+sets the allocation budgets. Each processor that at least three of them were on takes its median times
+from those runs, and the other references stay:
 
 ```bash
 task performance:calibrate -- <run-id>,<run-id>,<run-id>
