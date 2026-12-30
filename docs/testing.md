@@ -1373,7 +1373,9 @@ ambient `ECLUSE_*` value. The harness reads the resolved `server.metadataGzip` l
 boot log, refuses a proxy that states another posture or none, and names the posture in the
 report's operating point. The floors measure identity listings, so a run with gzip on is not held to
 them. The capacity figures in the
-[operator manual](../web/content/docs/operations.md#measured-capacity) come from such runs, and the gzip
+[operator manual](../web/content/docs/operations.md#measured-capacity) come from such runs: three
+dispatches per limited pod shape with `metadata-gzip` on, over each ecosystem's cold listing with
+shipped advisories (`-advisories`), private file (`-hot-path`) and public file (`-onboarding`). The gzip
 rows under [Metadata gzip rows](#metadata-gzip-rows) measure the compression alone.
 
 `BENCH_LOAD_POD` names the pod shape: `unlimited`, a CPU-time quota such as `2cpu`, a memory limit

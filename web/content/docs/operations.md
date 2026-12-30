@@ -875,31 +875,45 @@ selected reads as well as retained hits before admitting production traffic.
 
 ### Measured capacity
 
-The table shows how many requests a second one proxy pod answers when its CPU is the limit. Use it to
-choose a first replica count, then load-test with your own packages.
+The table shows about how many requests a second one proxy pod answers when its CPU is the limit. Use
+it to choose a first replica count, then load-test with your own packages.
 
-| Pod | Ecosystem | Listing | File, private | File, public |
+| Pod | Ecosystem | Listings | Files, private | Files, public |
 |---|---|--:|--:|--:|
-| 2 CPU / 1 GiB | npm | pending | pending | pending |
+| 2 CPU / 1 GiB | npm | 38 | 2,800 | 1,900 |
+| 2 CPU / 1 GiB | PyPI | 87 | 1,800 | 1,500 |
+| 2 CPU / 1 GiB | Cargo | 120 | 910 | 570 |
+| 2 CPU / 1 GiB | RubyGems | 280 | 830 | 640 |
+| 4 CPU / 1 GiB | npm | 100 | 3,200 | 2,100 |
+| 4 CPU / 1 GiB | PyPI | 170 | 1,900 | 1,500 |
+| 4 CPU / 1 GiB | Cargo | 320 | 1,300 | 980 |
+| 4 CPU / 1 GiB | RubyGems | 560 | 1,200 | 1,100 |
+| 4 CPU / 2 GiB | npm | 87 | 3,100 | 2,000 |
+| 4 CPU / 2 GiB | PyPI | 170 | 2,000 | 1,600 |
+| 4 CPU / 2 GiB | Cargo | 340 | 1,400 | 990 |
+| 4 CPU / 2 GiB | RubyGems | 560 | 1,200 | 1,100 |
 
-- **Listing** is a package listing that Écluse reads from both registries, merges, checks against the
+- **Listings** are package listings that Écluse reads from both registries, merges, checks against the
   shipped rules and an advisory database, and compresses.
-- **File, private** is a download that the private registry already holds. **File, public** is one that
-  Écluse checks and fetches from the public registry.
+- **Files, private** are downloads that the private registry already holds. **Files, public** are ones
+  that Écluse checks and fetches from the public registry.
 
-The load test took these figures on 30 December 2026, on GitHub's arm64 runners with Neoverse-N2
-processors, as the median of three runs. One hundred connections asked without pause for 30 seconds.
-Each simulated registry answered after 20 ms. Files were about 355 KiB, and listings came from popular
-packages, whose histories are long. Your figures will differ with your processors, your registries, and
-the packages your builds use.
+Each figure is the median of three load tests on 30 December 2026, on GitHub's arm64 runners with
+Neoverse-N2 processors. One hundred connections asked without pause for 30 seconds. Files were
+355 KiB, and listings came from popular packages, whose histories are long. The registries were
+simulated on the same machine and answered after 20 ms, so no network limit applied. The load
+generator shared the four CPUs of the larger pods, so those figures are on the low side.
 
-Three things follow for sizing:
+For sizing:
 
-- Listings decide the size of a proxy, because one costs far more than a file. An install with a
-  lockfile mostly asks for files, while one that resolves versions asks for a listing per package.
-- CPU matters more than memory.
-- A pod at these rates has no CPU to spare, and requests over its limits get `503`. Plan for a part of
-  them, and keep a second replica for a restart.
+- Size for listings, because one costs far more CPU than a file.
+- Add CPU before memory. Going from 2 to 4 CPUs doubled the listings or better, and going from 1 to
+  2 GiB did not raise them clearly.
+- Plan well below these rates. At them, the median npm listing took about a second or more, and the 2 CPU
+  pod refused about a quarter of them with `503`.
+- Check your network too. A thousand of these files a second is about 3 Gbit/s in and the same out.
+- Compression costs a fifth to a half of the npm, PyPI and Cargo listing rate. Turn it off with
+  `ECLUSE_SERVER__METADATA_GZIP=false` when a front proxy already compresses.
 
 ### Upgrade existing limits and admission pins
 
