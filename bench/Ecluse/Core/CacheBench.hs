@@ -7,11 +7,12 @@ Key construction builds one key per sample.
 -}
 module Ecluse.Core.CacheBench (benchmarks) where
 
-import Ecluse.Core.Package (PackageName)
+import Ecluse.Core.Ecosystem (Ecosystem (Cargo, RubyGems))
+import Ecluse.Core.Package (PackageName, mkPackageName)
 import Ecluse.Core.Server.Cache.Store (SingleFlight, newSingleFlightWithBackend, resolveSingleFlight)
 import Ecluse.Core.Server.Cache.Types (CacheKey, Source (Source), assembledKey, fullKey, versionKey)
 import Ecluse.Core.Server.Pipeline.Packument.Representation (packumentETag)
-import Ecluse.Core.Version (Version)
+import Ecluse.Core.Version (Version, mkVersion)
 import Ecluse.Test.Package (npmVersion, pypiVersion, scopedNpm, unscopedNpm, unscopedPyPI)
 import Ecluse.Test.Server.Cache (newSingleFlight)
 import Test.Tasty (localOption, mkTimeout)
@@ -47,6 +48,8 @@ keySubjects =
     [ ("npm name", "https://proxy.example/npm", Source "https://registry.npmjs.org", unscopedNpm "react", npmVersion "18.3.1")
     , ("scoped npm name", "https://proxy.example/npm", Source "https://registry.npmjs.org", scopedNpm "babel" "core", npmVersion "7.26.0")
     , ("PyPI name", "https://proxy.example/pypi", Source "https://pypi.org/simple", unscopedPyPI "requests", pypiVersion "2.32.3")
+    , ("Cargo name", "https://proxy.example/cargo", Source "https://index.crates.io", mkPackageName Cargo Nothing "tokio", mkVersion Cargo "1.48.0")
+    , ("RubyGems name", "https://proxy.example/rubygems", Source "https://rubygems.org", mkPackageName RubyGems Nothing "rails", mkVersion RubyGems "8.1.1")
     ]
 
 capacityBench :: Int -> IO Benchmark

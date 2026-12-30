@@ -19,6 +19,7 @@ build-type:    Simple
 -- fixtures with `task gen-version-fixtures` and pinned captures with `task gen-bench-corpus`.
 extra-source-files:
   acceptance/criteria.json
+  acceptance/times.json
   bench/corpus/advisories/README.md
   bench/corpus/advisories/epss.csv
   bench/corpus/advisories/npm/*.json
@@ -2441,6 +2442,7 @@ executable bench-load
     , ecluse
     , ecluse:ecluse-bench-load
     , ecluse:ecluse-core
+    , ecluse:ecluse-report-format
     , ecluse:ecluse-runtime
     , ecluse:ecluse-test-support
     , aeson            >=2.2 && <2.4
@@ -2507,7 +2509,10 @@ library ecluse-report-format
   exposed-modules:
     Ecluse.Report.Markdown
     Ecluse.Report.BenchLabels
-  build-depends: text ^>=2.1
+    Ecluse.Report.Processor
+  build-depends:
+    , directory  ^>=1.3
+    , text       ^>=2.1
 
 -- Native report rendering and typed receipt assembly stay outside the shipped library.
 library ecluse-bench-report
@@ -2561,6 +2566,7 @@ library ecluse-acceptance
   exposed-modules:
     Ecluse.Acceptance
     Ecluse.Acceptance.Evidence
+    Ecluse.Acceptance.Time
   build-depends:
     , ecluse:ecluse-report-format
     , ecluse:ecluse-core
@@ -2583,6 +2589,7 @@ executable perf-acceptance
     , ecluse
     , ecluse:ecluse-acceptance
     , ecluse:ecluse-core
+    , ecluse:ecluse-report-format
     , ecluse:ecluse-test-support
     , aeson            >=2.2 && <2.4
     , bytestring       ^>=0.12

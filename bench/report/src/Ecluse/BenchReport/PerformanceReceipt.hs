@@ -156,7 +156,7 @@ reportPath = \case
 artifactPaths :: Text -> [FilePath]
 artifactPaths kind =
     [nativePath kind, reportPath kind, "bench/corpus/pins.json"] <> case kind of
-        "allocation" -> ["acceptance/criteria.json"]
+        "allocation" -> ["acceptance/criteria.json", "acceptance/times.json"]
         "live-allocation" -> ["acceptance/criteria.json"]
         "benchmark" -> []
         _ -> ["bench/load/floors.json"]

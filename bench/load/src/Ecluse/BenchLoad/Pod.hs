@@ -169,12 +169,14 @@ data ProxyTuning = ProxyTuning
     -- ^ Further RTS flags for the proxy's @GHCRTS@, after the harness's own, such as @-C0@.
     , ptEventlogDir :: Maybe FilePath
     -- ^ The directory each proxy writes its eventlog to, which slows the proxy.
+    , ptMetadataGzip :: Bool
+    -- ^ Whether the proxy compresses listings, as the shipped default does. The floors hold with it off.
     }
     deriving stock (Eq, Show)
 
 -- | The proxy as the scheduled runs boot it.
 noTuning :: ProxyTuning
-noTuning = ProxyTuning Nothing Nothing Nothing Nothing [] Nothing
+noTuning = ProxyTuning Nothing Nothing Nothing Nothing [] Nothing False
 
 {- | Refuse an RTS flag a run may not add: one without a leading dash, and the flags the harness or the
 proxy's boot sets itself (@-T@, @-N@ and @-maxN@, @-A\<size\>@, @-M\<size\>@, and the eventlog's @-l@ and

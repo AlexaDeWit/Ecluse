@@ -44,6 +44,10 @@ on:
       upstream-latency-ms:
         description: "Fixed upstream latency in ms for every ecosystem (blank: 20, the calibrated value). Any other value is not held to the floors."
         required: false
+      metadata-gzip:
+        description: "Serve compressed listings, as the shipped default does. A run with it on is not held to the floors."
+        type: boolean
+        default: false
       calibration-slot:
         description: "A calibration dispatch's slot, such as 1, 2 or 3, so dispatches at one ref and pod shape run side by side instead of replacing each other (blank: none)"
         required: false
@@ -94,6 +98,7 @@ env:
   # The probe times each public registry for the report's attribution and never changes the injection.
   BENCH_LOAD_PROBE_RTT: "1"
   BENCH_LOAD_UPSTREAM_LATENCY_MS: ${{ inputs.upstream-latency-ms || '20' }}
+  BENCH_LOAD_PROXY_METADATA_GZIP: ${{ inputs.metadata-gzip && 'true' || '' }}
   BENCH_LOAD_ISOLATE_OHA: "1"
   # The proxy's own cgroups sit beside the harness under this directory (see the steps).
   BENCH_LOAD_CGROUP: /sys/fs/cgroup/ecluse-bench-load

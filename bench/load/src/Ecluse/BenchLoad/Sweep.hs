@@ -107,7 +107,7 @@ armOf o =
         <*> (bootValuesOf =<< o .: "expect")
   where
     -- The runner sets an eventlog arm's directory, so the parsed arm carries none.
-    tuningOf = ProxyTuning <$> o .:? "cpus" <*> o .:? "cores" <*> o .:? "maxHeapBytes" <*> o .:? "allocAreaMib" <*> (rtsOf =<< o .:? "rts") <*> pure Nothing
+    tuningOf = ProxyTuning <$> o .:? "cpus" <*> o .:? "cores" <*> o .:? "maxHeapBytes" <*> o .:? "allocAreaMib" <*> (rtsOf =<< o .:? "rts") <*> pure Nothing <*> pure False
     rtsOf = either (fail . toString) pure . checkRtsFlags . maybe [] words
     shapeOf = either (fail . toString) pure . parsePodShape
     bootValuesOf expected = BootValues <$> expected .: "capabilities" <*> expected .: "allocAreaMib" <*> expected .:? "maxHeapMib" <*> expected .: "admission"
