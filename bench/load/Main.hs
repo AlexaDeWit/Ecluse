@@ -74,6 +74,7 @@ import Ecluse.BenchLoad.Scenarios (checkFixtureCoverage, checkedCounts, findScen
 import Ecluse.BenchLoad.Selection (fixtureSection, measurementConditionVersion, scenarioKey)
 import Ecluse.BenchLoad.Verdict (Attempts, Outcome, confirmBreaches, runVerdict)
 import Ecluse.Core.Ecosystem (Ecosystem (Cargo, Npm, PyPI, RubyGems))
+import Ecluse.Report.Processor (runningProcessor)
 import Ecluse.Test.Registry.Cargo.Fixtures (cargoShard)
 import Ecluse.Test.Registry.Cargo.Reference (IndexLine (indexValue), referenceIndex)
 import Ecluse.Test.Registry.RubyGems.Reference (referenceInfo)
@@ -128,6 +129,8 @@ data Setup = Setup
     , setupSelf :: FilePath
     , setupCapabilities :: Int
     , setupProcessors :: Int
+    , setupProcessor :: Maybe Text
+    -- ^ The processor's name. Two runners of one label can carry different ones.
     }
 
 runPasses :: Map Text Text -> LoadKnobs -> Int -> PodShape -> Text -> Maybe [Text] -> IO ([Text], [Text])
@@ -140,6 +143,7 @@ runPasses environment knobs processors shape profile selected = do
     rubyGemsFetch <- probeLiveFetchOf RubyGems
     self <- getExecutablePath
     capabilities <- getNumCapabilities
+    processor <- runningProcessor
     let liveFetchOf eco = case eco of
             Npm -> npmFetch
             PyPI -> pypiFetch
@@ -153,7 +157,7 @@ runPasses environment knobs processors shape profile selected = do
                 , rfConditions = measurementConditionVersion
                 }
         enforcement = enforce floors facts
-        setup = Setup knobs shape selected enforcement liveFetchOf self capabilities processors
+        setup = Setup knobs shape selected enforcement liveFetchOf self capabilities processors processor
     ran <- catMaybes <$> traverse (fixturePasses setup) fixtures
     when (null ran) (benchFail "no scenario matched BENCH_LOAD_SCENARIOS under this pod shape")
     -- Re-runs wait for the end of the job, so a breach and its re-runs do not share one slow spell.
@@ -163,7 +167,7 @@ runPasses environment knobs processors shape profile selected = do
         provenance = Map.fromList [("loadProfile", profile), ("floorMeasurementConditions", calConditions calibration)]
     writeLoadObservations (Map.union provenance (measurementConditions setup facts)) enforcement violations passes
     pure
-        ( map fprBody ran <> [renderConfirmations enforcement passes, renderFloors calibration enforcement]
+        ( map fprBody ran <> [renderConfirmations enforcement passes, renderFloors calibration processor enforcement]
         , violations
         )
 
@@ -188,6 +192,7 @@ measurementConditions setup facts =
         , ("operatingPoint", show (rfSettings facts))
         , ("capabilities", show (setupCapabilities setup))
         , ("processors", show (setupProcessors setup))
+        , ("processor", fromMaybe "" (setupProcessor setup))
         , ("durationSeconds", show (lkDurationSeconds knobs))
         , ("concurrency", show (lkConcurrency knobs))
         , ("payloadBytes", show (lkPayloadBytes knobs))
@@ -223,6 +228,7 @@ fixturePasses setup fixture
                     { sectionKnobs = knobs
                     , sectionCapabilities = capabilities
                     , sectionProcessors = setupProcessors setup
+                    , sectionProcessor = setupProcessor setup
                     , sectionShape = setupShape setup
                     , sectionEcosystem = eco
                     , sectionEnforcement = setupEnforcement setup

@@ -35,7 +35,7 @@ import Ecluse.BenchLoad.CpuUse (
     proxyCpuShare,
  )
 import Ecluse.BenchLoad.Exposition (CacheOutcomes (..), GaugeSummary (..))
-import Ecluse.BenchLoad.Floors (Calibration (calFloorFraction), Confirmation (cfCap, cfReruns), Enforcement (Enforced), FloorCheck (..), FloorKey, Pass (ConcurrencyOne, Loaded), PassSelection (LoadedPassOnly), describeEnforcement, floorCheck, floorsPath, passKey)
+import Ecluse.BenchLoad.Floors (Calibration (calFloorFraction, calProcessor), Confirmation (cfCap, cfReruns), Enforcement (Enforced), FloorCheck (..), FloorKey, Pass (ConcurrencyOne, Loaded), PassSelection (LoadedPassOnly), describeEnforcement, floorCheck, floorsPath, passKey)
 import Ecluse.BenchLoad.Harness (LoadKnobs (..), LoadSummary (..), ProxyFigures (..), ScenarioReport (..), hasDiagnosticBurst, windowAttempts, windowRefusals, windowSuccesses)
 import Ecluse.BenchLoad.Latency (Percentiles (..))
 import Ecluse.BenchLoad.Normalise (
@@ -61,6 +61,7 @@ data Section = Section
     -- ^ The knobs of the loaded pass, with the latency its fixture injects.
     , sectionCapabilities :: Int
     , sectionProcessors :: Int
+    , sectionProcessor :: Maybe Text
     , sectionShape :: PodShape
     , sectionEcosystem :: Ecosystem
     , sectionEnforcement :: Enforcement
@@ -77,7 +78,7 @@ renderReports section =
         , "_Successful responses per window are the primary figure. Reading notes are at the end of the report._"
         , ""
         ]
-            <> operatingPointTable (sectionKnobs section) (sectionCapabilities section) (sectionProcessors section) (sectionShape section) (fromMaybe [] firstBoot)
+            <> operatingPointTable section (fromMaybe [] firstBoot)
             <> runtimeLines
             <> rulePolicyLines c1Reports reports
             <> [ "### At a glance"
@@ -102,14 +103,15 @@ renderReports section =
                 <> map ("- " <>) lines'
                 <> [""]
 
-operatingPointTable :: LoadKnobs -> Int -> Int -> PodShape -> [Text] -> [Text]
-operatingPointTable knobs capabilities processors shape boot =
+operatingPointTable :: Section -> [Text] -> [Text]
+operatingPointTable section boot =
     [ "**Operating point**"
     , ""
     , "| knob | value |"
     , "| --- | --- |"
-    , row "pod shape" (shapeNote shape capabilities (lkProxyTuning knobs))
-    , row "runner logical processors" (show processors <> " (oha is pinned to logical CPU 0 when isolated)")
+    , row "pod shape" (shapeNote (sectionShape section) capabilities (lkProxyTuning knobs))
+    , row "runner processor" (fromMaybe "unnamed" (sectionProcessor section))
+    , row "runner logical processors" (show (sectionProcessors section) <> " (oha is pinned to logical CPU 0 when isolated)")
     , row "harness GHC capabilities (-N)" (show capabilities)
     , row loadRow (loadCell (lkConcurrency knobs) (lkDurationSeconds knobs))
     , row "measurement conditions" measurementConditionVersion
@@ -126,6 +128,8 @@ operatingPointTable knobs capabilities processors shape boot =
         <> tuningRows knobs
         <> [""]
   where
+    knobs = sectionKnobs section
+    capabilities = sectionCapabilities section
     limits = bootLimits boot
     origin = maybe " (the proxy's computed default)" (const " (explicit)")
 
@@ -143,6 +147,7 @@ tuningRows knobs =
             <> ["-A" <> show n <> "m" | Just n <- [ptAllocAreaMib tuning]]
             <> ptRtsOptions tuning
             <> ["an eventlog per proxy" | isJust (ptEventlogDir tuning)]
+            <> ["server.metadataGzip" | ptMetadataGzip tuning]
 
 -- The first scenario's rule policy, and the proxies of either pass that logged a different one.
 rulePolicyLines :: [ScenarioReport] -> [ScenarioReport] -> [Text]
@@ -434,7 +439,7 @@ readingNotes =
     , "- **Allocation and collector figures describe the proxy process alone** over the measured window, and divide by every successful request in it: both generators of a paired scenario, every step of a ramp. The stub upstreams and the load generator run outside it."
     , "- **The proxy's cgroup is not charged for its logs.** They go through pipes the harness drains, and only unread pipe buffers, at most 64 KiB per pipe, count against the limit. On CI the build step has just built or restored the executable, so its text pages are already in the page cache when the proxy starts and are not charged to it either. The harness does not enforce that."
     , "- **Each scenario boots its own proxy** from its own cgroup, so the runtime posture and the admission budgets are the ones that pod shape resolves. A boot retried after the runtime could not start a thread gets a fresh cgroup, so its readings exclude the failed attempt."
-    , "- **Native metadata gzip is off** in every proxy. The harness sets `ECLUSE_SERVER__METADATA_GZIP=false` and refuses a proxy that logs another posture, so these figures measure identity listings, not gzip-enabled throughput. A report from a build before the setting shows it as unreported."
+    , "- **Native metadata gzip is off** in every proxy unless `BENCH_LOAD_PROXY_METADATA_GZIP=true` turns it on. The harness refuses a proxy that logs the other posture, and the operating point names the one it ran. With it off, these figures measure identity listings, not gzip-enabled throughput. A report from a build before the setting shows it as unreported."
     , "- **memory.peak** is the kernel's high-water mark for the proxy's cgroup. **RTS max memory in use** is what the heap held, the figure `-M` is compared with. The gap is off-heap and kernel memory."
     , "- **CPU figures** cover the window. The proxy's come from its cgroup's `cpu.stat` and from the RTS. The harness cgroup holds the load generator, the stubs, and the harness. The generator keeps its headroom while that cgroup and the CPU `oha` runs on each stay below " <> show (round (headroomLimit * 100) :: Int) <> "% busy. For a proxy placed on its own CPUs, busy time on them that the proxy did not spend comes from `/proc/stat`: runner services and the kernel."
     , "- **The in-flight gauge** is `ecluse.serve.admission.in_flight`, sampled each second. Requests that hold admission without finishing show as a flat, nonzero gauge beside zero successes. The serve slot held per success multiplies the gauge's mean by the window and divides by the successes, so it estimates how long one success kept its CPU slot."
@@ -499,8 +504,8 @@ renderThrash scenarioKey steps =
             <> " |"
 
 -- | Whether the run is held to the success floors, with their calibration or every reason it is not.
-renderFloors :: Calibration -> Enforcement -> Text
-renderFloors calibration enforcement =
+renderFloors :: Calibration -> Maybe Text -> Enforcement -> Text
+renderFloors calibration processor enforcement =
     T.unlines
         [ "## Success floors"
         , ""
@@ -509,6 +514,11 @@ renderFloors calibration enforcement =
         , "Each floor is "
             <> show (round (calFloorFraction calibration * 100) :: Int)
             <> "% of its cell's median count over three calibration runs, rounded up, so a count breaches exactly when it is below that share of the median. A cell without a floor checks zero successes and process failures only."
+        , ""
+        , maybe "This run's processor is unnamed" ("This run's processor is the " <>) processor
+            <> ", and the floors come from the "
+            <> calProcessor calibration
+            <> ". On a faster processor a floor sits lower against the same code's counts, so it catches only a deeper fall."
         ]
 
 {- | Every scenario pass that breached its floor on its first attempt, with the count of each attempt

@@ -5,6 +5,7 @@
     "runner": "ubuntu-26.04-arm",
     "runnerOs": "Linux",
     "runnerArch": "ARM64",
+    "processor": "Neoverse-N2",
     "operatingPoint": { "durationSeconds": 30, "concurrency": 100, "payloadBytes": 363520, "upstreamLatencyMs": 20, "cacheMaxEntries": 3, "workingSet": 64, "serveMaxInFlight": null, "publicConnectionsPerHost": null, "privateConnectionsPerHost": null, "scenarios": null, "patternOverrides": [] },
     "floorFraction": 0.60,
     "confirmationReruns": 1,

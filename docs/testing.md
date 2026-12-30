@@ -1072,8 +1072,8 @@ performance-acceptance harness in `acceptance/`, over the committed captures in 
 nine npm packuments, three PyPI Simple JSON documents, three Cargo sparse index files, and three
 RubyGems `/info` records. The input never changes between runs, so
 a changed figure comes from a changed build. The budgets cover allocation only. CPU work that
-allocates nothing leaves the figure unchanged, and shows only in the reports' time columns, which
-carry no budget.
+allocates nothing leaves the figure unchanged. It shows in the reports' time columns, which the
+[time references](#time-references) hold to a warning.
 
 Every leg reads its capture through the production read driver, `Ecluse.Core.Registry.Metadata.Fetch`,
 as a fetch from the capture's registry runs it. The harness holds the capture's bytes and feeds the
@@ -1106,8 +1106,8 @@ The harness runs each leg five times, each pass on its own copy of the capture, 
 median, with the smallest and largest pass beside it. It counts the bytes each pass allocates with
 GHC's per-thread allocation counter. For one build over one input, a leg's figure moves by a few
 hundredths of a percent between passes and runs, because each read draws a fresh table key. That
-stays far inside the margin, and the median absorbs the spread within a run. Wall-clock time appears
-in the report for information only.
+stays far inside the margin, and the median absorbs the spread within a run. Wall-clock time never
+changes the result.
 The age rules evaluate at each capture's `capturedAt` time in `bench/corpus/pins.json`, so they
 admit the same versions on every run. The harness links the shipped server's RTS options (the
 `shipped-rts` stanza in `ecluse.cabal`), and the report prints the capabilities and allocation area
@@ -1134,10 +1134,16 @@ The job fails closed. It fails when:
 A red result needs a human decision: fix the regression, or recalibrate. A leg that allocates more
 than the margin below its figure passes, and the job raises a warning on it that asks for a
 recalibration, because the budget no longer holds the gain.
-To recalibrate an ecosystem, take all its figures from one arm64 CI report.
-Record the runner, URL, and executed commit in its source override.
-Keep other ecosystems' values and source records unchanged. A full recalibration can instead
-replace every figure and the default source together, removing obsolete overrides.
+To recalibrate every leg from one arm64 CI run, name the run:
+
+```bash
+task performance:calibrate -- <run-id>
+```
+
+It replaces every figure and the default source together, and removes obsolete overrides. To
+recalibrate one ecosystem alone, take all its figures from one arm64 CI report by hand, record the
+runner, URL, and executed commit in its source override, and keep the other ecosystems' values and
+source records unchanged.
 A pull request run checks out the merge of its head into the base.
 The checkout log names that commit. The job writes its report to the run summary and uploads it as
 `perf-allocation-report.md`.
@@ -1152,6 +1158,36 @@ leg close to its budget can read differently there. On one x86_64 host every leg
 The CI job writes native row outcomes after measurement and audits one receipt per ecosystem.
 The receipt binds the reviewed four-leg requirements, report and corpus bytes, process result,
 run attempt, and recorded build conditions. A missing or failed row keeps the allocation job red.
+
+### Time references
+
+The same job compares each leg's time with a reference, so a slowdown that allocates nothing is
+visible before merge. On 30 December 2026 a branch that hashed every metadata chunk 20 more times made
+npm listings 85% slower and stayed within every allocation budget.
+
+GitHub's `ubuntu-26.04-arm` label hands out two processors, the Neoverse-N2 and the Neoverse-V3, and
+the V3 runs the same leg in 65% to 85% of the time. A time therefore means something only beside a
+reference from the same processor. [acceptance/times.json](../acceptance/times.json) holds one for
+each, and the job names the processor it ran on.
+
+- A leg's figure is the median change over its ecosystem's packages, because one package's time can
+  double on a shared runner while the others hold.
+- A leg more than `marginPercent` (25%) slower raises a warning. It never fails the job: time budgets
+  once failed on the runner's speed alone, and the owner replaced them with the allocation budgets
+  ([#1486](https://github.com/AlexaDeWit/Ecluse/issues/1486)).
+- A leg more than the margin faster raises a warning that asks for a recalibration.
+- A processor without a reference gives a notice and no comparison, as on a local x86_64 run.
+
+The margin comes from 163 allocation jobs of 30 October to 30 December 2026. Within one
+processor, no ecosystem's leg read more than 16% above its median in any of them. A slowdown of one package
+alone, or one under 25%, still passes without a word.
+
+Name several runs to write the references too. Each processor that at least three of them were on
+takes its median times from those runs, and the other references stay:
+
+```bash
+task performance:calibrate -- <run-id>,<run-id>,<run-id>
+```
 
 ## Benchmarks (non-gating)
 
@@ -1325,13 +1361,15 @@ host without an IPv6 loopback. While the stubs listened at `127.0.0.1` alone, ea
 a leg dialled by name waited 250 ms. An HTTPS deployment connects through
 `crypton-connection`, which tries the next address as soon as one refuses.
 
-Every load proxy runs with native metadata gzip off. The shared environment builder sets
-`ECLUSE_SERVER__METADATA_GZIP=false` for every scenario, ecosystem and pod shape, and drops an
+A load proxy runs with native metadata gzip off unless the run sets
+`BENCH_LOAD_PROXY_METADATA_GZIP=true`. The shared environment builder sets
+`ECLUSE_SERVER__METADATA_GZIP` to match for every scenario, ecosystem and pod shape, and drops an
 ambient `ECLUSE_*` value. The harness reads the resolved `server.metadataGzip` line back from the
 boot log, refuses a proxy that states another posture or none, and names the posture in the
-report's operating point. The floors therefore measure identity listings. A load run says nothing
-of gzip-enabled throughput: the gzip rows under [Metadata gzip rows](#metadata-gzip-rows) measure
-the enabled path's cost.
+report's operating point. The floors measure identity listings, so a run with gzip on is not held to
+them. The capacity figures in the
+[operator manual](../web/content/docs/operations.md#measured-capacity) come from such runs, and the gzip
+rows under [Metadata gzip rows](#metadata-gzip-rows) measure the compression alone.
 
 `BENCH_LOAD_POD` names the pod shape: `unlimited`, a CPU-time quota such as `2cpu`, a memory limit
 such as `1gib`, or both, such as `2cpu-1gib` or `4cpu-2gib`. Under any shape but `unlimited` the
@@ -1390,6 +1428,7 @@ that sets any of them is not held to the [success floors](#success-floors):
 | `BENCH_LOAD_PROXY_RTS` | Adds these RTS flags to the proxy's `GHCRTS`, such as `-C0.002`. A flag without a leading dash, and `-T`, `-N`, `-maxN`, `-A` or `-M` with a size, `-l` and `-ol`, which the harness or the boot sets, are refused. |
 | `BENCH_LOAD_PROXY_EVENTLOG_DIR` | Writes an eventlog of each proxy into this directory, named for its scenario, pass and control port. The eventlog slows the proxy. `scripts/eventlog-summary.sh` summarises the directory. |
 | `BENCH_LOAD_PROXY_STACKS=1` | With `BENCH_LOAD_PROXY_EVENTLOG_DIR`, also samples each proxy's thread stacks into a `.stacks` file beside its eventlog, every 20 ms or `BENCH_PROXY_STACKS_INTERVAL_MS`, for `scripts/black-hole-stacks.sh`. Sampling slows the proxy. |
+| `BENCH_LOAD_PROXY_METADATA_GZIP=true` | Serves compressed listings, as the shipped default does. The `metadata-gzip` input sets it on a dispatch. |
 | `BENCH_LOAD_PASSES=loaded` | Runs the loaded pass alone, which roughly halves the run |
 
 Every proxy without a memory limit gets `memory.high` at 4 GiB, which protects the runner. The
@@ -1724,6 +1763,11 @@ setting runs unheld. The harness still times one live fetch from each public reg
 (`BENCH_LOAD_PROBE_RTT`), for the report's service-time attribution alone: the probe never changes
 the injected latency or whether a run is held.
 
+The floors come from the processor `calibration.processor` names. The runner's label also hands out a
+faster one, where counts run up to about 50% higher, so on it a floor of 60% of the median sits near
+40% of a normal count and catches only a deeper fall. A run there is still held, and its report names
+both processors. Compare two runs' counts only when their reports name the same one.
+
 #### Breach confirmation
 
 A count of at least 1 below its floor is a breach. After the job's last pass, the harness re-runs
@@ -1760,6 +1804,7 @@ lands, every cell is uncalibrated, and a run checks zero successes and process f
    - runs that measured different commits
    - a run that was not a `workflow_dispatch`
    - a job that was not held
+   - a pod shape that two of the three runs measured on another processor than `calibration.processor`
    - a pass whose first attempt had no successes or a process failure
 
 3. Commit `bench/load/floors.json` in a pull request, with the printed table.
