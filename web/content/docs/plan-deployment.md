@@ -69,7 +69,7 @@ A proxy adds public metadata reads, so plan traffic across your organisation bef
 | Advisory directory | A writable volume at `/var/lib/ecluse/advisories`, accessible to UID/GID `65532`. An `emptyDir` is sufficient. |
 | Health checks | `/livez` for liveness and `/readyz` for readiness on port `8080`. Allow time for the first advisory download. |
 | Replicas | Scale proxy and mirror services separately if needed. Run one Pilot. Run no more than one Dredger per store. |
-| Resources | Set CPU and memory limits, then review the memory plan in startup logs. Validate capacity with your package mix. |
+| Resources | Set CPU and memory limits, then review the memory plan in startup logs. Start from the [measured capacity](@/docs/operations.md#measured-capacity), and validate it with your package mix. |
 | Configuration | Use the same intended policy across the proxy, workers, advisory publisher, and cleanup service. |
 
 ## On AWS {#aws}

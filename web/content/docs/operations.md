@@ -873,6 +873,34 @@ reads can share an active fetch. The local provider never retains full metadata.
 therefore does not promise that later full listings avoid origin reads. Test cold listings and
 selected reads as well as retained hits before admitting production traffic.
 
+### Measured capacity
+
+The table shows how many requests a second one proxy pod answers when its CPU is the limit. Use it to
+choose a first replica count, then load-test with your own packages.
+
+| Pod | Ecosystem | Listing | File, private | File, public |
+|---|---|--:|--:|--:|
+| 2 CPU / 1 GiB | npm | pending | pending | pending |
+
+- **Listing** is a package listing that Écluse reads from both registries, merges, checks against the
+  shipped rules and an advisory database, and compresses.
+- **File, private** is a download that the private registry already holds. **File, public** is one that
+  Écluse checks and fetches from the public registry.
+
+The load test took these figures on 30 December 2026, on GitHub's arm64 runners with Neoverse-N2
+processors, as the median of three runs. One hundred connections asked without pause for 30 seconds.
+Each simulated registry answered after 20 ms. Files were about 355 KiB, and listings came from popular
+packages, whose histories are long. Your figures will differ with your processors, your registries, and
+the packages your builds use.
+
+Three things follow for sizing:
+
+- Listings decide the size of a proxy, because one costs far more than a file. An install with a
+  lockfile mostly asks for files, while one that resolves versions asks for a listing per package.
+- CPU matters more than memory.
+- A pod at these rates has no CPU to spare, and requests over its limits get `503`. Plan for a part of
+  them, and keep a second replica for a restart.
+
 ### Upgrade existing limits and admission pins
 
 Review your config document and deployment environment together. Environment variables override
