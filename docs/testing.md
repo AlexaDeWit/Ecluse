@@ -1163,9 +1163,10 @@ run attempt, and recorded build conditions. A missing or failed row keeps the al
 
 The same job compares each leg's time with a reference, so a large slowdown that allocates almost
 nothing is visible before merge. On 30 December 2026 a branch that hashed every metadata chunk 20 more
-times stayed within every allocation budget of that day, with at most 1.3% more allocation. Against
-these references its whole-listing legs would have warned on npm, about 85% slower, and on PyPI, about
-50%. Cargo's 24% and RubyGems' 11% stay under the margin.
+times stayed within every allocation budget of that day, with at most 1.3% more allocation. Budgets
+recalibrated since would fail three of its 72 legs, by a third of a point. Against these references its
+whole-listing legs would have warned on npm, about 85% slower, and on PyPI, about 50%. Cargo's 24% and
+RubyGems' 11% stay under the margin.
 
 GitHub's `ubuntu-26.04-arm` label hands out two processors, the Neoverse-N2 and the Neoverse-V3, and
 the V3 runs the same leg in 65% to 85% of the time. A time therefore means something only beside a

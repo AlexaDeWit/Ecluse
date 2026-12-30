@@ -906,11 +906,13 @@ generator shared the four CPUs of the larger pods.
 The two kinds of figure read differently:
 
 - **CPU limited most of the listings.** They were of nine popular npm packages, and three for each
-  other ecosystem, so many requests at once asked for the same package and shared its work. Expect
-  fewer listings a second when your builds ask for many different packages.
-- **CPU did not limit most of the files.** The 20 ms wait, the pod's admission slots or the load
-  generator ran out first. Read these as rates a pod reached, not as its ceiling. They fall when your
-  registries answer more slowly.
+  other ecosystem, most with long histories. Many requests at once asked for the same package and
+  shared its work. Many different packages of this size would lower the rate, and smaller ones would
+  raise it.
+- **CPU did not limit most of the files.** The 20 ms wait on each registry call, the pod's admission
+  slots or the load generator held them back. On 2 CPUs, the npm files and PyPI's private files came
+  close to the CPU limit. Read the others as rates a pod reached, not as its ceiling. They fall when
+  your registries answer more slowly.
 
 For sizing:
 
