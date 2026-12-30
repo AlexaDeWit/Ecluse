@@ -10,7 +10,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 # Answers as the REST API does, from {branches, pulls, pushes}. BREAK names the query to fail
-# after a partial answer, and MOVE a branch that takes a push once it has been judged.
+# after a partial answer, LOOSE the pull request filter (head or base) to ignore, and MOVE a branch
+# that takes a push once it has been judged.
 cat >"$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -25,6 +26,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+query_name="$path${head:+:head}${base:+:base}"
+case "${LOOSE:-}" in
+  head) [ -z "$head" ] || head="" ;;
+  base) [ -z "$base" ] || { base="" && state=all; } ;;
+esac
 [ "$path" = activity ] || [ "$paginate" = yes ] || { echo "$path is not paginated" >&2 && exit 1; }
 case "$path" in
   branches) query='.branches' ;;
@@ -37,7 +43,7 @@ jq -c --arg head "$head" --arg base "$base" --arg ref "$ref" --arg state "$state
 if [ "$path" = activity ] && [ "$ref" = "refs/heads/${MOVE:-}" ]; then
   git -C "$SEED" push -q --force "$GITHUB_SERVER_URL/owner/repo.git" "main~1:$ref"
 fi
-[ "${BREAK:-}" != "$path${head:+:head}${base:+:base}" ]
+[ "${BREAK:-}" != "$query_name" ]
 STUB
 chmod +x "$work/bin/gh"
 
@@ -46,6 +52,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 remote="$work/host/owner/repo.git"
 git init -q --bare "$remote"
 git init -q -b main "$SEED"
+cd "$SEED"
 commit() {
   git -C "$SEED" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "$1"
   git -C "$SEED" rev-parse HEAD
@@ -167,6 +174,34 @@ fresh
 branch fix/merged && pull 10 fix/merged merged && edit '.pulls[0].head.sha = null'
 run 0
 says "an incomplete request keeps the branch" fix/merged undecided "a pull request came back incomplete"
+
+for repos in '.head.repo = null' '.head.repo = null | .base.repo = null'; do
+  for state in open closed merged; do
+    fresh
+    branch experiment/old 90 && pull 10 experiment/old "$state" && edit ".pulls[0] |= ($repos)"
+    run 0
+    says "$state, with $repos, keeps the branch" experiment/old undecided "a pull request came back incomplete"
+  done
+done
+
+fresh
+branch fix/base 90 && pull 10 fix/base merged && branch fix/top 90 && pull 11 fix/top open fix/base && edit '.pulls[1].state = null'
+run 0 LOOSE=base
+says "so does an incomplete request that targets it" fix/base undecided "a pull request came back incomplete"
+
+fresh
+branch chore-none 90
+branch fix/other 90 && pull 10 fix/other open
+for query in head base; do
+  run 0 LOOSE="$query"
+  says "requests of other branches do not count, should GitHub ignore the $query filter" chore-none undecided "no pull request"
+done
+
+fresh
+edit '.branches[0].protected = false'
+pull 10 main merged release/1
+run 0
+says "main stays, even unprotected" main keep "never pruned"
 
 fresh
 branch experiment/old 90

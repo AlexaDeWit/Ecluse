@@ -8,7 +8,8 @@
 # is listed as undecided for the owner.
 #
 # It only lists what it would delete unless DELETE_FINISHED_BRANCHES is "true". Needs REPO
-# (owner/name), and GH_TOKEN with contents: write to delete. Each line carries the full commit, so
+# (owner/name), and to delete, GH_TOKEN with contents: write and any git repository as the working
+# directory. Each line carries the full commit, so
 #   gh api "repos/$REPO/git/refs" -f ref=refs/heads/<branch> -f sha=<commit>
 # restores a deleted branch.
 set -euo pipefail
@@ -55,7 +56,8 @@ JQ
 )"
 
 pr_fields='.[] | {number, state, merged: (.merged_at != null), sha: .head.sha, head: .head.ref,
-  base: .base.ref, same_repo: (.head.repo.id == .base.repo.id)}'
+  base: .base.ref,
+  same_repo: ([.head.repo.id, .base.repo.id] | if all then .[0] == .[1] else null end)}'
 
 # Prints the verdict on one branch, or fails when any answer is missing or malformed.
 judge() {
