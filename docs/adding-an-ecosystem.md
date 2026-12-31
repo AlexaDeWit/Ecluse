@@ -16,8 +16,8 @@ The [Cargo integration map](cargo-readiness.md) links its native contract and im
 ## Rules every ecosystem follows
 
 These hold for the shipped ecosystems and bind the next one, because Écluse should behave the same on
-every ecosystem wherever the protocol allows it. Raise a conflict on the issue before you write code
-that departs from one.
+every ecosystem wherever the protocol allows it. Raise a conflict on the issue and get a maintainer's
+agreement before you write code that departs from one.
 
 1. **Écluse is the consumer's only source.** Each ecosystem has one merged view, and consumers never fetch from the public registry directly, because a fetch that goes around Écluse escapes its policy. A native rule that says a merge is "not allowed" is a question for the issue, never a reason to split endpoints.
 2. **Pulls read `privateUpstream` with the caller's credential.** The caller's own access then decides what it sees. The mirror target is write-only under Écluse's token, so no caller's credential reaches it, and the publication target is never a read source.
@@ -27,7 +27,7 @@ that departs from one.
 6. **Observability matches the other ecosystems.** Native reads go through the shared fetch recording (`recordedFetch`), cache metrics, spans, serve decisions and failure logs. No read path is silent.
 7. **An archive read that authorises an action agrees with the client's and the target's reader.** Otherwise a crafted archive shows Écluse one name and the target another. Refuse an ambiguous archive, such as one with extended tar headers or a prefixed member name, rather than adding a reading dialect.
 8. **A client upload is read under the byte gate before it takes a serve CPU slot.** A client that trickles its body then holds bytes, never the slots that serving needs.
-9. **The threat model stays complete.** Extend every ecosystem list the change touches. Extending an accepted residual to another ecosystem accepts a new risk, so agree it on the issue first.
+9. **The threat model stays complete.** Extend every ecosystem list the change touches. Extending an accepted residual to another ecosystem accepts a new risk, so it needs a maintainer's agreement on the issue.
 10. **A configuration key has one meaning on every ecosystem.** A registry-wide bound is a fixed, documented structural ceiling, never a reuse of a per-package limit, because an operator who lowers that limit for one ecosystem would break another.
 11. **Refusal statuses match across ecosystems.** An exception needs a protocol reason, such as Cargo's credential-provider retry on `401`.
 12. **`url` reads and `uploadUrl` writes, on every target.** `uploadUrl` is required exactly where the protocol separates the read and write endpoints, and refused where the write address derives from `url`, so no upload silently goes to the wrong place.
@@ -51,7 +51,7 @@ Read the registry and client specifications before choosing an existing adapter 
 Record the supported client versions, index protocol, registry operations, and backend capabilities in the implementation issue.
 Read how the shipped ecosystems settled the same question before raising a design question.
 
-Before writing adapter code, agree each rule's support and default on the implementation issue.
+Before writing adapter code, agree each rule's support and default with a maintainer on the implementation issue.
 Record its native meaning, evidence source, acquisition cost, and behaviour when evidence is unavailable in the issue's description.
 Choose whether to enable the rule by default, offer it as opt-in, or block it through `adapterRuleBlocks`.
 

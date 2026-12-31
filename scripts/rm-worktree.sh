@@ -10,7 +10,7 @@
 #
 # This script deliberately keeps the branch. Retiring a worktree is a disk-space
 # decision, not a decision to discard work. The commits stay reachable through the
-# branch ref, and `task new-worktree` checks it out again. Delete the branch
+# branch ref, and `git worktree add <dir> <branch>` checks it out again. Delete the branch
 # separately once its PR has merged.
 #
 # Reaping delegates to scripts/reap-hls-caches.sh rather than re-spell the rule, so the

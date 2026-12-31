@@ -957,7 +957,8 @@ Corpus pins and capture policy belong in [bench/corpus/pins.json](../bench/corpu
 ### Performance evidence for a serving change
 
 A change to npm serving or fetching (the serve path or the worker's back-fill) needs both of these
-runs on its head before review, read against main's latest:
+runs on its head before review, read against main's latest. Dispatching them takes write access, so
+without it, say in the description that they are owed.
 
 ```bash
 gh workflow run bench.yml --ref <branch>

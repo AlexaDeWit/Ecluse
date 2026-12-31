@@ -104,8 +104,8 @@ a single database and stall each other.
 
 Each index is about 1 GB, and cabal keeps it outside the checkout under the hie-bios cache, so a bare
 `git worktree remove` leaves it on disk. The new branch starts from `origin/main`. In a clone of your
-fork, pass `BASE=<remote>/main` for the remote that names this repository. Space out the creations, because parallel cold builds compete
-for the CPU, and run `task build` again after a rebase. A worktree that needs neither HLS nor a local
+fork, run `git fetch <remote>` for the remote that names this repository, then pass
+`BASE=<remote>/main`. Space out the creations, because parallel cold builds compete for the CPU, and run `task build` again after a rebase. A worktree that needs neither HLS nor a local
 build can be a plain `git worktree add`.
 
 ### HLS over MCP

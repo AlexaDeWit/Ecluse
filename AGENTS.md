@@ -110,7 +110,7 @@ when the task needs it. See
 
 - Skills, personal instructions and the way someone organises their own agents live outside this
   repository. What is written here is about Écluse, and holds for every contributor.
-- `CLAUDE.md` (an `@AGENTS.md` import) exists only to point that harness at this file. Keep shared
+- `CLAUDE.md` (an `@AGENTS.md` import) exists only to point Claude Code at this file. Keep shared
   guidance here, never in per-agent files.
 
 ## Context discipline

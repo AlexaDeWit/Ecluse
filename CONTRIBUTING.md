@@ -123,11 +123,12 @@ Signed-off-by: Your Name <you@example.com>
   Merging adds none, and editing the PR description does not sign your commits.
 - **Let `-s` write the trailer.** It derives the name and email from your git identity, and the
   DCO check compares the trailer against the commit author. A hand-written line drifts.
-- **Forgot one?** `git commit --amend -s --no-edit` fixes the last commit. If a tool is recorded as
-  its author, `git commit --amend --reset-author -s --no-edit` makes you the author first.
-  `git rebase --signoff main` signs off a whole branch. Without interactive rebase (agent
-  harnesses), re-create each branch commit with `git commit-tree -S`, keeping its tree and
-  correcting the trailers, and move the branch ref to the new tip. Confirm `git diff` against the
+- **Forgot one?** `git commit --amend -S -s --no-edit` fixes the last commit.
+  `git rebase --signoff -S main` signs off a whole branch. When a tool is recorded as the author, set
+  your own name and email in git and run
+  `git rebase --exec 'git commit --amend --reset-author -S -s --no-edit' main`. Without interactive
+  rebase (agent harnesses), re-create each branch commit with `git commit-tree -S`, keeping its tree
+  and correcting the trailers, and move the branch ref to the new tip. Confirm `git diff` against the
   old tip is empty, then force-push the feature branch. Never force-push `main`.
 
 ## Pull requests
@@ -144,8 +145,9 @@ Every change lands through a pull request, and a maintainer reviews and merges i
   against [what review checks](#what-review-checks).
 - **Put each review fix in its own commit**, so that a reviewer can read it alone.
 - **Mind the branch name in this repository.** [`prune-branches.sh`](scripts/prune-branches.sh) deletes
-  finished branches weekly once its repository variable is set, and an idle `experiment/`, `probe/` or `check/`
-  branch counts as finished. The prefix `keep/` spares one.
+  finished branches weekly once its repository variable is set. An `experiment/`, `probe/` or `check/`
+  branch counts as finished after 14 days without a push, unless a pull request says otherwise. The
+  prefix `keep/` spares one.
 
 The template is
 [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): three headings, **What**
