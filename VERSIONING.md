@@ -49,6 +49,10 @@ version `X.Y.Z`.
 ## Cutting a release
 
 1. Bump `version:` in [`ecluse.cabal`](ecluse.cabal) in a pull request, following the rules above.
+   In the same pull request, move every image tag in the manual to the new version.
+   `task lint-manual` lists each tag that does not name the version in `ecluse.cabal`. Run it
+   rather than copying the last bump's list of files, because a page added since then can carry a
+   tag too.
 2. Once it merges, run `task init-release VERSION=vX.Y.Z`. It refuses unless the version matches
    the cabal field, the working tree is clean, `HEAD` is `origin/main`, the `CI gate` check is
    green on that commit, and the tag is free. It then lists the open vulnerability findings that
