@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT
 
 -- | A pod's role from a stand-in EKS Pod Identity agent: where its token may go, what the agent is sent, and how each failure ends.
-module Ecluse.Runtime.Aws.Identity.ContainerSpec (spec) where
+module Ecluse.Runtime.Aws.Identity.Container.InternalSpec (spec) where
 
 import Amazonka qualified as AWS
 import Amazonka.Auth (AuthError (MissingEnvError))
@@ -18,7 +18,7 @@ import UnliftIO.Exception (throwIO, tryAny)
 import UnliftIO.Temporary (withSystemTempDirectory)
 
 import Ecluse.Runtime.Aws.Fault (AwsCredentialFault (AwsCredentialUnusable), displayAwsFaultT, retypeAwsFailure)
-import Ecluse.Runtime.Aws.Identity.Container (credentialRequest, fromContainerFullUriEnv)
+import Ecluse.Runtime.Aws.Identity.Container.Internal (credentialRequest, fromContainerFullUriEnv)
 import Ecluse.Test.Env (withEnvOverrides, withEnvVars)
 import Ecluse.Test.Stub (Stub, allCaptured, closedAuthority, headerValue, lastCaptured, stubBaseUrl, withStub, withStubHeaders)
 

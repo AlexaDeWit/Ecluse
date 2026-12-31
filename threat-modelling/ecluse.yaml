@@ -2308,7 +2308,7 @@ mitigations:
       - bd6136ad-e767-424b-bda4-53144a8a7f10
   - id: mit-metadata-endpoint-isolation
     title: No data-plane path to instance metadata
-    prose: Écluse follows an internal-resolving location only on the trusted private origin, never on a target a client or an upstream can influence, so client and upstream input does not steer the data plane at the metadata endpoint. Token minting uses amazonka's own HTTP client, separate from the guarded data-plane manager.
+    prose: Écluse follows an internal-resolving location only on the trusted private origin, never on a target a client or an upstream can influence, so client and upstream input does not steer the data plane at the metadata endpoint. Token minting uses HTTP clients separate from the guarded data-plane manager. The pod's EKS Pod Identity token goes in plain HTTP only to the agent addresses AWS documents and to loopback, never through a proxy, and never after a redirect.
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000108

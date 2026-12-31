@@ -174,11 +174,16 @@ The reasoning behind each choice, and the residual risks it accepts, is in the
   `verdaccio` store and the optional static publication token need one.
 
 **On EKS, bind each role with EKS Pod Identity or IRSA.** Écluse finds either one from the variables
-that EKS sets in the pod, so it needs no setting of its own. If a pod has both, the IRSA role applies,
-as in AWS's own SDKs. When the Pod Identity agent fails or refuses the pod, a role that needs an identity
-refuses to boot, and never falls back to the node's role. On a new node a pod can start before the agent,
-so expect Kubernetes to restart it until the agent answers. Pod Identity support follows AWS's
-documentation and has not been run on a real EKS cluster.
+that EKS sets in the pod, so it needs no setting of its own. When a service account has both an
+association and an IRSA annotation, EKS sets only the Pod Identity variables, so the associated role
+applies. Écluse prefers IRSA only when a pod carries both sets, for example because you wrote the IRSA
+variables into its spec.
+
+When the Pod Identity agent fails or refuses the pod, Écluse never falls back to the node's role. A proxy,
+a mirror worker or a Dredger that needs the identity refuses to boot. Pilot keeps running, logs the
+failure, and tries again at its next compile. On a new node a pod can start before the agent, so expect
+Kubernetes to restart it until the agent answers. Pod Identity support follows AWS's documentation and
+source code, and has not been run on a real EKS cluster.
 
 Give every role its own identity, and grant each identity only its role's work. The Needs column
 holds on any backend, and the AWS column shows one way to grant it:
@@ -664,7 +669,7 @@ the list from here and not from your queue URL. It covers the commercial AWS reg
 To use the regional SQS host in `us-east-1`, for example through a VPC endpoint, set
 `AWS_ENDPOINT_URL_SQS=https://sqs.us-east-1.amazonaws.com` and `AWS_REGION=us-east-1` on every role
 that uses the queue. Also set `AWS_REGION` to the advisory bucket's region on every role that reads or
-writes advisories, so a role that uses the queue override needs its bucket in `us-east-1` too. With IRSA, EKS Pod Identity or an ECS task role, Écluse otherwise uses `us-east-1`.
+writes advisories, so a role that uses the queue override needs its bucket in `us-east-1` too. Without `AWS_REGION`, Écluse uses `us-east-1` under IRSA, EKS Pod Identity or an ECS task role.
 
 ### An outbound proxy
 

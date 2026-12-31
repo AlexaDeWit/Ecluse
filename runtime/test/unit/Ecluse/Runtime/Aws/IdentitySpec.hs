@@ -91,17 +91,17 @@ spec = do
                 discover `shouldThrow` (\case CredentialChainExhausted -> True; _ -> False)
                 dialled `shouldReturn` ["169.254.169.254"]
 
-        -- The host's own role answers at the metadata service, so a pod given its own must never ask there first.
+        -- The host's own role answers at the metadata service, so a pod given its own must never ask there.
         for_
             [ ("a web identity", \home -> ("AWS_CONTAINER_CREDENTIALS_FULL_URI", "https://agent.test/role") : [("AWS_WEB_IDENTITY_TOKEN_FILE", home </> "token"), ("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/pod")], "sts.")
             , ("a container's role", const [("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/role"), ("AWS_CONTAINER_CREDENTIALS_FULL_URI", "https://agent.test/role")], "169.254.170.2")
             , ("a role at a full address", const [("AWS_CONTAINER_CREDENTIALS_FULL_URI", "https://agent.test/role")], "agent.test")
             ]
             $ \(label, given, host) ->
-                it ("asks for " <> label <> " before the host's own role") $
+                it ("asks for " <> label <> ", and never for the host's own role when nothing answers") $
                     dialledBy given $ \discover dialled -> do
                         discover `shouldThrow` anyException
-                        dialled >>= (`shouldSatisfy` maybe False (T.isPrefixOf host) . listToMaybe)
+                        dialled >>= (`shouldSatisfy` \hosts -> not (null hosts) && all (T.isPrefixOf host) hosts)
 
         for_
             [ ("cannot be read", (status200, "not credentials"))

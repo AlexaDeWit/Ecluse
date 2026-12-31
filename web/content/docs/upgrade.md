@@ -29,11 +29,11 @@ These changes are on `main` and ship with the next release.
 
 **Before you roll**
 
-- Look for an [EKS Pod Identity](@/docs/deployment.md#role-identities-and-least-privilege) association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) first. A pod with an IRSA role keeps that role.
+- Look for an EKS Pod Identity association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) first. Check a service account that also has an IRSA annotation too, because EKS then gives the pod the associated role alone.
 
 **What changes**
 
-- A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. When the Pod Identity agent fails or refuses the pod, a role that needs an identity refuses to boot, where it could run as the node's role.
+- A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. When the Pod Identity agent fails or refuses the pod, Écluse has no AWS identity, where it could run as the node's role. [What each role does then](@/docs/deployment.md#role-identities-and-least-privilege).
 
 ## 0.5.0 {#v0-5-0}
 
