@@ -18,14 +18,12 @@ To check a new version against your settings before you roll it out, run its ima
 ```bash
 docker run --rm --env-file ecluse.env \
   -v "$PWD/config.yaml:/etc/ecluse/config.yaml:ro" \
-  ghcr.io/alexadewit/ecluse:0.4.0 check-config
+  ghcr.io/alexadewit/ecluse:0.5.0 check-config
 ```
 
 Mount your secret files too when you use the `_FILE` settings, and pass the memory and CPU limits of your deployment. It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
 
-## After 0.4.0 {#next}
-
-These changes are on `main` and ship with the next release.
+## 0.5.0 {#v0-5-0}
 
 **Before you roll**
 
