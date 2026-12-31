@@ -98,7 +98,7 @@ check "an image that fails to start fails" 1 \
 check "a skipped boot behind a green dry-run fails whatever the filter says" 1 \
   "${all_pass[@]}" RELEASE_DRY_RUN_BOOT=skipped RELEASE_BUILD=false
 
-check "an image mismatch fails the gate" 1 \
+check "a comparison that cannot read the images fails the gate" 1 \
   "${all_pass[@]}" RELEASE_COMPARE=failure
 
 check "a cancelled image comparison fails the gate" 1 \

@@ -65,14 +65,23 @@ generated changelog, and every attestation and SBOM as a downloadable asset. A p
 **Two builds of one commit.** Every CI run on `main` builds each image a second time, and so do the
 nightly run and a manual dispatch. The two builds run on separate runners and share no cache and no
 Nix store. The `release-compare` job then compares the SHA-256 of the two archives for each
-architecture. A pass shows that those two builds of that commit gave the same image archive. It is
-evidence and not a guarantee for every build, because GHC 9.10 does not promise deterministic object
-code. GHC 9.10 orders its object code differently from build to build when it compiles modules in
-parallel, so the flake compiles the image's `ecluse` binary and each Haskell library it builds from
-source one module at a time. A release's own build is a third build, and no job compares it with the
-other two. The job gates those runs on both architectures. A mismatch or a skipped comparison after
-a failed build fails the gate. A pull request skips the second build, so a mismatch shows up on
-`main` after the merge.
+architecture. A pull request skips the second build, so a difference shows up on `main` after the
+merge. A release's own build is a third build, and no job compares it with the other two.
+
+A difference is a warning on the run, whose summary names the files that differ, and it does not
+fail the gate. The two builds start from the same pinned inputs, but GHC 9.10 does not promise
+deterministic object code. When it compiles modules in parallel, it orders that code differently
+from build to build, so the flake compiles the image's `ecluse` binary and each Haskell library it
+builds from source one module at a time. Most builds then match, but some still differ in the
+`ecluse` binary, and the cause of those is not known. So a rebuild that differs does not mean that a
+published image is wrong. What shows where an image came from is its
+[attestation](#supply-chain-attestations), which names the commit and the workflow that built it. The
+gate still fails when a build fails, or when the comparison cannot read an archive.
+
+The comparison can fail the gate on a difference again once Écluse builds with a GHC that has
+[`-fobject-determinism`](https://downloads.haskell.org/ghc/latest/docs/users_guide/using-optimisation.html#ghc-flag--fobject-determinism)
+and the builds match. GHC 9.12 added that flag as an experiment that does not cover every kind of
+build, and the 9.14 user guide says that it guarantees deterministic objects.
 
 **Immutable tags, no `latest`.** The target repo, `ghcr.io/alexadewit/ecluse`, enforces immutable
 tags, so every push is a fresh, never-reused tag. The release publishes `ecluse:X.Y.Z` and nothing

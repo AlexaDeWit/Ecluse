@@ -2285,10 +2285,11 @@ release runs the same workflow, and there a failure stops the release.
 that share no cache and no Nix store with the first build, and it uploads no SBOM. It runs on a
 push to main, the nightly run, and a manual dispatch, and never on a pull request.
 `release-compare` then compares the two archives of each architecture by SHA-256
-(`scripts/image-archive.sh compare`), and on a difference it prints the archive members and the
-files that differ. `release-compare` gates both architectures. A difference fails `CI gate`, as
-does a skipped comparison after a failed or cancelled build. The gate accepts a comparison skip
-only when the change classifier sets `release-rebuild=false`, which it does on every pull request.
+(`scripts/image-archive.sh compare`). A difference passes with a warning on the run, and the run's
+summary names the archive members and the files that differ. `release-compare` still gates both
+architectures for everything else: `CI gate` fails when the script cannot read an archive, and when
+a failed or cancelled build skips the comparison. The gate accepts a comparison skip only when the
+change classifier sets `release-rebuild=false`, which it does on every pull request.
 
 Every job restores caches and only a main run ever saves one, so a pull request reads the default
 branch's entries and adds none of its own. Each cache key has exactly one writer, because GitHub

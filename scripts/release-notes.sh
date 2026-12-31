@@ -91,7 +91,9 @@ A \`-sbom.sigstore.json\` bundle takes \`--predicate-type\` as well. The two
 directly.
 
 See [Verifying the image](https://github.com/${repo}#verifying-the-image) for the
-full recipe (provenance, SBOM, and the reproducible rebuild).
+full recipe. The image is built from pinned inputs, but a rebuild may not be identical to
+it, because the compiler does not guarantee deterministic output. Verify the attestation,
+not a matching hash.
 
 ${changelog}
 EOF

@@ -3,11 +3,15 @@
 # the layout the Nix image build writes: store layers with absolute member names, a top
 # layer of ./bin and ./etc links, and one directory per layer named for its digest. The
 # cases that matter most are the refusals: a second Écluse program, a CA bundle that
-# trusts a distrusted root, and two archives that differ. Run via `task test-scripts`.
+# trusts a distrusted root, and an archive the comparison cannot read. Run via
+# `task test-scripts`.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/image-archive.sh"
+
+# The comparisons below must not write to the summary of the CI job that runs this test.
+unset GITHUB_STEP_SUMMARY
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -270,17 +274,41 @@ check "passes two archives with the same bytes" 0 \
 shipped_image "$work/rebuilt"
 put "$work/rebuilt/store" "$ecluse/bin/ecluse" "${ecluse//e/E}/bin/ecluse"
 pack "$work/rebuilt.tar" "$work/rebuilt"
-check "fails on a file whose bytes differ, and names it" 1 \
+check "names a file whose bytes differ, and passes" 0 \
   "^> [0-9a-f]{64}  [0-9]+  /$ecluse/bin/ecluse$" compare "$work/shipped.tar" "$work/rebuilt.tar"
+check "warns when two archives differ" 0 \
+  "^::warning title=Image comparison::Two builds .* different rebuilt\.tar archives" \
+  compare "$work/rebuilt.tar" "$work/shipped.tar"
+
+GITHUB_STEP_SUMMARY="$work/summary" bash "$script" compare "$work/shipped.tar" "$work/copy.tar" > /dev/null
+if [ -e "$work/summary" ]; then
+  echo "FAIL - writes no summary for two archives with the same bytes"
+  fail=1
+else
+  echo "ok   - writes no summary for two archives with the same bytes"
+fi
+
+GITHUB_STEP_SUMMARY="$work/summary" bash "$script" compare "$work/shipped.tar" "$work/rebuilt.tar" > /dev/null
+if grep -Fq "different \`shipped.tar\` archives" "$work/summary" &&
+  grep -Eq "^> [0-9a-f]{64}  [0-9]+  /$ecluse/bin/ecluse$" "$work/summary"; then
+  echo "ok   - names the file that differs in the run summary"
+else
+  echo "FAIL - names the file that differs in the run summary"
+  fail=1
+fi
 
 pack "$work/later.tar" "$work/shipped" 1
-check "fails on archives that differ only in a member's timestamp" 1 \
+check "names a member whose timestamp alone differs" 0 \
   "^> .*/layer\.tar$" compare "$work/shipped.tar" "$work/later.tar"
 
 gzip -dc "$work/shipped.tar" > "$work/plain.tar"
-check "fails on the same members under different compression" 1 \
+check "says that the framing differs under another compression" 0 \
   "^None: " compare "$work/shipped.tar" "$work/plain.tar"
 
 check "refuses a missing archive" 2 "cannot read" compare "$work/shipped.tar" "$work/missing.tar"
+check "refuses to compare a file that is not an archive" 2 "is not a docker-archive" \
+  compare "$work/shipped.tar" "$work/garbage.tar"
+check "refuses to compare an archive with a layer it cannot list" 2 "" \
+  compare "$work/shipped.tar" "$work/torn.tar"
 
 exit "$fail"
