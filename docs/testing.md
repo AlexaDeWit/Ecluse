@@ -964,9 +964,6 @@ gh workflow run bench.yml --ref <branch>
 gh workflow run bench-load.yml --ref <branch> -f profile=full -f pod-shape=all
 ```
 
-Dispatching a workflow takes write access to the repository. Without it, say in the pull request
-that the runs are owed.
-
 - The load run uses the default knobs, so it is held to the [success floors](#success-floors) and goes
   red when a pass and its re-run fall below one.
 - The floors sit far below the calibration median, so also read `against-main.md` in each run
@@ -2457,8 +2454,8 @@ Four jobs of the CI workflow are absent from the `needs` of the `gate` job:
 | `release-rebuild` | Release rebuild / Build image (`<arch>`) | main pushes, the nightly schedule and manual dispatches | none. Its failure skips `release-compare`, and the gate counts that skip as a failure |
 
 A pull request skips `smoke`, `grype` and `release-rebuild`. For one that changes dependencies or the
-image, dispatch the CI workflow on the branch (`gh workflow run ci.yml --ref <branch>`, which takes
-write access) so that `grype` runs. Read any run that was asked for before review, and give the reason
+image, dispatch the CI workflow on the branch (`gh workflow run ci.yml --ref <branch>`) so that `grype`
+runs. Read any run that was asked for before review, and give the reason
 for accepting a red result.
 
 [`claude-review.yml`](../.github/workflows/claude-review.yml) posts an advisory review on a pull request

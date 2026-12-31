@@ -31,8 +31,10 @@ them.
 write the approach on the issue (strategy, files, notable trade-offs) and get a maintainer's
 agreement before you write code. That costs less than reworking a finished change.
 
-**Ask, don't guess.** When a requirement is ambiguous, missing or contradictory, ask on the issue. An
-open question that blocks the work can be an issue of its own, under the `needs-decision` label.
+**Ask, don't guess.** Ask on the issue when a requirement is ambiguous, missing or contradictory, when
+it proves infeasible or much costlier than it looked, or when a design assumption turns out false.
+Give the context, two or three options, and the one you recommend. An open question that blocks the
+work can be an issue of its own, which a maintainer labels `needs-decision`.
 
 Work too large for one pull request becomes several issues:
 
@@ -57,8 +59,9 @@ documents, code comments, test names, issues and pull requests.
   CodeArtifact answers a file download with it" can be checked and argued with. "Option B was
   approved in December" cannot.
 - Record it where its reader looks: in the document that owns the subject, or in the issue's
-  description while the work is open. Edit the description when a decision changes, so that it never
-  carries a question already answered. A comment thread is discussion, never the record.
+  description while the work is open. When a decision changes, edit the description or ask a maintainer
+  to, so that it never carries a question already answered. A comment thread is discussion, never the
+  record.
 - A measurement keeps its date and its source, because both limit what it proves.
 
 ## Automation scripting
@@ -120,7 +123,8 @@ Signed-off-by: Your Name <you@example.com>
   Merging adds none, and editing the PR description does not sign your commits.
 - **Let `-s` write the trailer.** It derives the name and email from your git identity, and the
   DCO check compares the trailer against the commit author. A hand-written line drifts.
-- **Forgot one?** `git commit --amend -s --no-edit` fixes the last commit.
+- **Forgot one?** `git commit --amend -s --no-edit` fixes the last commit. If a tool is recorded as
+  its author, `git commit --amend --reset-author -s --no-edit` makes you the author first.
   `git rebase --signoff main` signs off a whole branch. Without interactive rebase (agent
   harnesses), re-create each branch commit with `git commit-tree -S`, keeping its tree and
   correcting the trailers, and move the branch ref to the new tip. Confirm `git diff` against the
@@ -135,9 +139,13 @@ Every change lands through a pull request, and a maintainer reviews and merges i
   independent pull requests to a stack.
 - **Look for overlap first.** Check the open pull requests for one on the same issue before you
   start. When an overlapping change merges, rebase and remove every hunk that both carried.
-- **Open as a draft while work or review is moving.** Mark it ready when the
-  [definition of done](#definition-of-done) holds on its head commit.
+- **Open as a draft while you are still changing it.** Mark it ready when the
+  [definition of done](#definition-of-done) holds on its head commit, and you have read it once
+  against [what review checks](#what-review-checks).
 - **Put each review fix in its own commit**, so that a reviewer can read it alone.
+- **Mind the branch name in this repository.** [`prune-branches.sh`](scripts/prune-branches.sh) deletes
+  finished branches weekly once its repository variable is set, and an idle `experiment/`, `probe/` or `check/`
+  branch counts as finished. The prefix `keep/` spares one.
 
 The template is
 [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): three headings, **What**
@@ -220,7 +228,9 @@ A pull request is ready for review when all of this holds on its head commit:
   their tool, never from a hand edit.
 - A change to npm serving or fetching (the serve path or the worker's back-fill) comes with the
   [performance evidence](docs/testing.md#performance-evidence-for-a-serving-change), and a change to
-  dependencies or the image with a [vulnerability scan](docs/testing.md#jobs-that-do-not-gate).
+  dependencies or the image with a [vulnerability scan](docs/testing.md#jobs-that-do-not-gate). Both
+  start with a workflow dispatch, which takes write access. Without it, say in the description that
+  they are owed.
 
 ### What review checks
 
