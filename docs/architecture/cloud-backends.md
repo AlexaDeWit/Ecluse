@@ -305,9 +305,9 @@ Backends that add an ecosystem also owe the [ecosystem checklist](../testing.md#
 `config/aws-grants.json` holds the permissions each role needs on AWS, and the manual's tables render
 from it. A new kind of AWS request needs a row there for every role that sends it.
 `task lint-aws-grants` refuses a request that no role may make, and a grant that no request needs. It
-cannot tell which role sends a request, or which resource the request names. It also cannot see package
-reads and uploads, because those go over the registry protocols. A reviewer has to check all three
-against the code.
+cannot tell which role sends a request, which resource the request names, or whether a condition is
+right. It also cannot see package reads and uploads, because those go over the registry protocols. A
+reviewer has to check all of these against the code.
 
 ### The credential mint
 

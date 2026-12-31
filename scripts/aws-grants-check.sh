@@ -3,8 +3,8 @@
 # tables render from it. Every kind of AWS request the code builds must have a grant, and every
 # grant must belong to a request.
 #
-# It cannot tell which role sends a request or which resource a request names, so a reviewer still
-# has to check both.
+# It cannot tell which role sends a request, which resource the request names, or whether a condition
+# is right, so a reviewer still has to check those.
 set -euo pipefail
 
 grants=config/aws-grants.json

@@ -87,6 +87,8 @@ check 'no resource' 1 'pilot, s3:GetObject: no resource' edit '.roles.pilot[0].r
 check 'an undefined case' 1 'when always is not defined' edit '.roles.pilot[0].when = "always"'
 check 'a mistyped key' 1 'unknown key conditions' edit '.roles.pilot[0].conditions = {}'
 check 'a dropped condition' 1 'dredger, codeartifact:TagResource: no condition' edit 'del(.roles.dredger[0].condition)'
+check 'a listing without its prefix' 1 'pilot, s3:ListBucket: no condition' edit 'del(.roles.pilot[1].condition)'
+check 'a grant without a purpose' 1 'pilot, s3:GetObject: no purpose' edit 'del(.roles.pilot[0].purpose)'
 check 'an empty condition' 1 'the condition is not a filled object' edit '.roles.dredger[0].condition = {}'
 check 'a repeated grant' 1 'pilot lists s3:GetObject twice' edit '.roles.pilot += [.roles.pilot[0]]'
 check 'an unknown role' 1 'unknown role worker' edit '.roles.worker = []'
