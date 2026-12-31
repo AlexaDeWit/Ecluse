@@ -66,7 +66,7 @@ headerValue source token
     | BS.null token || BS.any (< 0x20) token = unusable (source <> " holds no token that a request header can carry")
     | otherwise = pure token
 
--- An empty variable counts as unset, as it does for amazonka's own providers.
+-- An empty variable counts as unset, as it does for amazonka's key and web identity providers.
 setting :: Text -> IO (Maybe Text)
 setting name = mfilter (/= "") . fmap toText <$> lookupEnv (toString name)
 

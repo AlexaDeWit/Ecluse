@@ -180,9 +180,10 @@ applies. Écluse prefers IRSA only when a pod carries both sets, for example bec
 variables into its spec.
 
 When the Pod Identity agent fails or refuses the pod, Écluse never falls back to the node's role. A proxy,
-a mirror worker or a Dredger that needs the identity refuses to boot. Pilot keeps running, logs the
-failure, and tries again at its next compile. On a new node a pod can start before the agent, so expect
-Kubernetes to restart it until the agent answers. Pod Identity support follows AWS's documentation and
+a mirror worker or a Dredger that needs the identity refuses to boot. A long-running Pilot logs the
+failure and tries again at its next compile, and `ecluse pilot compile --upload` exits with `1`. On a new
+node a pod can start before the agent, so expect Kubernetes to restart a proxy, a worker or a Dredger
+until the agent answers. Pod Identity support follows AWS's documentation and
 source code, and has not been run on a real EKS cluster.
 
 Give every role its own identity, and grant each identity only its role's work. The Needs column

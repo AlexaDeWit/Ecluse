@@ -33,7 +33,7 @@ These changes are on `main` and ship with the next release.
 
 **What changes**
 
-- A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. When the Pod Identity agent fails or refuses the pod, Écluse has no AWS identity, where it could run as the node's role. [What each role does then](@/docs/deployment.md#role-identities-and-least-privilege).
+- A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. When the Pod Identity agent fails or refuses the pod, Écluse now has no AWS identity. Before, it could run as the node's role. The deployment guide says [what each role does then](@/docs/deployment.md#role-identities-and-least-privilege).
 
 ## 0.5.0 {#v0-5-0}
 
