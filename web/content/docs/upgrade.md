@@ -29,7 +29,7 @@ These changes are on `main` and ship with the next release.
 
 **Before you roll**
 
-- Look for an EKS Pod Identity association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) first. Check a service account that also has an IRSA annotation too, because EKS then gives the pod the associated role alone.
+- Look for an EKS Pod Identity association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) first. Check a service account that also has an IRSA annotation, because EKS then gives the pod the associated role alone.
 
 **What changes**
 
