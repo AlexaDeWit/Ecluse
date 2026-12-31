@@ -727,7 +727,7 @@ mounts:
 # withdraws a stored version.
 rules:
   # Active when advisories.url is configured, before operator patches.
-  # Both phases, precedence 300. An identity allow needs precedence above 300.
+  # Both phases, precedence 300. An identity allow needs precedence 300 or above.
   # Disable globally or per mount with deny-known-malicious: { enabled: false }.
   # Partial patches retain activation. enabled: true or an explicit type activates it.
   # Manual activation requires a source, including with onUnavailable: skip.

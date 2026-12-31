@@ -420,7 +420,7 @@ Four jobs of the CI workflow are absent from the `needs` of the `gate` job:
 | `smoke` | Smoke tests (live registries, non-gating) | main pushes, the nightly schedule and manual dispatches | `task test-smoke` |
 | `grype` | Vulnerability scan (grype, report-only) | the nightly schedule and a manual dispatch | `task scan`, for the host's architecture |
 | `release-dry-run-install` | Release dry-run / Install through the image (`<arch>`) | whenever the release dry-run runs | none, it runs `scripts/install-check.sh` on each built image (Docker, live registries) |
-| `release-rebuild` | Release rebuild / Build image (`<arch>`) | main pushes, the nightly schedule and manual dispatches | none. Its failure fails `release-compare`, which gates |
+| `release-rebuild` | Release rebuild / Build image (`<arch>`) | main pushes, the nightly schedule and manual dispatches | none. Its failure skips `release-compare`, and the gate counts that skip as a failure |
 
 A pull request skips `smoke`, `grype` and `release-rebuild`. Read any requested run before handoff,
 and state the reason for accepting a red result. For a PR that changes dependencies or the image,
@@ -428,8 +428,8 @@ dispatch the CI workflow on the branch
 (`gh workflow run ci.yml --ref <branch>`) so that `grype` runs, and read it before the hand-off.
 
 [`claude-review.yml`](../.github/workflows/claude-review.yml) reviews a pull request by the owner or
-Renovate when it leaves draft, not on each push. It is advisory, and its findings are annotations on the
-commit it reviewed, so read the run after you mark the pull request ready.
+Renovate when it opens ready, reopens or leaves draft, not on each push. It is advisory, and its findings
+are annotations on the commit it reviewed, so read the run after you mark the pull request ready.
 
 ## Definition of done
 
@@ -449,9 +449,11 @@ A PR reaches the architect only when **all** hold:
       ([`docs/testing.md`, Success floors](../docs/testing.md#success-floors)) and goes red when a
       pass and its re-run fall below one. The floors sit far below the calibration median, so also
       read `against-main.md` in each run. It compares time in the benchmarks, and successes and
-      latency in the load test. Judge a row against the rows the change does not touch, and only
-      when both runs name the same processor. The allocation budgets hold allocation. A time warning
-      never blocks the merge, but explain it in the hand-off.
+      latency in the load test. Judge a row against the rows the change does not touch. The load
+      report names its processor, so compare its counts only when both runs name the same one. The
+      benchmarks name none. The allocation budgets hold allocation. The `allocation` job also warns
+      when a leg is more than 25% slower than its reference. That warning never blocks the merge, but
+      explain it in the hand-off.
 - [ ] Foreseeable branches tested by intent. `codecov/patch` (≥ 85% on changed lines) prompts a
       unit or integration test. It is not a gate.
       [Gating jobs and required contexts](#gating-jobs-and-required-contexts) says how to read

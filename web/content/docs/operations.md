@@ -1065,7 +1065,7 @@ How soon a failed job returns depends on where it failed:
 
 | The job failed | It returns |
 |---|---|
-| Because the registry refused a publication, or still lists the version as incomplete after its uploads | At once. A missing permission or a quota therefore spends the whole delivery budget quickly, so redrive the dead-letter queue after you fix one |
+| Because the registry refused a publication or did not answer it, or still lists the version as incomplete after its uploads | At once. A missing permission or a quota therefore spends the whole delivery budget quickly, so redrive the dead-letter queue after you fix one |
 | Because Écluse cannot mirror it, such as a file over the limit | After 300 seconds |
 | For any other reason | When its window ends |
 
@@ -1108,6 +1108,7 @@ The reason that follows decides what to do:
 |---|---|
 | `current policy denies` | Nothing, after you tighten a rule. The worker checks each queued job against the current policy |
 | `integrity mismatch`, `the mirror target holds another release of`, or `mirror target identity conflicts` | Treat it as a possible compromise. The bytes, or the copy in your mirror, differ from the public release, so compare the two |
+| Any other reason | The version is withdrawn, is first-party, or fails your host or integrity settings. Act only if you expected a copy |
 
 An undecodable SQS payload is different. The adapter rejects it before the worker receives a
 `QueueMessage`, so the worker's delivery budget, error log, and discard counter do not apply.

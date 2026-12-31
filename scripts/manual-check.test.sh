@@ -32,12 +32,22 @@ check "a page that matches the source passes" 0 ""
 row '`could not read the queue: ` with `no longer written`' > "$page"
 check "a message that the source lost fails" 1 "no source writes this message: no longer written"
 
+echo '-- the old text "gone from the code"' >> core/src/Log.hs
+row '`gone from the code`' > "$page"
+check "a message left only in a comment fails" 1 "no source writes this message: gone from the code"
+
+{ row '`could not read the queue: `'; echo '| A sentence with `an unchecked message` | A fault. | Check. |'; } > "$page"
+check "a row that does not start with a message fails" 1 "this row does not start with a quoted message"
+
 echo 'no table' > "$page"
 check "a page with no messages fails" 1 "no log message found"
 
 row '`could not read the queue: `' > "$page"
 echo 'ghcr.io/alexadewit/ecluse:1.2.2 proxy' > "$start"
 check "an old image tag fails" 1 "$start:1:alexadewit/ecluse:1.2.2: this image tag is not version 1.2.3"
+
+echo 'ghcr.io/alexadewit/ecluse:latest proxy' > "$start"
+check "a tag that is not a version fails" 1 "alexadewit/ecluse:latest: this image tag"
 
 [[ "$fail" == 0 ]] && echo "manual-check: all cases passed"
 exit "$fail"

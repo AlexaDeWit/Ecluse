@@ -12,7 +12,7 @@ reference = "/docs/operations/#logs"
 
 Search this page for a few words of the line. The tables hold the part that never changes, without names and numbers.
 
-A line's `status` is `warn` or `error`. A `warn` line usually describes something that Écluse retries by itself, so act on it when it repeats. An `error` line usually needs you.
+A line's `status` is `warn` or `error`, except `ecluse: service exited:`, which is plain text on standard error. A `warn` line usually describes something that Écluse retries by itself, so act on it when it repeats. An `error` line usually needs you.
 
 Two kinds of message are not listed. A process that refuses to start prints the setting and the fix on standard error, and [check the configuration](@/docs/configure.md) finds most of those before you deploy. A refused download explains itself to the client, as [an install failed](@/docs/install-failed.md) shows.
 
@@ -23,11 +23,12 @@ Two kinds of message are not listed. A process that refuses to start prints the 
 | The line contains | What it means | What to do |
 | --- | --- | --- |
 | `leaving mirror job un-acked for retry` | One attempt failed. The queue delivers the job again. | Act if the same package repeats. The end of the line gives the reason. |
-| `mirror file not copied: ` | One file of a release failed. The others continue. | Read the reason at the end. An HTTP `401` or `403` means the write credential or its permissions, `413` a size limit and `429` a quota. |
+| `mirror file not copied: ` | One file of a release failed. The other prebuilt files continue, and a source distribution waits for them. | Read the reason at the end. An HTTP `401` or `403` means the write credential or its permissions, `413` a size limit and `429` a quota. |
 | `mirror files left for a later delivery of ` | Three files in a row failed, so this attempt stopped early. | Read the `mirror file not copied` lines before it. |
+| `the mirror target's credential could not be obtained: ` | Écluse could not get its own token for the mirror. | Check the AWS identity or the configured token. |
 | `mirror remains incomplete: ` | The uploads went through, but the mirror does not list the named files yet. | Act if the same files repeat. |
 | `worker memory admission refused the mirror job` | The process was short of memory. | Give it more memory, or run the worker as its own `ecluse mirror`. |
-| `dropping unrecoverable mirror job: ` | Another attempt cannot change the answer, so the worker deleted the job. | Read the reason, which is one of the next four rows. |
+| `dropping unrecoverable mirror job: ` | Another attempt cannot change the answer, so the worker deleted the job. | Read the reason. The next four rows explain the ones to act on. The others say that the version is withdrawn, is first-party, or fails your host or integrity settings. |
 | `current policy denies ` | Your rules now refuse this version, so it is not copied. | Nothing, if you meant the rule. |
 | `the mirror target holds another release of ` | The mirror already has this version with different contents. | Treat it as a possible compromise. Compare the two copies. |
 | `mirror target identity conflicts: ` | A file in the mirror has another digest than the public file. | The same as the row above. |
@@ -59,7 +60,7 @@ The proxy, the worker and the Dredger write these lines. Most of them start with
 | --- | --- | --- |
 | `no advisory artifact has ever been published to ` | Pilot has not published for this ecosystem. | Run `ecluse pilot`, and check that both roles use the same `advisories.url`. |
 | `no advisory database could be fetched from ` | The first download has not succeeded. | Check `s3:GetObject`, the bucket name and egress. |
-| `sync fetch failed: ` | A later download failed. The last good database stays in use. | The same checks. `the object passed its` means `limits.maxAdvisoryDatabaseBytes` is too small. |
+| `sync fetch failed: ` | A check or a download failed, which can be the first one. A database that is already loaded stays in use. | The same checks. `the object passed its` means `limits.maxAdvisoryDatabaseBytes` is too small. |
 | `downloaded artifact refused (keeping last good): ` | The new database failed its checks. | Run the same version of Pilot and the proxy, then let Pilot publish again. |
 | `the object store reported no publication time` | The store sends no `Last-Modified`, so the age is unknown. | Use a store that sends it, or fix the gateway in front of the store. |
 | `the advisory push age has passed half its maximum` | Pilot has not published for a long time. | Fix Pilot before the age reaches `advisories.maxAgeSeconds`. After that, the advisory rules refuse public versions. |
@@ -82,14 +83,13 @@ The proxy, the worker and the Dredger write these lines. Most of them start with
 
 ## Serving requests {#serving}
 
-The fields named here are under `data`. `data.package` says what was being read, and `data.upstream` or `data.origin` says from where.
+The fields named here are under `data`. Most lines carry `data.package`. A refused read or a failed connection also carries the registry's host, in `data.upstream` or `data.origin`. A line about a document over a limit, a document that did not decode or an unexpected file names no registry, so check both the public and the private one.
 
 | The line contains | What it means | What to do |
 | --- | --- | --- |
 | `the upstream refused metadata access` | A registry answered `401` or `403`. | On the private registry, the caller's token is missing, expired or not allowed. On the public registry, look at your egress proxy. |
 | `the upstream refused the metadata read` | A registry answered the code in `data.status`. | Check that registry. |
 | `an upstream metadata fetch could not reach the origin` | A connection failed or took too long. | Read `data.transportCause`. Check DNS, TLS and egress. |
-| `could not send an upstream metadata fetch: its credential could not be obtained` | Écluse has no token of its own for that registry. | Read `data.cause`. Check the AWS identity or the configured token. |
 | `refused an upstream metadata document: it exceeded the ` | The metadata is larger than a limit allows. | `metadata-body-size` is `limits.maxResponseBytes`, `version-count` is `limits.maxVersionCount` and `nesting-depth` is `limits.maxNestingDepth`. Raise it only if you trust the package. |
 | `refused an upstream metadata document: it did not decode` | The registry sent something other than package metadata, often a proxy's HTML page. | Fetch the address yourself and look. |
 | `cross-upstream integrity divergence: ` | The private and public copies of a version have different digests. The private copy is served. | Treat it as a possible compromise. Compare the files. |
@@ -128,7 +128,7 @@ The fields named here are under `data`. `data.package` says what was being read,
 | --- | --- | --- |
 | `mirror sweep cycle halted: ` | The cycle stopped early. | Act on the reason after the colon. |
 | `carries no deletion consent marker: ` | You have not allowed deletion on this store. | [Give consent](@/docs/dredger.md#consent-and-what-the-store-is) if you want deletions. |
-| `refills itself, so a delete changes nothing: ` | The repository pulls from a public registry. | Remove that external connection. |
+| `refills itself, so a delete changes nothing: ` | The repository has an external connection or an upstream repository. | Remove the one that the line names. |
 | `the mirror sweep is halted and runs no cycle: ` | A cycle reached the deletion cap. | Check what it deleted and why, then restart it. [The deletion cap](@/docs/dredger.md#the-deletion-cap). |
 | `no advisory database generation is loaded for the ` | The advisory rules delete nothing in this cycle. | Read the `cve-sync` lines. |
 | `the backend refused the delete, ` | The version is still in the store. | Check `codeartifact:DeletePackageVersions`. |

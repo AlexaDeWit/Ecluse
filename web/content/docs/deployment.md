@@ -98,8 +98,7 @@ line every 15 minutes until an artifact loads.
 
 With `s3:GetObject` alone, S3 answers `403` for an object that does not exist. The line then says
 `no advisory database could be fetched` and points at IAM, even when Pilot has never published. Check
-that Pilot has published before you change a grant. To get a line that names Pilot instead, also
-grant the reading roles `s3:ListBucket` limited to the advisory prefix.
+that Pilot has published before you change a grant.
 
 If Pilot stops later, the last artifact keeps serving until it passes the maximum advisory age. The
 advisory denies then refuse, whatever `onUnavailable` says, and the shipped fast lane refuses under
@@ -662,7 +661,7 @@ the list from here and not from your queue URL. It covers the commercial AWS reg
 To use the regional SQS host in `us-east-1`, for example through a VPC endpoint, set
 `AWS_ENDPOINT_URL_SQS=https://sqs.us-east-1.amazonaws.com` and `AWS_REGION=us-east-1` on every role
 that uses the queue. Also set `AWS_REGION` to the advisory bucket's region on every role that reads or
-writes advisories. With IRSA or an ECS task role, Écluse otherwise uses `us-east-1`.
+writes advisories, so a role that uses the queue override needs its bucket in `us-east-1` too. With IRSA or an ECS task role, Écluse otherwise uses `us-east-1`.
 
 ### An outbound proxy
 

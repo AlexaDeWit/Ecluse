@@ -177,7 +177,7 @@ holds far more text than its version count suggests.
 
 npm pays 1.1 and PyPI 3.5, where the canonical sidecars add retained read state. Cargo pays 1.7 and
 RubyGems 18.0. [Listing peaks](../testing.md#listing-peaks) has every charge. A charge revision
-requires fresh review, CI, native measurements and default npm and PyPI loads.
+requires fresh review, CI, native measurements and default loads of all four ecosystems.
 
 A capture under one step can peak above the per-byte charge. What the meter holds for one such read,
 whole steps and at least the 1 MiB entry step, covers every capture the tier measures. A request for a

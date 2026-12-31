@@ -275,7 +275,7 @@ The single-source listing and the first four shapes are realistic: they model pr
 that deployments serve. They set the output charge, and each has its own regression limit. The heavy bases
 stress the basis instead, and the output charge must hold them. For the read charge, the realistic
 shapes set its margin figure, and the heavy bases count only in its all-shape figure. The margin
-figure is the larger for both ecosystems, so it sets both charges.
+figure is the larger for every ecosystem, so it sets every full-read charge.
 
 `Ecluse.Test.Corpus.Merge` writes each shaped document from the capture, and
 `Ecluse.Test.Corpus.Subset` cuts it to its versions. A cut document stays consistent: an npm cut
@@ -548,13 +548,12 @@ cases belong to no single ecosystem sits beside the directories, and there are f
 
 - `Ecluse.E2E.AdvisoriesE2ESpec` and `Ecluse.E2E.InstallationE2ESpec` hold the npm and PyPI drivers of
   the shared advisory and installation laws.
-
 - `Ecluse.E2E.MixedEcosystemE2ESpec` holds the one case in which a single proxy serves four
   clients in turn: an `npm` install from the public leg, a `pip` install, a Cargo build, a Bundler
   install, then an `npm` install once the mirror holds the version. This case does not assert which leg serves that
   install.
-- `Ecluse.E2E.TelemetryE2ESpec` holds the telemetry cases. The telemetry configuration is
-  independent of the mount, and the traffic is npm's. Two of its cases need a mount with a mirror
+- `Ecluse.E2E.TelemetryE2ESpec` holds the npm and pip read telemetry cases and npm's mirror telemetry
+  cases. The PyPI, Cargo and RubyGems directories hold their own telemetry modules. Two of its cases need a mount with a mirror
   target: the mirror-span case, and the case that serves a mirrored artifact from the private leg
   under a healthy collector.
 

@@ -46,6 +46,8 @@ Restart with the new policy and repeat the install. It should fail with the clie
 curl -sS -i https://packages.example.com/npm/is-number/-/is-number-7.0.0.tgz
 ```
 
+Add the caller's credential when the mount has a private registry, and the edge token when you set one. A body that says `the private upstream refused access` means that the credential failed, not that the rule worked.
+
 The answer is `403`. Its body names `DenyByIdentity` and the version, and the proxy writes a `denied` line with the same rule. Both name the rule type, not the config entry `verify-denial`. Remove the trial rule afterwards.
 
 Use a version absent from your private repositories for this check. Private copies do not pass through public admission again.
