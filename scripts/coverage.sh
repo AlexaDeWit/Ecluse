@@ -75,6 +75,7 @@ case "$suite" in
     unscoped=(
       # Re-exports declare no expressions. HPC covers their implementation modules.
       ./runtime/src/Ecluse/Runtime/Aws/Env.hs
+      ./runtime/src/Ecluse/Runtime/Aws/Identity/Container.hs
       ./runtime/src/Ecluse/Runtime/Credential/CodeArtifact.hs
       ./runtime/src/Ecluse/Runtime/Cve/Sync.hs
       ./runtime/src/Ecluse/Runtime/Log.hs

@@ -37,19 +37,20 @@ import UnliftIO.Exception (tryAny)
 
 import Ecluse.Core.Supervision (BackoffSchedule (..), backoffMicros)
 import Ecluse.Runtime.Aws.Fault (displayAwsFaultT, retypeAwsFailure)
+import Ecluse.Runtime.Aws.Identity.Container (fromContainerFullUriEnv)
 import Ecluse.Runtime.Log (moduleLog)
 
 -- | One way to find credentials, such as a container's role or a web identity token.
 type IdentityProvider = AWS.EnvNoAuth -> IO AWS.Env
 
-{- | The first provider of the SDK's default chain that finds credentials, with what it found. A refresh asks
+{- | The first provider of the default chain that finds credentials, with what it found. A refresh asks
 that provider alone: the whole chain would answer an unreadable reply from a container endpoint with the host's own role.
 -}
 ambientIdentity :: AWS.EnvNoAuth -> IO (IdentityProvider, AWS.Env)
 ambientIdentity = runCredentialChain [fmap (provider,) . provider | provider <- providers]
   where
-    -- The providers of 'Amazonka.Auth.discover', in its order.
-    providers = [fromKeysEnv, fromFileEnv, fromWebIdentityEnv, fromContainerEnv, fromDefaultInstanceProfile]
+    -- The providers of 'Amazonka.Auth.discover' in its order, with EKS Pod Identity where AWS's SDKs look for it.
+    providers = [fromKeysEnv, fromFileEnv, fromWebIdentityEnv, fromContainerEnv, fromContainerFullUriEnv, fromDefaultInstanceProfile]
 
 -- | Takes the line that says a refresh failed and is being retried.
 type RefreshReport = Text -> IO ()

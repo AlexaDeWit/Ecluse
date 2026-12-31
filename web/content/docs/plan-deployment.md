@@ -77,7 +77,7 @@ A proxy adds public metadata reads, so plan traffic across your organisation bef
 CodeArtifact can provide the package repositories and SQS the durable mirror queue.
 S3 can hold the compiled advisories.
 
-Use IRSA on EKS, or an ECS task role on ECS, for service credentials. Écluse does not support EKS Pod Identity. The mirror worker mints its CodeArtifact write token. Client reads still use each caller's token.
+Use EKS Pod Identity or IRSA on EKS, or an ECS task role on ECS, for service credentials. The mirror worker mints its CodeArtifact write token. Client reads still use each caller's token.
 
 The [permission reference](@/docs/permissions.md) lists what each role needs. Creating the resources and attaching those permissions follows your normal platform process.
 

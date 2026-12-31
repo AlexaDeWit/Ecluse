@@ -107,7 +107,7 @@ The fields named here are under `data`. Most lines carry `data.package`. A refus
 | `permanent fault, failing up: ` | A loop met a fault that a retry cannot fix. The process exits with code `1`. | Fix what the line names. |
 | `ecluse: service exited: ` | The process stopped on a fault. | `heap overflow` means that it needs more memory. [All exit codes](@/docs/operations.md#exit-codes). |
 | `could not renew a registry credential` | Reads and writes with that credential fail once the current token expires. | Check the AWS identity and `codeartifact:GetAuthorizationToken`. |
-| `AWS credential refresh failed (retrying in ` | The pod cannot renew its AWS identity. | Check the role binding, and access to the metadata or STS address. |
+| `AWS credential refresh failed (retrying in ` | The pod cannot renew its AWS identity. | Check the role binding, and access to the address that gives the role: STS, the ECS or EKS agent, or the metadata service. |
 | `telemetry export error` | The collector refused or did not answer. Serving continues. | Check the endpoint. |
 | `no telemetry export endpoint configured` | Telemetry is on, but no address is set. | Set `DD_AGENT_HOST` or `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 

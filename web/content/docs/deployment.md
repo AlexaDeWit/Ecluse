@@ -147,8 +147,8 @@ unless you have a specific reason to diverge.
    [Edge authentication](#edge-authentication-and-client-credentials).
 5. **Fence egress.** Deny outbound traffic by default, then allow only
    your upstream metadata and artifact hosts, the mirror target, the queue, identity endpoints,
-   and the advisory store when `ECLUSE_ADVISORIES__URL` is set. With IRSA or an ECS task role,
-   Écluse never asks the EC2 metadata endpoint, so block it for the container. See
+   and the advisory store when `ECLUSE_ADVISORIES__URL` is set. With IRSA, EKS Pod
+   Identity or an ECS task role, Écluse never asks the EC2 metadata endpoint, so block it for the container. See
    [Network egress](#network-egress).
 6. **Make the proxy unbypassable.** Deny CI runners (and, where practical, workstations) outbound
    access to the public registries. See [Locking down CI egress](#locking-down-ci-egress).
@@ -166,17 +166,25 @@ The reasoning behind each choice, and the residual risks it accepts, is in the
 
 - **Caller credential:** the token a client presents. Écluse forwards it to the private upstream
   and the publication target, and keeps it only for that request.
-- **Role identity:** the workload identity a role runs under, such as an AWS IAM role through IRSA
-  or an ECS task role. The platform's credential chain issues short-lived tokens
+- **Role identity:** the workload identity a role runs under, such as an AWS IAM role through IRSA,
+  EKS Pod Identity or an ECS task role. The platform's credential chain issues short-lived tokens
   and renews them, so Écluse stores no secret. A CodeArtifact token that a role mints derives from
   its role identity.
 - **Static secret:** a token you configure, which lasts until you replace it. Only a `registry` or
   `verdaccio` store and the optional static publication token need one.
 
-**Use IRSA on EKS, because Écluse does not support EKS Pod Identity.** It does not read the
-`AWS_CONTAINER_CREDENTIALS_FULL_URI` that Pod Identity sets, so the pod gets no role of its own. A pod
-that can reach the node's metadata endpoint then runs as the node's role, without a warning. One that
-cannot refuses to boot when it needs an identity.
+**On EKS, bind each role with EKS Pod Identity or IRSA.** Écluse finds either one from the variables
+that EKS sets in the pod, so it needs no setting of its own. When a service account has both an
+association and an IRSA annotation, EKS sets only the Pod Identity variables, so the associated role
+applies. Écluse prefers IRSA only when a pod carries both sets, for example because you wrote the IRSA
+variables into its spec.
+
+When the Pod Identity agent fails or refuses the pod, Écluse never falls back to the node's role. A proxy,
+a mirror worker or a Dredger that needs the identity refuses to boot. A long-running Pilot logs the
+failure and tries again at its next compile, and `ecluse pilot compile --upload` exits with `1`. On a new
+node a pod can start before the agent, so expect Kubernetes to restart a proxy, a worker or a Dredger
+until the agent answers. Pod Identity support follows AWS's documentation and
+source code, and has not been run on a real EKS cluster.
 
 Give every role its own identity, and grant each identity only its role's work. The Needs column
 holds on any backend, and the AWS column shows one way to grant it:
@@ -287,7 +295,7 @@ there, so the compile cannot tell whether its artifact's consumer reads EPSS.
 
 Run the one-shot as a Kubernetes `CronJob` with `concurrencyPolicy: Forbid`, which keeps it a
 single instance, and schedule it less often than the proxy polls. Give the pod its role identity
-through IRSA or workload identity rather than mounted keys.
+through EKS Pod Identity, IRSA or workload identity rather than mounted keys.
 
 **Artifact keys.** Pilot names each artifact `<ecosystem>-osv-schema5.db`, where `5` is the schema
 epoch, and uploads it under whatever prefix `advisories.url` carries. The key is stable per
@@ -637,7 +645,8 @@ gets no answer the role still starts, with a `warn` line that contains
 `was not checked for a connection to a public registry`, and the check has not run.
 
 **Permit the identity endpoints your deployment uses.** IRSA needs STS, and an ECS task role needs
-`169.254.170.2`. Only a role that runs on the EC2 instance profile needs the instance metadata
+`169.254.170.2`. EKS Pod Identity needs its agent on the node, on port 80 of `169.254.170.23`, or of
+`fd00:ec2::23` in an IPv6 cluster. Only a role that runs on the EC2 instance profile needs the instance metadata
 service. Require IMDSv2 there. A process on the host's network works with a hop limit of 1
 (`httpPutResponseHopLimit: 1`), and a container on its own network needs 2. Allow configured private
 registry destinations without opening every internal range. The trust assumptions behind the
@@ -661,13 +670,14 @@ the list from here and not from your queue URL. It covers the commercial AWS reg
 To use the regional SQS host in `us-east-1`, for example through a VPC endpoint, set
 `AWS_ENDPOINT_URL_SQS=https://sqs.us-east-1.amazonaws.com` and `AWS_REGION=us-east-1` on every role
 that uses the queue. Also set `AWS_REGION` to the advisory bucket's region on every role that reads or
-writes advisories, so a role that uses the queue override needs its bucket in `us-east-1` too. With IRSA or an ECS task role, Écluse otherwise uses `us-east-1`.
+writes advisories, so a role that uses the queue override needs its bucket in `us-east-1` too. Without `AWS_REGION`, Écluse uses `us-east-1` under IRSA, EKS Pod Identity or an ECS task role.
 
 ### An outbound proxy
 
 `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` apply to every role, for registries and AWS as well as
 Pilot's feeds. List `169.254.169.254` and `169.254.170.2` in `NO_PROXY`, and your private registry
-hosts when the proxy cannot reach them. `NO_PROXY` matches the end of a host name, and accepts neither
+hosts when the proxy cannot reach them. Écluse always asks the EKS Pod Identity agent directly, so its
+address needs no entry. `NO_PROXY` matches the end of a host name, and accepts neither
 an address range nor `*`.
 
 ### Trusted certificate authorities
