@@ -124,12 +124,13 @@ Signed-off-by: Your Name <you@example.com>
 - **Let `-s` write the trailer.** It derives the name and email from your git identity, and the
   DCO check compares the trailer against the commit author. A hand-written line drifts.
 - **Forgot one?** `git commit --amend -S -s --no-edit` fixes the last commit.
-  `git rebase --signoff -S main` signs off a whole branch. When a tool is recorded as the author, set
-  your own name and email in git and run
+  `git rebase --signoff -S main` signs off a whole branch. When every commit on it is yours but a tool
+  is recorded as the author, set your own name and email in git and run
   `git rebase --exec 'git commit --amend --reset-author -S -s --no-edit' main`. Without interactive
   rebase (agent harnesses), re-create each branch commit with `git commit-tree -S`, keeping its tree
-  and correcting the trailers, and move the branch ref to the new tip. Confirm `git diff` against the
-  old tip is empty, then force-push the feature branch. Never force-push `main`.
+  and correcting the trailers, and move the branch ref to the new tip. Confirm that only `main`'s own
+  changes separate the old tip from the new, then force-push the feature branch. Never force-push
+  `main`.
 
 ## Pull requests
 
