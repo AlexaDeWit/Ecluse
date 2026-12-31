@@ -33,7 +33,7 @@ Mount your secret files too when you use the `_FILE` settings, and pass the memo
 - Correct any `identity` or `scope` that no package can carry, such as an empty one or `pyyaml==6.0`. The boot now refuses it.
 - Let the proxy reach its region's [CodeArtifact file bucket](@/docs/private-reads.md#file-bucket) when it reads files from CodeArtifact.
 - Raise the response timeout of your load balancer. A file download can now run for 300 seconds, up from 60 ([What the edge provides](@/docs/deployment.md#edge-and-listener)).
-- Look for an EKS Pod Identity association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) first. Check a service account that also has an IRSA annotation, because EKS then gives the pod the associated role alone.
+- Look for an EKS Pod Identity association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) and let the pod reach the [Pod Identity agent](@/docs/deployment.md#network-egress) first. Check a service account that also has an IRSA annotation, because EKS then gives the pod the associated role alone.
 - Verify the image against its new signer, `publish.yml` on `main`. The [README](https://github.com/AlexaDeWit/Ecluse#verifying-the-image) has the command for each version.
 
 **Order**
@@ -49,7 +49,7 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 - A RubyGems release keeps its supported files when rubygems.org also lists one that Écluse does not serve, such as a [content-addressed gem](@/docs/protocol-support.md#gem-rows). The whole release used to disappear, so your rules now judge releases that clients could not see before. `DenyIfYanked` can now confirm a yank for these gems.
 - The mirror worker now copies gems that RubyGems releases before 3 built, and wheels that carry Core Metadata 2.0. It used to refuse them, so expect new copies of older releases as they are downloaded. `gem install` works for those gems too, where it answered `502`. Publishing through Écluse accepts such gems as well. Whether CodeArtifact takes a gem without checksums, or a wheel with Core Metadata 2.0, is untested.
 - Cargo prints the reason alone when Écluse refuses a `cargo publish`, where it printed the response headers and body.
-- A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. When the Pod Identity agent fails or refuses the pod, Écluse now has no AWS identity. Before, it could run as the node's role. The deployment guide says [what each role does then](@/docs/deployment.md#role-identities-and-least-privilege).
+- A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. Nobody has tried this on a real EKS cluster yet. When the Pod Identity agent fails or refuses the pod, Écluse now has no AWS identity. Before, it could run as the node's role. The deployment guide says [what each role does then](@/docs/deployment.md#role-identities-and-least-privilege).
 - A listing whose every version is refused logs one `info` line for each request.
 - A Dredger with a `quotaOverrides` entry that its store never uses now sweeps at the default pace, where it had no limit.
 - The Dredger now deletes a denied version that CodeArtifact lists as `Unlisted`, which clients can still install by its exact version. It used to require `Published`, a condition such a version fails. This follows AWS's API reference and has not been run against a real CodeArtifact. [`ecluse dredger --dry-run`](@/docs/remove.md) lists what it would delete.
@@ -60,7 +60,7 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 
 **To go back to 0.4.0**
 
-Stop the new workers. Finish or delete every half copy made since the upgrade, because 0.4.0 would hide its missing files for good. Set `mirrorState.url` again where 0.4.0 needs it, and write each identity rule in [the spelling that 0.4.0 matches](@/docs/configuration.md#rule-policy), because it ignores the others without a message. Where a pod uses EKS Pod Identity, delete the association and bind the role with IRSA, because 0.4.0 ignores Pod Identity and can run as the node's role. Start the older proxies, then the older workers. So keep the old state bucket and its grants until you are sure that you will not go back.
+Stop the new workers. Finish or delete every half copy made since the upgrade, because 0.4.0 would hide its missing files for good. Set `mirrorState.url` again where 0.4.0 needs it, and write each identity rule in [the spelling that 0.4.0 matches](@/docs/configuration.md#rule-policy), because it ignores the others without a message. Where a pod uses EKS Pod Identity, bind the role with IRSA and then delete the association, because 0.4.0 ignores Pod Identity and can run as the node's role. Start the older proxies, then the older workers. So keep the old state bucket and its grants until you are sure that you will not go back.
 
 ## 0.4.0 {#v0-4-0}
 
