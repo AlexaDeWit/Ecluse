@@ -434,6 +434,10 @@ tasks:
       - 'flake.lock'
     cmds:
       - bash scripts/source-inventory.sh run sh shellcheck --severity=warning
+  lint-manual:
+    desc: Check the log messages and image tags that the manual copies from the code
+    cmds:
+      - bash scripts/manual-check.sh
   lint-spdx:
     desc: Check SPDX licence headers on tracked Haskell sources
     sources:
@@ -524,6 +528,7 @@ tasks:
       - lint
       - sast
       - lint-workflows
+      - lint-manual
       - lint-scripts
       - lint-spdx
       - test-scripts
