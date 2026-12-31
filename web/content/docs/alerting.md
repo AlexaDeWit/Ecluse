@@ -87,6 +87,12 @@ sum:ecluse.upstream.fetch.errors{env:production AND service:ecluse-proxy AND cau
 
 `upstream` says whether the private or the public registry failed. The proxy's `warn` lines name the host, and usually the status or fault. A few errors are ordinary, so alert on a rate that lasts.
 
+A registry or an egress proxy that answers `401`, `403`, or a page that is not package metadata uses other causes. Watch those on the public registry only, because on the private one `other` also counts callers whose token expired.
+
+```text
+sum:ecluse.upstream.fetch.errors{env:production AND service:ecluse-proxy AND upstream:public AND cause IN (other,decode)} by {cause}.as_count()
+```
+
 ### A public registry throttling you {#throttled}
 
 Each `429` makes that process [pause its reads from that host](@/docs/upstream-behaviour.md), and requests that need the host get `503` meanwhile.
@@ -95,7 +101,7 @@ Each `429` makes that process [pause its reads from that host](@/docs/upstream-b
 sum:ecluse.upstream.requests{env:production AND status:429} by {server.address}.as_count()
 ```
 
-Look for a burst you can remove, such as a cold CI cache or a recent rise in replicas. [Public registry traffic](@/docs/operations.md#registry-traffic) explains what each operation costs.
+A public `503` with `Retry-After` pauses reads as well. The `warn` line `public upstream entered cooldown` covers both and names the host. Look for a burst you can remove, such as a cold CI cache or a recent rise in replicas. [Public registry traffic](@/docs/operations.md#registry-traffic) explains what each operation costs.
 
 ### Private and public copies that disagree {#digest-conflict}
 
@@ -144,7 +150,7 @@ sum:ecluse.mirror.jobs.processed{env:production AND result:failed}.as_count()
 / sum:ecluse.mirror.jobs.processed{env:production}.as_count()
 ```
 
-Each retry counts as `failed`, so alert on a lasting share rather than on one failure. The worker's `warn` and `error` lines give the reason. If every package fails, suspect a permission, a quota or the network.
+Each retry counts as `failed`, so alert on a lasting share rather than on one failure. A job that the worker [gives up on at once](@/docs/operations.md#poison-mirror-jobs) also counts as `failed` and never reaches the dead-letter queue, so only its `error` line tells you. The worker's `warn` and `error` lines give the reason. If every package fails, suspect a permission, a quota or the network.
 
 ### Jobs that never reach the queue {#enqueue}
 
@@ -196,7 +202,7 @@ Each retry is only a warning, so a loop can fail for days without an `error`. Al
 env:production service:ecluse* status:warn ("iteration faulted" OR "worker receive failed")
 ```
 
-The text before `iteration faulted` names the loop. `worker receive failed` means the mirror worker cannot read its queue. Its `/livez` fails after 11 to 16 minutes without progress, which restarts the pod, and a restart does not repair a missing queue or permission ([Queue outages](@/docs/operations.md#queue-outages)).
+The text before `iteration faulted` names the loop. Pilot tries only once each `advisories.compileInterval`, an hour by default, so give `pilot-export` a window of several hours. `worker receive failed` means the mirror worker cannot read its queue. Its `/livez` fails after 11 to 16 minutes without progress, which restarts the pod, and a restart does not repair a missing queue or permission ([Queue outages](@/docs/operations.md#queue-outages)).
 
 ## What your platform has to tell you {#platform}
 

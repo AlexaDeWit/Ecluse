@@ -170,6 +170,8 @@ external-dependency deny sit above every allow by default.
 | `DenyByIdentity` | Deny | No | Revokes a package or version |
 | `DenyInstallTimeExecution` | Deny | npm only | `deny-scripts` denies npm install scripts at admission, leaving stored copies in place |
 | `DenyExternalDependencies` | Deny | npm and Cargo | `deny-external-dependencies` denies, at admission, a public npm version whose installable dependency names a git source, a remote tarball URL or an unsupported scheme such as `jsr:`, which a client would fetch past Écluse. On Cargo it denies a public crate whose dependency names a registry other than crates.io. Stored copies stay |
+| `DenyIfYanked` | Deny | No | Denies a yanked Cargo version, or a PyPI release whose every file is yanked. On RubyGems it acts only on stored copies |
+| `DenyIfDeprecated` | Deny | No | Denies an npm version that carries a deprecation notice |
 | `DenyIfCve` | Deny | No | Denies versions with a known vulnerability above a severity you choose |
 | `DenyIfEpss` | Deny | No | Denies versions with a known vulnerability whose exploitation probability (EPSS) is at or above a threshold you choose |
 

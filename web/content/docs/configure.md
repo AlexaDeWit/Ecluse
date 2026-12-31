@@ -82,12 +82,12 @@ A CodeArtifact mirror uses workload identity instead of a static write token. Do
 
 ## 5. Validate the resolved configuration {#validate}
 
-Run the same image with the same environment and mounted secrets, using `check-config` as its argument.
+Run the same image with the same environment and mounted secrets, and with the memory and CPU limits of your deployment. Without the limits it cannot tell that a setting is too large for the pod. Use `check-config` as its argument.
 
 **Example with a derived image**
 
 ```bash
-docker run --rm \
+docker run --rm --memory 1g --cpus 2 \
   -e ECLUSE_SERVER__PUBLIC_URL=https://packages.example.com \
   your-registry/ecluse-configured:0.4.0 check-config
 ```

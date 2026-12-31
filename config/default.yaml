@@ -58,7 +58,8 @@ queue:
   # worker alarms and counts each retirement. A queue with a dead-letter queue attached
   # runs one delivery above that dead-letter queue's own maxReceiveCount. The
   # dead-letter queue therefore always captures the job first. This count is the floor,
-  # and the only end a job gets on a queue with no dead-letter queue.
+  # and the only end a job gets on a queue with no dead-letter queue. 1 acts as 2, because a
+  # first delivery never retires a job. The in-memory queue delivers each job once.
   maxReceiveCount: 5
   # An SQS URL is validated in full: https, a single-label region, a 12-digit account,
   # one queue segment, no port, query, or fragment.
@@ -74,7 +75,7 @@ limits:
   # multipart parts per upload, and 2,000,000 gem
   # names in the RubyGems /versions directory, whose rows maxResponseBytes bounds. Archive
   # entries and gzip or bzip2 members have no count, because their bytes and charges bound
-  # them, and a Marshal or YAML decode may do node work up to an eighth of maxMetadataBytes.
+  # them, and a Marshal or YAML decode may do node work up to an eighth of maxResponseBytes.
   # maxVersionCount counts every source entry position in one Cargo index document or
   # RubyGems /info document, including invalid, skipped and unselected entries. A read
   # refuses at the first entry past it. Served npm and PyPI listings have no count, because
@@ -121,8 +122,13 @@ limits:
   # The aggregate admission covers the largest active cap. Unsafe overrides refuse boot.
   # maxResponseBytes: 134217728
   # maxRequestBytes: 26214400
-  # The mirror worker's per-artifact fetch cap.
-  # The worker plan accounts for its transient publication envelope.
+  # The largest file the mirror worker copies, in bytes. It never mirrors a larger one: the job
+  # goes to the dead-letter queue, and clients keep reading the file from the public registry.
+  # Unset, the memory plan computes 1% of the heap ceiling that is left after a reserve of one
+  # fifth, and never more than 512 MiB. That is about 7 MiB on a pod with 2 CPUs and 1 GiB, and
+  # 28 MiB with 8 CPUs and 4 GiB. The value below applies only with no heap ceiling. The boot
+  # log line "memory plan: mirror artifact byte cap" gives the value in force. The plan
+  # reserves four times this value, so a value too high for the pod refuses the boot.
   # maxArtifactBytes: 536870912
 
 cache:
@@ -144,6 +150,10 @@ cache:
   # maxBytes: 268435456
 
 integrity:
+  # The weakest digest a file may carry: sha256, sha384, blake2b or sha512, weakest first.
+  # minTrusted also takes sha1 and md5, for a private registry that lists nothing stronger. A
+  # file with no digest at or above its floor disappears from listings, so a floor above
+  # sha256 hides every file whose registry lists SHA-256 alone.
   minPublic: sha256
   minTrusted: sha256 # refinable per mount: mounts.<ecosystem>.integrity.minTrusted
   # Digest conflicts keep the private version and tags, log WARNING with both digests,
@@ -166,15 +176,17 @@ integrity:
 #   operatorContact: null
 
 advisories:
-  # How often the proxy polls object storage for a fresh advisory database (a cheap
-  # ETag HEAD). It is deliberately independent of Pilot's compileInterval, and much
-  # more frequent: matching them would nearly double the worst-case advisory age.
+  # How often the proxy, the mirror worker and the Dredger each poll object storage for a
+  # fresh advisory database (a cheap ETag HEAD). It is deliberately independent of Pilot's
+  # compileInterval, and much more frequent: matching them would nearly double the worst-case
+  # advisory age.
   pollInterval: 60
   # Pilot only: how often it recompiles and re-exports the advisory artifacts. Keep it well
   # below maxAgeSeconds. An interval that reaches it warns at boot, because every push would
   # then expire before the next one.
   compileInterval: 3600
-  # Where Pilot compiles the advisory databases and where the proxy lands synced ones.
+  # Where Pilot compiles the advisory databases, and where the proxy, the mirror worker and
+  # the Dredger store the ones they sync.
   # It must be writable by the container's user, which in the shipped image is uid
   # 65532, so mount a volume here. The default path is absolute on purpose: the image
   # sets no working directory, and a relative one would land in an unwritable root.
@@ -737,8 +749,9 @@ rules:
     # deny refuses a version this rule reaches while advisory evidence is unavailable: no
     # artifact loaded yet, a failed or timed-out read, an open breaker, or an expired or
     # undated push. During an advisory outage an old version then cannot pass the quarantine
-    # either, unless a higher-ranked allow admits it. skip abstains, lets the other rules
-    # decide, and records the skipped check. Unavailable evidence never claims a fix.
+    # either. deny-known-malicious refuses in the same outage, so only an allow at precedence
+    # 300 or above admits one. skip abstains, lets the other rules decide, and records the
+    # skipped check. Unavailable evidence never claims a fix.
     onUnavailable: deny
     # A partial fix is an exact fix that another advisory still affects. abstain leaves it
     # to the quarantine. differential admits it only when every remaining advisory stores a

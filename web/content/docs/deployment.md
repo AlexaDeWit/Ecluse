@@ -55,7 +55,7 @@ role:
 
 | Role | Without the volume |
 |---|---|
-| `ecluse proxy`, `ecluse proxy --no-worker`, `ecluse mirror` | The boot refuses, naming `ECLUSE_ADVISORIES__DATA_DIR` and the error it hit |
+| `ecluse proxy`, `ecluse proxy --no-worker`, `ecluse mirror`, `ecluse dredger` | The boot refuses, naming `ECLUSE_ADVISORIES__DATA_DIR` and the error it hit |
 | `ecluse pilot` | Pilot creates the directory when it first compiles, so the fault appears at runtime |
 
 ### Validating before a rollout
@@ -88,11 +88,18 @@ the quarantine alone.
 
 With a store configured, run Pilot before the roles that need a database. Readiness follows each
 mount's own rules. A mount whose rules refuse without advisory evidence reports not ready until an
-artifact syncs, and answers `/readyz` with `503` naming the missing database and Pilot as its
-producer. The shipped policy is such a policy once a source activates it. A mount with no such rule
-is ready before any artifact exists. The role keeps polling and
-never exits. Once the boot retry budget is spent it logs an `ERROR` naming Pilot and the store, and
-repeats that line every 15 minutes until an artifact loads.
+artifact syncs. The shipped policy is such a policy once a source activates it. A mount with no such
+rule is ready before any artifact exists.
+
+`/readyz` answers `503` while no mount is ready, and `200` as soon as one is. Its body names each
+waiting mount, so read the body too when you serve several ecosystems. The role keeps polling and
+never exits. Once the boot retry budget is spent it logs an `error` naming the store, and repeats that
+line every 15 minutes until an artifact loads.
+
+With `s3:GetObject` alone, S3 answers `403` for an object that does not exist. The line then says
+`no advisory database could be fetched` and points at IAM, even when Pilot has never published. Check
+that Pilot has published before you change a grant. To get a line that names Pilot instead, also
+grant the reading roles `s3:ListBucket` limited to the advisory prefix.
 
 If Pilot stops later, the last artifact keeps serving until it passes the maximum advisory age. The
 advisory denies then refuse, whatever `onUnavailable` says, and the shipped fast lane refuses under
@@ -139,10 +146,10 @@ unless you have a specific reason to diverge.
    north-south and east-west (pod-to-pod), because an ingress-only allow-list that leaves the pod
    reachable inside the cluster is a common vulnerability. See
    [Edge authentication](#edge-authentication-and-client-credentials).
-5. **Fence egress, keep metadata reachable.** Deny outbound traffic by default, then allow only
+5. **Fence egress.** Deny outbound traffic by default, then allow only
    your upstream metadata and artifact hosts, the mirror target, the queue, identity endpoints,
-   and the advisory store when `ECLUSE_ADVISORIES__URL` is set. Require IMDSv2 with hop limit 1,
-   and do not block the metadata endpoint, because Écluse needs it to mint credentials. See
+   and the advisory store when `ECLUSE_ADVISORIES__URL` is set. With IRSA or an ECS task role,
+   Écluse never asks the EC2 metadata endpoint, so block it for the container. See
    [Network egress](#network-egress).
 6. **Make the proxy unbypassable.** Deny CI runners (and, where practical, workstations) outbound
    access to the public registries. See [Locking down CI egress](#locking-down-ci-egress).
@@ -160,12 +167,17 @@ The reasoning behind each choice, and the residual risks it accepts, is in the
 
 - **Caller credential:** the token a client presents. Écluse forwards it to the private upstream
   and the publication target, and keeps it only for that request.
-- **Role identity:** the workload identity a role runs under, such as an AWS IAM role through EKS
-  Pod Identity, IRSA, or an ECS task role. The platform's credential chain issues short-lived tokens
+- **Role identity:** the workload identity a role runs under, such as an AWS IAM role through IRSA
+  or an ECS task role. The platform's credential chain issues short-lived tokens
   and renews them, so Écluse stores no secret. A CodeArtifact token that a role mints derives from
   its role identity.
 - **Static secret:** a token you configure, which lasts until you replace it. Only a `registry` or
   `verdaccio` store and the optional static publication token need one.
+
+**Use IRSA on EKS, because Écluse does not support EKS Pod Identity.** It does not read the
+`AWS_CONTAINER_CREDENTIALS_FULL_URI` that Pod Identity sets, so the pod gets no role of its own. A pod
+that can reach the node's metadata endpoint then runs as the node's role, without a warning. One that
+cannot refuses to boot when it needs an identity.
 
 Give every role its own identity, and grant each identity only its role's work. The Needs column
 holds on any backend, and the AWS column shows one way to grant it:
@@ -176,6 +188,10 @@ holds on any backend, and the AWS column shows one way to grant it:
 | `ecluse mirror` | Consume mirror jobs, publish to the mirror store, read advisory artifacts | SQS receive, delete, change visibility, and get attributes. CodeArtifact token mint, reads, and publish on the mirror repository. `s3:GetObject` |
 | `ecluse pilot` | Read the published artifacts' metadata, and publish advisory artifacts | `s3:GetObject` and `s3:PutObject` on the advisory prefix, and `s3:ListBucket` limited to that prefix. With SSE-KMS, `kms:GenerateDataKey` on the bucket's key |
 | `ecluse dredger` | Read and delete in the mirror target and in the private cache, read advisory artifacts, inspect the private upstream's repository chain | CodeArtifact token mint, repository reads, and `codeartifact:DeletePackageVersions` on package ARNs in both repositories ([full list](@/docs/dredger.md#permissions)). `codeartifact:DescribeRepository` on both repositories and on every repository in the private upstream's chain. `s3:GetObject` |
+
+When the advisory bucket uses SSE-KMS with a key of your own, each role that reads advisories also
+needs `kms:Decrypt` on that key. When the mirror queue uses one, the sender needs
+`kms:GenerateDataKey` and `kms:Decrypt` on it, and the consumer needs `kms:Decrypt`.
 
 `ecluse proxy` without `--no-worker` runs the mirror worker in the same process, so its identity
 needs the proxy row and the mirror row together. Split the proxy from the worker when the serving
@@ -251,7 +267,8 @@ and `advisories.epssFeedUrl`. To point one run at a mirror or a moved feed, set
 `ECLUSE_ADVISORIES__OSV_EXPORT_BASE_URL` or `ECLUSE_ADVISORIES__EPSS_FEED_URL` in its environment.
 Neither URL may carry a credential ([Secrets](@/docs/configuration.md#secrets)).
 
-Pilot uses `HTTP_PROXY` and `HTTPS_PROXY` for OSV and EPSS downloads.
+Pilot uses `HTTP_PROXY` and `HTTPS_PROXY` for OSV and EPSS downloads, as
+[every role does for its own requests](#an-outbound-proxy).
 A `socks5://` or `socks5h://` URL in `HTTPS_PROXY` or `https_proxy` makes HTTPS feed downloads connect directly.
 
 The loaded configuration decides what a failed EPSS feed means, as it does for the scheduled loop
@@ -594,7 +611,7 @@ a separate metrics listener only when that exporter is selected.
 | Role | Registry or feed egress | Configured queue and advisory egress |
 |---|---|---|
 | `ecluse proxy` with embedded worker | Public/private discovery, metadata and artifact hosts, on CodeArtifact the region's [asset bucket](@/docs/private-reads.md#file-bucket), mirror repository, optional publication target | Queue send/receive/ack/visibility and redrive probe, advisory S3 read |
-| `ecluse proxy --no-worker` | Public/private discovery, metadata and artifact hosts, on CodeArtifact the region's [asset bucket](@/docs/private-reads.md#file-bucket), optional publication target | Queue send and redrive probe, advisory S3 read |
+| `ecluse proxy --no-worker` | Public/private discovery, metadata and artifact hosts, on CodeArtifact the region's [asset bucket](@/docs/private-reads.md#file-bucket), optional publication target, and the CodeArtifact API for the boot check on the private upstream | Queue send and redrive probe, advisory S3 read |
 | `ecluse mirror` | Public discovery, metadata/artifact hosts and mirror repository | Queue receive/ack/visibility and redrive probe, advisory S3 read |
 | `ecluse pilot` | OSV export host and EPSS feed host | Advisory S3 upload, no mirror queue |
 | `ecluse dredger` | Mirror target and private cache metadata, and each one's maintenance API. On a mount whose `DenyIfYanked` or `DenyIfDeprecated` applies at revocation, also that mount's public metadata host | Advisory S3 read, no mirror queue |
@@ -614,15 +631,45 @@ retries with capped, jittered backoff on a `5xx`, `408`, or `429` from either ho
 the host resets or cuts short partway through. A transient outage then does not get your NAT address
 rate-limited.
 
-Allow CodeArtifact API access for token minting on every role that mints: `ecluse proxy`,
-`ecluse mirror`, and Dredger. `ecluse proxy --no-worker` mints no mirror-write token. Dredger also
-uses the CodeArtifact maintenance API.
+Allow the CodeArtifact API on every role except Pilot. `ecluse proxy`, `ecluse mirror`, and Dredger
+mint tokens with it, and Dredger also uses it for maintenance. `ecluse proxy --no-worker` mints no
+token, but asks the API at boot whether the private upstream reaches a public registry. When that call
+gets no answer the role still starts, with a `warn` line that contains
+`was not checked for a connection to a public registry`, and the check has not run.
 
-**Permit the identity endpoints your deployment uses.** The AWS credential chain can need IMDS,
-an ECS credential endpoint, or STS for an assumed role. On EC2, require IMDSv2 with hop limit 1
-(`httpPutResponseHopLimit: 1`). Allow configured private registry destinations without opening
-every internal range. The trust assumptions behind the credential split are in
+**Permit the identity endpoints your deployment uses.** IRSA needs STS, and an ECS task role needs
+`169.254.170.2`. Only a role that runs on the EC2 instance profile needs the instance metadata
+service. Require IMDSv2 there. A process on the host's network works with a hop limit of 1
+(`httpPutResponseHopLimit: 1`), and a container on its own network needs 2. Allow configured private
+registry destinations without opening every internal range. The trust assumptions behind the
+credential split are in
 [Security posture](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/architecture/security.md#trust-assumptions--credential-posture).
+
+### AWS hosts to allow
+
+Two of the hosts that Écluse calls differ from the regional names an allowlist usually holds, so take
+the list from here and not from your queue URL. It covers the commercial AWS regions:
+
+| Service | Host |
+|---|---|
+| STS, with IRSA | `sts.amazonaws.com` in every region. Écluse does not call the regional STS hosts |
+| SQS in `us-east-1` | `queue.amazonaws.com`, even when the queue URL names `sqs.us-east-1.amazonaws.com` |
+| SQS elsewhere | `sqs.<region>.amazonaws.com` |
+| CodeArtifact API | `codeartifact.<region>.amazonaws.com` |
+| CodeArtifact repositories | The host in each repository URL, and the region's [asset bucket](@/docs/private-reads.md#file-bucket) |
+| Advisory store | `<bucket>.s3.<region>.amazonaws.com` |
+
+To use the regional SQS host in `us-east-1`, for example through a VPC endpoint, set
+`AWS_ENDPOINT_URL_SQS=https://sqs.us-east-1.amazonaws.com` and `AWS_REGION=us-east-1` on every role
+that uses the queue. Also set `AWS_REGION` to the advisory bucket's region on every role that reads or
+writes advisories. With IRSA or an ECS task role, Écluse otherwise uses `us-east-1`.
+
+### An outbound proxy
+
+`HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` apply to every role, for registries and AWS as well as
+Pilot's feeds. List `169.254.169.254` and `169.254.170.2` in `NO_PROXY`, and your private registry
+hosts when the proxy cannot reach them. `NO_PROXY` matches the end of a host name, and accepts neither
+an address range nor `*`.
 
 ### Trusted certificate authorities
 

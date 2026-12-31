@@ -26,7 +26,7 @@ docker run --rm --name ecluse-trial \
   ghcr.io/alexadewit/ecluse:0.4.0 proxy
 ```
 
-Leave this terminal open. The `debug` level makes it show each request. The proxy listens only on your machine. It does not write to a package registry.
+Leave this terminal open. At the `debug` level it shows the metadata reads behind each request. The proxy listens only on your machine. It does not write to a package registry.
 
 ## 2. Install a gem {#install}
 
@@ -44,7 +44,7 @@ bundle config set --local path vendor/bundle
 bundle install
 ```
 
-Bundler should install `rack 3.1.8`. In the first terminal, confirm that Écluse received the `/versions`, `/info/rack` and archive requests.
+Bundler should install `rack 3.1.8`. In the first terminal, confirm that lines name `rack`. The `/versions` request writes no line when it succeeds.
 
 The trial `BUNDLE_USER_HOME` and local install path keep Bundler's cache inside the trial directory, so a gem cached elsewhere cannot stand in for the request.
 

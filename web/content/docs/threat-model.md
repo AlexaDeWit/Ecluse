@@ -21,7 +21,7 @@ Edge access control and storage-layer scanning remain operator responsibilities.
 | Download a selected file | [Artifact downloads](#artifact-downloads) |
 | Publish an internal package | [First-party publication](#first-party-publication) |
 | Copy an admitted public version | [Mirror writes and completion](#mirror-writes-and-completion) |
-| Read a complete managed PyPI version | [Half copies and outages](#half-copies-and-outages) |
+| Serve a half copy, or serve in an outage | [Half copies and outages](#half-copies-and-outages) |
 | Build advisory evidence | [Advisory ingestion and publication](#advisory-ingestion-and-publication) |
 | Load advisory evidence into each role | [Advisory distribution](#advisory-distribution) |
 | Remove denied copies from trusted stores | [Revocation and cleanup](#revocation-and-cleanup) |

@@ -41,8 +41,8 @@ current documentation for protocol coverage, deployment modes, licensing, and po
 
 ## Where Écluse fits
 
-Écluse provides shared admission policy for npm and PyPI while registries keep the package
-archives. It can mirror admitted public versions into a configured registry and relay
+Écluse provides shared admission policy for npm, PyPI, Cargo and RubyGems while registries keep
+the package archives. It can mirror admitted public versions into a configured registry and relay
 first-party publications to a separate target.
 
 With an advisory source, qualifying exact security fixes can pass before the minimum age.

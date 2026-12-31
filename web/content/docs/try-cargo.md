@@ -26,7 +26,7 @@ docker run --rm --name ecluse-trial \
   ghcr.io/alexadewit/ecluse:0.4.0 proxy
 ```
 
-Leave this terminal open. The `debug` level makes it show each request. The proxy listens only on your machine. It does not write to a package registry.
+Leave this terminal open. At the `debug` level it shows the metadata reads behind each request. The proxy listens only on your machine. It does not write to a package registry.
 
 ## 2. Fetch a crate {#install}
 
@@ -50,7 +50,7 @@ cargo add itoa@=1.0.15
 cargo fetch
 ```
 
-Cargo should fetch `itoa 1.0.15`. In the first terminal, confirm that Écluse received the index and download requests.
+Cargo should fetch `itoa 1.0.15`. In the first terminal, confirm that lines name `itoa`. The index read and the download write similar lines.
 
 The trial `CARGO_HOME` keeps Cargo's cache and settings inside the trial directory, so a crate cached elsewhere cannot stand in for the request.
 
