@@ -27,6 +27,10 @@ marker only while some mount leaves the rule to the source and no mount runs it.
 > spells `cache.maxBytes`, and `ECLUSE_MOUNTS__NPM__MIRROR_TARGET__CODE_ARTIFACT__URL` spells
 > `mounts.npm.mirrorTarget.codeArtifact.url`.
 
+Rule names are the exception, because a variable name cannot spell their hyphens. Set rules from the
+environment as JSON, for example `ECLUSE_RULES='{"min-age":{"ageSeconds":1209600}}'`, or under
+`ECLUSE_MOUNTS__<ECOSYSTEM>__RULES`.
+
 Écluse owns the whole `ECLUSE_` prefix. Every `ECLUSE_*` variable is read as a key of that schema,
 and one naming no key aborts the boot rather than resolving to a default, so a typo surfaces at
 startup. Only two families are consumed before the resolver sees them and therefore name no key:
@@ -46,7 +50,7 @@ document keys, and each one has a deliberately narrow reach:
 
 | Variable | Écluse reads it for | Never affects |
 |---|---|---|
-| `AWS_REGION` | Scoping SQS, only under an `AWS_ENDPOINT_URL_SQS` override | CodeArtifact, whose region comes from the mirror-target host |
+| `AWS_REGION` | Scoping SQS, only under an `AWS_ENDPOINT_URL_SQS` override. The boot refuses that override without it | CodeArtifact, whose region comes from the mirror-target host |
 | `AWS_ENDPOINT_URL_SQS` | The SQS endpoint, and it forces the SQS reading of `queue.url` | S3 |
 | `AWS_ENDPOINT_URL` | The S3 advisory client, including against an emulator or a VPC endpoint | SQS |
 
@@ -77,6 +81,7 @@ when more than one row applies.
 Proxy and mirror serve normally when a publication target equals its own mount's private upstream.
 Dredger refuses the pair, because it deletes from the stores it maintains, and a first-party package
 can exist only in the publication target.
+Each row compares `uploadUrl` as well as `url`, and Pilot follows the proxy column.
 Distinct repositories sharing a CodeArtifact host are not otherwise collapsed by the registry
 comparison. A mount's private and public upstreams must name distinct repositories, because
 the private leg forwards caller credentials and admits versions without the public rules.
@@ -305,8 +310,8 @@ Bundler's `Could not fetch specs` error rather than a credential prompt. A gem d
 the `403`.
 
 For sparse index and archive requests, Cargo's public policy and evaluation refusals include Écluse's reason plus configured `server.helpMessage`.
-Private refusals, access refusals, and missing or excluded package replies keep only configured operator help.
-Without configured help, those replies have no body.
+Private refusals, access refusals, and replies for a crate that no registry holds keep only configured operator help.
+Without configured help, those replies have no body. A crate whose every version your rules refuse answers `404` with the reasons.
 
 Check the caller's private credential and access when this refusal appears. A private `404` lets
 admitted public content serve for a name outside your first-party namespaces. Any other private
@@ -370,8 +375,8 @@ stays the reviewable home for a real policy.
 Écluse ships twelve built-in rule types, catalogued below. A shipped name patches the rule it names,
 `enabled: false` suppresses it, and a new name with a `type` adds a rule. A rule reads only its own
 type's knobs, and a knob written under a type that does not read it fails the load. The table lists
-the types from the highest default precedence to the lowest, so an earlier row wins over a later
-one:
+the types from the highest default precedence to the lowest. Rules with equal precedence run in the
+alphabetical order of their types:
 
 | Type | On by default | Description | Knobs |
 |---|---|---|---|
@@ -381,7 +386,7 @@ one:
 | `DenyInstallTimeExecution` | npm only | `deny-scripts` denies npm install scripts at admission. Stored copies stay. | None |
 | `DenyExternalDependencies` | npm and Cargo | `deny-external-dependencies` denies a public npm version whose `dependencies`, `optionalDependencies` or `peerDependencies` name a git source, a remote tarball URL or an unsupported scheme such as `jsr:`, at admission. On Cargo it denies a public crate whose normal or build dependency names a registry other than crates.io. Stored copies stay. | None |
 | `DenyIfKnownMalicious` | With `advisories.url` | Denies affected versions named by an active primary `MAL-` advisory. Named `deny-known-malicious`, precedence 300, both phases. | `onUnavailable` |
-| `AllowByIdentity` | No | Admits a package or `package@version`, and a bare name matches every version. It overrides scored advisory denies. Override MAL denial with precedence above 300. | `identity` |
+| `AllowByIdentity` | No | Admits a package or `package@version`, and a bare name matches every version. It overrides scored advisory denies. Override MAL denial with precedence 300 or above. | `identity` |
 | `DenyIfCve` | No | Denies a version that a synced advisory marks as affected at or above a CVSS threshold. | `minCvss` (0-10), `onUnavailable` |
 | `DenyIfEpss` | No | Denies a version that a synced advisory marks as affected when its EPSS score meets a threshold. Ties with `DenyIfCve`. | `minEpss` (0-1), `onUnavailable` |
 | `AllowScope` | No | Admits every version under an npm scope you trust, past the quarantine, after any higher-precedence advisory rule. | `scope`, without the leading `@` |
@@ -464,7 +469,7 @@ every development dependency pass. crates.io refuses such crates at upload, so t
 names Écluse's own index by URL is denied too.
 
 Disable a default under its mount's rules, `mounts.npm.rules` or `mounts.cargo.rules`, or admit a
-named package with an `AllowByIdentity` pin whose explicit `precedence` is above 300:
+named package with an `AllowByIdentity` pin whose explicit `precedence` is 300 or above:
 
 ```yaml
 mounts:
@@ -705,7 +710,8 @@ A replacement generation that withdraws a MAL record removes that record's autho
 active records still decide. Deleted copies do not return merely because an advisory withdraws.
 
 The default precedence is 300, above `AllowByIdentity` at 250 and below `DenyByIdentity` at 400.
-An explicit identity allow above 300 can override it. Equal precedences retain rule-name ordering.
+An explicit identity allow at 300 or above overrides it. Rules with equal precedence run in the
+alphabetical order of their types, not of the names you give them, so an allow wins a tie with a deny.
 The default applies at admission and revocation. Limit deletion with `appliesTo: [admission]`.
 Disable it globally or under a mount:
 
@@ -723,9 +729,8 @@ Disabling the shipped name does not remove a separately named manual MAL rule.
 
 The rule ranks above every default allow. An expired or undated push refuses every public
 admission on the mount, scope and identity allows included. Under the default `deny`, a faulted
-read, an open breaker, or a missing first generation does the same. Only an allow ordered before
-the rule still admits: one above 300, or one at 300 whose name sorts first. Trusted private reads
-still serve. A deployment that set `onUnavailable: skip` on `DenyIfCve` or `DenyIfEpss` refuses
+read, an open breaker, or a missing first generation does the same. Only an allow at precedence 300 or
+above still admits. Trusted private reads still serve. A deployment that set `onUnavailable: skip` on `DenyIfCve` or `DenyIfEpss` refuses
 during an advisory outage unless it also sets `onUnavailable: skip` on `deny-known-malicious` and
 `remediation-fast-track`.
 
@@ -786,7 +791,8 @@ enrichment required ([When the EPSS feed fails](@/docs/configuration.md#when-the
 Under `deny`, the rule refuses a version it reaches while advisory evidence is unavailable: before
 the first sync, after a failed or timed-out read, behind an open breaker, and on an expired or
 undated push. During an advisory outage an old public version therefore cannot pass the quarantine
-either. Only an allow that ranks above 150 still admits, such as a scope or identity allow. `deny`
+either. `deny-known-malicious` refuses in the same outage at precedence 300, so a scope or identity
+allow at its default precedence does not help. Only one at 300 or above still admits. `deny`
 also makes an advisory store mandatory and makes readiness wait for the first artifact. Under
 `skip`, the rule abstains, lower rules decide, and an admission records the skipped check.
 Unavailable evidence never supplies an exception, and the rule never authorises Dredger deletion.

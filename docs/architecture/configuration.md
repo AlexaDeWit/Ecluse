@@ -132,7 +132,7 @@ a tarball and base64-encodes it into a publish document. The archive bytes, base
 serialised document coexist before collection. PyPI uses native distribution uploads and
 transient archive metadata instead of an npm publish envelope. The derivation sets the worker fetch cap
 (`maxArtifactBytes`) so that this envelope is what the tenant charges. An explicit config value
-wins its own bound, and otherwise the shipped fallbacks apply.
+wins its own bound, and the 512 MiB fallback applies only when no heap ceiling is known.
 
 A pod below the automatic plan's floors sheds optional tenants in a documented order. The
 mirror-artifact cap goes first, to zero, so the background back-fill leg gives way before the serve
@@ -175,78 +175,14 @@ for packages that differ from the corpus. The all-shape figure is the smallest t
 the highest peak among all the listings. Those add the heavy bases, merges whose private document
 holds far more text than its version count suggests.
 
-Canonical sidecars add retained read state. The [sidecar measurements](../testing.md#listing-peaks) give
-PyPI a full-read charge of 3.5 and a read limit of 3.25 under the formulas above and below.
-The per-source-byte charge rises 9.375% from 3.2, so the same admission budget admits less read work before pausing.
-npm retains its charge of 1.1 and read limit of 1.0.
+npm pays 1.1 and PyPI 3.5, where the canonical sidecars add retained read state. Cargo pays 1.7 and
+RubyGems 18.0. [Listing peaks](../testing.md#listing-peaks) has every charge. A charge revision
+requires fresh review, CI, native measurements and default loads of all four ecosystems.
 
-Earlier qualification of packed source `62b458ab54dbdff7a296458ed094be74621ec20b` against actual main
-`efece1f1fca410dc1d214dcc76a99f106e2a0ff7` gave PyPI a full-read charge of 3.2 and read limit of 2.75.
-The [qualified calibration](../testing.md#qualified-packed-integration) records that arithmetic and source context.
-A charge revision requires fresh review, CI, native measurements and default npm and PyPI loads.
-The following historical snapshots retain their original measurements and charge conclusions.
-
-#### Packed-file qualification before parser integration
-
-The table uses the qualified native arm64 Build job of
-[CI run 38103656822](https://github.com/AlexaDeWit/Ecluse/actions/runs/38103656822/job/114364621043).
-Its synthetic checkout `245113a792af38b0206d8bee11581b527ec447f0` has literal parents
-`7f214208ea93a54584f0687bef6870d68f7ac8a8` (actual `main`) and
-`bb3a29d7b47bf5af0cef82a47007c66244f19f86` (PR #1619's runtime source).
-It does not measure a merged PR on `main`. The matching literal-main baseline is
-[CI run 38102664684](https://github.com/AlexaDeWit/Ecluse/actions/runs/38102664684/job/114362617303).
-The maxima include listings of at least one step. They display six decimal places, but the rules
-use measured byte counts before rounding. The last row is the limit for a single document's read.
-
-| Figure | npm | PyPI |
-|---|---|---|
-| Highest peak among the realistic listings | 0.953751 (express, publish order) | 2.628749 (boto3, single document) |
-| Margin figure | 1.2 | 3.3 |
-| Highest peak among all the listings | 1.071052 (express, oldest heavy base) | 2.628749 (boto3, single document) |
-| All-shape figure | 1.1 | 2.7 |
-| Full-read charge | 1.2 | 3.3 |
-| Highest peak among single documents | 0.862843 (react) | 2.628749 (boto3) |
-| Read limit | 1.0 | 3.0 |
-
-A capture under one step can peak above the per-byte charge, up to 1.67 for npm (lodash) and 3.91
-for PyPI (requests). What the meter holds for one such read, whole steps and at least the 1 MiB
-entry step, covers every capture the tier measures. A request for a name that is not first-party
-reads its private and public documents at once on one ticket, so two such reads can exceed what
-the meter holds by a fraction of a step. The sampler's measurement of live data outside the
-charges absorbs that excess.
-
-The charges come from the committed corpus and its merges, so a document shaped or sized unlike
-them can hold more than it pays for. Écluse treats such documents as rare. Two things absorb the
-excess. The sampler measures it as live data outside the charges after the next major collection,
-and the ceiling the budget may reach, set out below, falls as that remainder grows.
-
-#### Native-parser qualification before packed-file integration
-
-This snapshot belongs to the merged parser source identities it names.
-
-The table gives heap bytes per source byte from the native arm64 Build job of
-[CI run 38107103485](https://github.com/AlexaDeWit/Ecluse/actions/runs/38107103485/job/114374944192).
-Its PR merge `3f63e1e7912aa0b118ea39044e32c368380f9a58` has the same tree as
-`689b7a19f4c3c1840a115cc185582075293c050e`, including `main` at `7f214208`.
-The maxima include listings of at least one step. They display six decimal places, but the rules
-use measured byte counts before rounding. The last row is the limit for a single document's read.
-
-| Figure | npm | PyPI |
-|---|---|---|
-| Highest peak among the realistic listings | 0.837052 (react, single document) | 3.112123 (boto3, single document) |
-| Margin figure | 1.1 | 3.9 |
-| Highest peak among all the listings | 0.958492 (express, oldest heavy base) | 3.112123 (boto3, single document) |
-| All-shape figure | 1.0 | 3.2 |
-| Full-read charge | 1.1 | 3.9 |
-| Highest peak among single documents | 0.837052 (react) | 3.112123 (boto3) |
-| Read limit | 1.0 | 3.5 |
-
-Listings under one step peak at up to 1.05 bytes per source byte for npm (lodash, oldest heavy base)
-and 3.55 for PyPI (requests, publish order). Whole meter steps cover every measured read, including
-the initial 1 MiB entry step. A request for a name that is not first-party
-reads its private and public documents at once on one ticket, so two such reads can exceed what
-the meter holds by a fraction of a step. The sampler's measurement of live data outside the
-charges absorbs that excess.
+A capture under one step can peak above the per-byte charge. What the meter holds for one such read,
+whole steps and at least the 1 MiB entry step, covers every capture the tier measures. A request for a
+name that is not first-party reads its private and public documents at once on one ticket, so two such
+reads can exceed what the meter holds by a fraction of a step.
 
 The charges come from the committed corpus and its merges, so a document shaped or sized unlike
 them can hold more than it pays for. Écluse treats such documents as rare. Two things absorb the
@@ -345,7 +281,7 @@ Their bytes bound them, and the per-entry floor charges every entry they hold, s
 pays for what it retains. Tar and ZIP entries and gzip and
 bzip2 members have no count either: the inflated or compressed bytes bound how many there are, and
 each decoder charges its workspace as it reads. A Marshal or YAML decode may do node work up to an
-eighth of `maxMetadataBytes`.
+eighth of `maxResponseBytes`.
 
 Resolution remains role-agnostic across proxy, Pilot, and Dredger. The body bounds name their
 operations separately:

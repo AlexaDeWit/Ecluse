@@ -18,7 +18,8 @@ locals {
     )))
     public_reader = sort(distinct(concat(
       tolist(var.services.proxy),
-      var.sections.mirror ? tolist(var.services.mirror) : []
+      var.sections.mirror ? tolist(var.services.mirror) : [],
+      var.sections.dredger ? tolist(var.services.dredger) : []
     )))
     all = local.active_services
   })

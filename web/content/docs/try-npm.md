@@ -26,7 +26,7 @@ docker run --rm --name ecluse-trial \
   ghcr.io/alexadewit/ecluse:0.4.0 proxy
 ```
 
-Leave this terminal open. The `debug` level makes it show each request. The proxy listens only on your machine. It does not write to a package registry.
+Leave this terminal open. At the `debug` level it shows the metadata reads behind each request. The proxy listens only on your machine. It does not write to a package registry.
 
 ## 2. Install a package {#install}
 

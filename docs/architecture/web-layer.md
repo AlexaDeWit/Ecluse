@@ -346,7 +346,7 @@ into a generic 403 or 500 response. For a concrete artifact request the decision
 |---|---|
 | Admit | `200` (streamed) |
 | Policy denial (incl. deny-by-default) | `403` + denial body |
-| Undecidable, transient | `503` + `Retry-After` |
+| Undecidable, transient | `503`, with `Retry-After` when a delay is known |
 | Undecidable, permanent | `500` |
 | Upstream reply invalid | `502` |
 | upstream miss | `404` (forwarded) |

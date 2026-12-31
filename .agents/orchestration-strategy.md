@@ -263,9 +263,9 @@ The pass also does housekeeping. Prune the spent worktrees and merged branches s
 `git worktree list` stays an accurate map. Surface a worktree that carries uncommitted or unmerged
 work to the architect, and never force-remove one. The pass also closes out the tracker. GitHub's
 issue auto-close is not configured on this repository, so a `Closes #N` keyword never closes
-anything. It is a cross-reference only. As each PR lands, the team lead closes its issue by hand
-with a `Resolved by #PR` note, and only after checking that the PR met that issue's acceptance
-criteria. Never close an issue a PR merely cross-references. As a backstop, scan the open issues
+anything. It is a cross-reference only. As each PR lands, the team lead closes its issue by hand,
+without a comment, and only after checking that the PR met that issue's acceptance criteria. The PR's
+cross-reference is the record. Never close an issue a PR merely cross-references. As a backstop, scan the open issues
 against the wave's merged PRs and close any whose fix shipped. An issue left open for a real reason
 (partly addressed, or a follow-on tracked separately) keeps a note on what remains. The pass
 never holds a file-disjoint dispatch back. Record each pass in the milestone sequence.
@@ -314,8 +314,8 @@ It runs three tiers:
   and `cabal-check`, in that order. `coverage` runs the three unit suites and the integration
   suite instrumented, so `task check` needs a running Docker daemon and starts the integration
   containers.
-- `static-checks` runs beside it: format-check, the vendored-source check, hlint, Semgrep, the
-  workflow, script, and SPDX lints, the script tests, and the site build over placeholder
+- `static-checks` runs beside it: format-check, hlint, Semgrep, the
+  workflow, script, SPDX, and manual lints, the script tests, and the site build over placeholder
   fragments.
 - `analysis-checks` runs after both: dead-code (`weeder`) and Haskell static analysis (`stan`).
 
@@ -388,7 +388,6 @@ gating jobs are the `needs` of the terminal `gate` job in
 | `release-dry-run` | Release dry-run / Build image (`<arch>`), one leg per architecture | `task docker-build`, then `task sbom`, for the host's architecture |
 | `release-dry-run-assemble` | Release dry-run (multi-arch index) | none, it needs the image archives and SBOMs of both architectures |
 | `release-dry-run-boot` | Release dry-run (start `<arch>`), one leg per architecture | none, it starts each built image with `--version` |
-| `release-dry-run-install` | Release dry-run / Install through the image (`<arch>`), never gates | none, it runs `scripts/install-check.sh` on each built image (Docker, live registries) |
 | `release-compare` | Image comparison (`<arch>`), one leg per architecture, skipped on a pull request | `bash scripts/image-archive.sh compare <first-archive> <second-archive>` |
 | `gate` | CI gate | none, green when every gating job above passed or the change classifier skipped it |
 
@@ -414,17 +413,23 @@ test, not the assumption that an e2e run covers it. See
 
 ### Jobs that do not gate
 
-Two jobs of the CI workflow are absent from the `needs` of the `gate` job:
+Four jobs of the CI workflow are absent from the `needs` of the `gate` job:
 
 | CI job | Display name (`gh pr checks`) | Runs on | Local command |
 | --- | --- | --- | --- |
 | `smoke` | Smoke tests (live registries, non-gating) | main pushes, the nightly schedule and manual dispatches | `task test-smoke` |
 | `grype` | Vulnerability scan (grype, report-only) | the nightly schedule and a manual dispatch | `task scan`, for the host's architecture |
+| `release-dry-run-install` | Release dry-run / Install through the image (`<arch>`) | whenever the release dry-run runs | none, it runs `scripts/install-check.sh` on each built image (Docker, live registries) |
+| `release-rebuild` | Release rebuild / Build image (`<arch>`) | main pushes, the nightly schedule and manual dispatches | none. Its failure skips `release-compare`, and the gate counts that skip as a failure |
 
-Neither job gates a merge. A pull request skips both. Read any requested run before handoff,
+A pull request skips `smoke`, `grype` and `release-rebuild`. Read any requested run before handoff,
 and state the reason for accepting a red result. For a PR that changes dependencies or the image,
 dispatch the CI workflow on the branch
 (`gh workflow run ci.yml --ref <branch>`) so that `grype` runs, and read it before the hand-off.
+
+[`claude-review.yml`](../.github/workflows/claude-review.yml) reviews a pull request by the owner or
+Renovate when it opens ready, reopens or leaves draft, not on each push. It is advisory, and its findings
+are annotations on the commit it reviewed, so read the run after you mark the pull request ready.
 
 ## Definition of done
 
@@ -442,9 +447,13 @@ A PR reaches the architect only when **all** hold:
       and a load run dispatched with `gh workflow run bench-load.yml --ref <branch> -f profile=full -f pod-shape=all`.
       The load dispatch runs at the default knobs, so it is held to the success floors
       ([`docs/testing.md`, Success floors](../docs/testing.md#success-floors)) and goes red when a
-      pass and its re-run fall below one. The floors sit far below the calibration median, so the
-      comparison with main stays a manual artifact read. Allocations per request are the signal. Normalise by successes when shedding
-      dominates. Wall time is runner noise.
+      pass and its re-run fall below one. The floors sit far below the calibration median, so also
+      read `against-main.md` in each run. It compares time in the benchmarks, and successes and
+      latency in the load test. Judge a row against the rows the change does not touch. The load
+      report names its processor, so compare its counts only when both runs name the same one. The
+      benchmarks name none. The allocation budgets hold allocation. The `allocation` job also warns
+      when a leg is more than 25% slower than its reference. That warning never blocks the merge, but
+      explain it in the hand-off.
 - [ ] Foreseeable branches tested by intent. `codecov/patch` (≥ 85% on changed lines) prompts a
       unit or integration test. It is not a gate.
       [Gating jobs and required contexts](#gating-jobs-and-required-contexts) says how to read

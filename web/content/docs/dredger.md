@@ -460,8 +460,10 @@ Whatever stops a cycle repeats an error line at **each cycle interval** until it
 operator restarts the Dredger. Nothing halts silently. That covers a withheld consent marker, a
 store that refills itself, a store that stopped answering, and the latched deletion cap.
 
-A store fault is retried once after the delay the fault itself advises. That retry logs at `WARN`,
-because it may clear on its own. A fault that survives it halts the cycle and logs at `ERROR`. The
+A store fault that can clear, such as a throttle or a server error, is retried once after the delay
+the fault itself advises. That retry logs at `WARN`. A fault that survives it halts the cycle and logs
+at `ERROR`. A fault that no retry can clear, such as a denied permission, halts the cycle at once, and
+so does a package listing that fails. The
 next cycle re-attempts, so an outage reports once per cycle interval for as long as it lasts and
 the sweep resumes on its own when the store answers.
 

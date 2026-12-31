@@ -24,9 +24,9 @@ Readiness does not prove that every repository operation works. After the first 
 
 ## Check an allowed and a denied request {#policy}
 
-Set `ECLUSE_OBSERVABILITY__LOG_LEVEL=debug` for these checks and restore `info` afterwards. At `info`, a served package writes no log line.
+Set `ECLUSE_OBSERVABILITY__LOG_LEVEL=debug` for these checks and restore `info` afterwards. At `info`, a served package writes no log line. At `debug`, the proxy logs the metadata reads behind it.
 
-From a disposable project, install a known older package with fresh client state. Confirm the request appears in proxy logs.
+From a disposable project, install a known older package with fresh client state. Confirm that a line in the proxy logs names the package.
 
 In a trial deployment, add an explicit deny for that exact version:
 
@@ -40,7 +40,15 @@ rules:
     appliesTo: [admission]
 ```
 
-Restart with the new policy and repeat the public request. It should fail, and the decision should identify `DenyByIdentity` and the denied package version. The response names the rule type, not the config entry `verify-denial`. Remove the trial rule afterwards.
+Restart with the new policy and repeat the install. It should fail with the client's own "no matching version" error, because Écluse leaves a denied version out of the listing. The listing still offers other versions, so nothing records the reason. To see the decision, ask for the file itself:
+
+```bash
+curl -sS -i https://packages.example.com/npm/is-number/-/is-number-7.0.0.tgz
+```
+
+Add the caller's credential when the mount has a private registry, and the edge token when you set one. A body that says `the private upstream refused access` means that the credential failed, not that the rule worked.
+
+The answer is `403`. Its body names `DenyByIdentity` and the version, and the proxy writes a `denied` line with the same rule. Both name the rule type, not the config entry `verify-denial`. Remove the trial rule afterwards.
 
 Use a version absent from your private repositories for this check. Private copies do not pass through public admission again.
 

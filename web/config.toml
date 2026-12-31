@@ -40,7 +40,7 @@ pages = ["setup", "try-npm", "try-pypi", "try-cargo", "try-rubygems", "plan-depl
 
 [[extra.docs_navigation]]
 title = "Operate and troubleshoot"
-pages = ["install-failed", "exceptions", "remove", "operate", "alerting"]
+pages = ["install-failed", "exceptions", "remove", "operate", "upgrade", "alerting", "log-messages"]
 
 [[extra.docs_navigation]]
 title = "Detailed behaviour"

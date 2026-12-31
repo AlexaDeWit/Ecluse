@@ -40,7 +40,7 @@ In CodeArtifact, the private read repository uses the other two repositories as 
 
 Écluse treats private reads as trusted. A public connection there would bypass admission.
 
-Cargo clients use one registry at `/cargo/` that replaces crates.io. It reads completed managed copies through the private read repository, like the other ecosystems.
+Cargo clients use one registry at `/cargo/` that replaces crates.io. It reads managed copies through the private read repository, like the other ecosystems.
 The [Cargo protocol contract](@/docs/protocol-support.md#cargo) explains its source rules.
 
 [Configure the mirror](@/docs/mirror-setup.md) when you are ready to add these stores.
@@ -77,7 +77,7 @@ A proxy adds public metadata reads, so plan traffic across your organisation bef
 CodeArtifact can provide the package repositories and SQS the durable mirror queue.
 S3 can hold the compiled advisories.
 
-Use EKS Pod Identity, IRSA, or an ECS task role for service credentials. The mirror worker mints its CodeArtifact write token. Client reads still use each caller's token.
+Use IRSA on EKS, or an ECS task role on ECS, for service credentials. Écluse does not support EKS Pod Identity. The mirror worker mints its CodeArtifact write token. Client reads still use each caller's token.
 
 The [permission reference](@/docs/permissions.md) lists what each role needs. Creating the resources and attaching those permissions follows your normal platform process.
 

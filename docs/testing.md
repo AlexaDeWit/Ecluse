@@ -203,27 +203,17 @@ For example, the TypeScript shared shape retains 7,343,736 heap bytes from 15,69
 Its re-encoded serving document is 10,181,045 bytes. That encoded size and the source probe's
 `compact_byte_estimate` are different from measured retained heap, and neither is this gate's denominator.
 
-The 48 rows left -19,912 to -2,480 bytes above their warmed baselines after release.
-The 16 KiB release tolerance leaves 18,864 bytes above the observed maximum.
-The second release condition requires at least 90% of each held growth to disappear.
-Signed integer differences preserve samples that fall below baseline without unsigned wraparound.
-
-The compact denominator gives a different accounting ratio. Boto3's shared retained bytes
-divided by its compact encoding equal 2.974360272, the maximum across both ecosystems. The fixed 7.5
-cache-weight factor leaves 152.2% margin above it. It is not an active-work bound.
-The local provider retains selected releases and assembled bytes, so full shared shapes do not
-size its entry-count control. An assembled-output mean cannot size a shared count of both forms.
-These residency measurements do not determine the shared entry-count allowance.
-
-Separate Vite and Next source probes give held-byte/compact-estimate ratios of 6.4900 and 6.4389.
-Their exact encoded sizes are unmeasured. Those probes force accounting without warmed preparation
-or derived rendering, so they do not establish the same fully forced retained envelope.
-
 ### Listing peaks
 
-PyPI's full-read charge is 3.5 after retaining canonical sidecars.
-npm keeps its full-read charge of 1.1. Output charges are 2.0 for npm and 1.9 for PyPI.
-Kept charges are 0.9 for npm and 3.3 for PyPI.
+| Ecosystem | Full read | Kept | Output |
+|---|---:|---:|---:|
+| npm | 1.1 | 0.9 | 2.0 |
+| PyPI | 3.5 | 3.3 | 1.9 |
+| Cargo | 1.7 | 1.5 | 2.6 |
+| RubyGems | 18.0 | 17.3 | 4.6 |
+
+Each figure is the bytes charged for one source byte, or for one basis byte of output.
+`CalibrationResidencySpec` pins every one.
 
 A listing's charges end in phases. Each full read pays its full-read charge per byte as it reads.
 When the read completes, its charge steps down to the kept charge on the bytes it read. A read that
@@ -232,24 +222,11 @@ charges go back, so only the output charge and a gzip response's compression cha
 the body is sent. Everything left returns when the request ends. A request that joins another's
 public read paid nothing for it, so it gives nothing back.
 
-[Build job 114592183296](https://github.com/AlexaDeWit/Ecluse/actions/runs/38180562637/job/114592183296)
-measured all 84 listing shapes and 48 retained probes at actual checkout `372e02a14222e65128bd6cae284e335ca4e41b46`.
-That checkout merges source `9d78a8a1f79aac63fe3e401ea9d0ab22cd19ee0e` into base `9b20b528d03a7958cc6471a542db2a516db76732`.
-
-Boto3's single listing reaches 6,157,344 read bytes above baseline from 2,206,044 source bytes, a ratio of 2.791124746.
-It sets both qualifying read maxima: realistic listings and all shapes, each restricted to at least one 1 MiB source step.
-The 25% margin rounded up to a tenth gives 3.5. The all-shape figure rounds up to 2.8, so the read charge is 3.5.
-
-The 1,024-byte forcing allowance passes in that run and remains unchanged.
-The [earlier packed qualification](#qualified-packed-integration) retains its original 3.2 charge and 2.75 limit as historical evidence.
-
-Retaining canonical PyPI sidecars raises the measured output working set. At checkout `372e02a14222e65128bd6cae284e335ca4e41b46`,
-NumPy's disjoint merge reaches 1.476585 per basis byte, the largest qualifying realistic shape among all 84 listing rows.
-The documented 25% margin rounded up to a tenth gives 1.9.
-The same run's 48 retained probes include a maximum twice-encoded/source ratio of 1.753574 for requests, within the charge.
-Heavy NumPy's largest output ratio is 1.734852, also within the charge. The source is [Build job 114592183296](https://github.com/AlexaDeWit/Ecluse/actions/runs/38180562637/job/114592183296).
-A representation change requires all 84 listing shapes, 48 retained probes, cold reads, renders and default loads.
-The historical snapshots below retain their original measurements and limits.
+The figures, and the CI runs they came from, are in the
+[Calibration module](../test/residency/Ecluse/Core/Server/MemoryModel/Calibration.hs). A change to a
+representation needs every retained probe and listing shape of all four ecosystems, cold reads,
+renders and default loads. The Build job prints one `metadata-residency`, `metadata-listing` or
+`metadata-merge` line for each.
 
 `MemoryModelResidencySpec` also measures the most live data a listing holds, which the memory gate's
 [charges](architecture/configuration.md#runtime-sizing-cores-and-heap-ceiling) must cover. For each
@@ -298,7 +275,7 @@ The single-source listing and the first four shapes are realistic: they model pr
 that deployments serve. They set the output charge, and each has its own regression limit. The heavy bases
 stress the basis instead, and the output charge must hold them. For the read charge, the realistic
 shapes set its margin figure, and the heavy bases count only in its all-shape figure. The margin
-figure is the larger for both ecosystems, so it sets both charges.
+figure is the larger for every ecosystem, so it sets every full-read charge.
 
 `Ecluse.Test.Corpus.Merge` writes each shaped document from the capture, and
 `Ecluse.Test.Corpus.Subset` cuts it to its versions. A cut document stays consistent: an npm cut
@@ -384,259 +361,6 @@ the listing while the test still holds the response. The checks are:
   back. One shared entry of a capture this size is at least 1.4 MB.
 
 Each example reports a `listing-census` line with the held and charged bytes at each point.
-
-#### Qualified packed integration
-
-The native arm64 [Build job 114400618836](https://github.com/AlexaDeWit/Ecluse/actions/runs/38115887129/job/114400618836)
-qualified source `62b458ab54dbdff7a296458ed094be74621ec20b` through synthetic checkout
-`bb77622f04db001a47f55e7be29c48d9c1171b04`. Its literal parents are actual main
-`efece1f1fca410dc1d214dcc76a99f106e2a0ff7` and that packed source.
-The matching [main Build job 114397383334](https://github.com/AlexaDeWit/Ecluse/actions/runs/38113685171/job/114397383334)
-measured literal `efece1f1fca410dc1d214dcc76a99f106e2a0ff7`.
-Both jobs passed 186 examples and reported all 84 listing shapes, 48 retained probes and 12 authenticated captures.
-They used `ubuntu-26.04-arm`, GHC 9.10.3, Cabal `-O1` and one capability per measurement child.
-
-Among sources of at least one 1 MiB meter step, PyPI's realistic and all-shape maxima are both
-`1402444/551511`, or `2.542912108734005`, for boto3's single listing.
-Actual main's corresponding maximum is `1716370/551511`, or `3.112122876968909`.
-The read peak falls by 18.2901% at those measured source identities.
-The exact 25% margin is `1753055/551511`. Rounding it up to a tenth gives 3.2.
-The all-shape maximum rounds up to 2.6, so the existing charge rule requires `3200` permille.
-The independent read regression rule rounds `1.08 * 1402444/551511` up to a quarter, giving `2750` permille.
-
-Applying candidate factors `1100/2000` for npm and `3200/1600` for PyPI to the recorded byte counts
-passes every listing's paid read, combined peak and output working-set checks.
-The checks keep integer ceiling and whole-step rounding, including the minimum 1 MiB entry step.
-Realistic listings also retain the independent output regression limits of 1.75 for npm and 1.5 for PyPI.
-The 48 retained records pass their independent limits and the candidate Shared admission checks.
-PyPI's independent Shared limit remains 3.5. The fixed cache expansion remains 7.5.
-
-The measured retained Shared bytes change as follows:
-
-- requests: 374,624 to 296,072, a 20.9682% reduction.
-- numpy: 5,735,504 to 4,535,168, a 20.9282% reduction.
-- boto3: 6,292,008 to 4,958,112, a 21.1998% reduction.
-
-The corpus `charge` goldens record compact cache units from `weighCachedDoc`, not active full-read admission.
-All 12 existing charge byte lengths and SHA-256 hashes match the qualified document accounting.
-They remain unchanged with the independent 7.5 expansion, as do served bytes, ETags, typed facts and selected-read goldens.
-
-These measurements qualify the stated source identities, not a future factor-update head.
-The final candidate requires fresh independent review, required CI, native measurements and default npm and PyPI loads.
-The timing requirement remains active. This memory qualification makes no HTTP throughput claim.
-
-#### Packed-file qualification before parser integration
-
-This snapshot retains the earlier packed-file measurements and their original source identities.
-Its figures and charge conclusions do not qualify the integrated native-parser head.
-
-- From one step up, the tier fails once a single read's peak or a realistic listing's output
-  working set passes a regression limit per ecosystem. The rule rounds 1.08 times the maximum up
-  to a quarter step. The read limits are 1.0 for npm (react, 0.862843) and 3.0 for PyPI (boto3,
-  2.628749), respectively 0.2 and 0.3 below their charges. The output limits remain 1.75 for npm
-  (@aws-sdk/client-s3, 1.523900) and 1.5 for PyPI (boto3, 1.242301), respectively 0.25 and 0.1 below
-  their charges. One example checks that each limit sits below its charge.
-
-The listing figures below come from the native `ubuntu-26.04-arm` Build job of
-[CI run 38103656822](https://github.com/AlexaDeWit/Ecluse/actions/runs/38103656822/job/114364621043).
-The synthetic checkout is `245113a792af38b0206d8bee11581b527ec447f0`. Its literal parents are actual
-`main` at `7f214208ea93a54584f0687bef6870d68f7ac8a8` and PR #1619's runtime head at
-`bb3a29d7b47bf5af0cef82a47007c66244f19f86`. The branch's merge base is
-`21dfe1ed026ced46e76f0c978229144a687809ee`, distinct from that measured main parent.
-The baseline measured literal `7f214208ea93a54584f0687bef6870d68f7ac8a8` in
-[CI run 38102664684](https://github.com/AlexaDeWit/Ecluse/actions/runs/38102664684/job/114362617303).
-Neither qualification makes `bb3a29d7` a merged main commit.
-
-Both jobs passed 182 examples with GHC 9.10.3, Cabal `-O1` and one capability per child.
-Each reports all 84 unique listings and 48 unique retained probes. Their input sizes and SHA-256
-values match all 12 committed captures at the respective source refs.
-Each figure is heap bytes per source byte: the read peak and held entry above the baseline,
-the peak through reading and rendering above the held entry, and the served body's length.
-Both ecosystems use packed full reads.
-
-| Ecosystem | Package | Source MiB | Read peak | Entry | Peak above entry | Served body |
-|---|---|--:|--:|--:|--:|--:|
-| npm | typescript | 14.97 | 0.567 | 0.467 | 0.677 | 0.659 |
-| npm | @types/node | 10.63 | 0.390 | 0.305 | 0.191 | 0.175 |
-| npm | react | 6.67 | 0.863 | 0.698 | 0.526 | 0.495 |
-| npm | webpack | 4.96 | 0.493 | 0.327 | 0.725 | 0.712 |
-| npm | @aws-sdk/client-s3 | 3.97 | 0.530 | 0.353 | 0.777 | 0.762 |
-| npm | express | 0.77 | 1.121 | 0.570 | 0.582 | 0.576 |
-| npm | @babel/core | 0.76 | 0.917 | 0.481 | 0.581 | 0.575 |
-| npm | request | 0.29 | 1.546 | 0.620 | 0.926 | 0.529 |
-| npm | lodash | 0.24 | 1.667 | 0.658 | 1.010 | 0.362 |
-| PyPI | numpy | 2.65 | 2.016 | 1.634 | 0.670 | 0.596 |
-| PyPI | boto3 | 2.10 | 2.629 | 2.250 | 0.724 | 0.621 |
-| PyPI | requests | 0.12 | 3.910 | 2.460 | 1.450 | 0.657 |
-
-The full-read charges use listings with at least one step of sources, merges included.
-The [charge rule](architecture/configuration.md#runtime-sizing-cores-and-heap-ceiling) takes the larger
-of the realistic maximum with a 25% margin and the all-shape maximum, each rounded up to a tenth.
-npm's exact maxima are `178072/186707` (express, publish order) and `173941/162402` (express,
-oldest heavy base). Their rounded figures are 1.2 and 1.1, so npm keeps 1.2.
-PyPI's maximum for both sets is `1449784/551511` (boto3, single document), or 2.62874901860525.
-The margin gives 3.3 and the all-shape figure gives 2.7, so PyPI's charge falls from 4.0 to 3.3.
-Its read limit rounds `1.08 * 1449784/551511` up to a quarter step, giving 3.0 instead of 3.5.
-The other limits follow the same rule and remain unchanged.
-
-The actual-main PyPI maximum is `1762724/551511`, or 3.196171971184618.
-The new maximum is 17.7532% lower. Across all 21 PyPI listing shapes, 20 read peaks fall.
-Requests' oldest heavy base rises from 619,832 to 634,176 bytes over baseline, with 191,775 source bytes.
-That sub-step listing still fits the whole-step charge. All 84 listings fit the adjusted read,
-combined-peak and output working-set bounds. Every served length and output basis matches the baseline.
-These heap samples do not establish cold-read timing or HTTP throughput.
-The adjusted head still requires fresh independent review, required CI, native measurements and default npm and PyPI loads.
-
-The same run gives these read peaks per source byte. An asterisk marks a listing below one step,
-which the per-byte calibration excludes. The paid-step checks still cover it.
-
-| Ecosystem | Package | Single | Identical | Overlapping | Disjoint | Publish order | Heavy base | Oldest heavy base |
-|---|---|--:|--:|--:|--:|--:|--:|--:|
-| npm | typescript | 0.567 | 0.517 | 0.520 | 0.528 | 0.554 | 0.696 | 0.715 |
-| npm | @types/node | 0.390 | 0.348 | 0.351 | 0.358 | 0.377 | 0.576 | 0.600 |
-| npm | react | 0.863 | 0.780 | 0.783 | 0.788 | 0.853 | 0.894 | 0.893 |
-| npm | webpack | 0.493 | 0.410 | 0.441 | 0.471 | 0.406 | 0.641 | 0.661 |
-| npm | @aws-sdk/client-s3 | 0.530 | 0.442 | 0.474 | 0.501 | 0.501 | 0.663 | 0.660 |
-| npm | express | 1.121* | 0.864 | 0.942 | 1.007* | 0.954 | 1.046 | 1.071 |
-| npm | @babel/core | 0.917* | 0.713 | 0.799 | 0.894* | 0.840* | 0.937 | 0.952 |
-| npm | request | 1.546* | 1.142* | 1.273* | 1.255* | 1.198* | 1.247* | 1.278* |
-| npm | lodash | 1.667* | 1.169* | 1.427* | 1.402* | 1.343* | 1.282* | 1.393* |
-| PyPI | numpy | 2.016 | 1.825 | 1.836 | 1.865 | 1.879 | 1.676 | 1.680 |
-| PyPI | boto3 | 2.629 | 2.438 | 2.451 | 2.469 | 2.555 | 2.095 | 2.096 |
-| PyPI | requests | 3.910* | 3.352* | 3.310* | 3.686* | 3.391* | 2.987* | 3.307* |
-
-The same run gives each listing's output working set per byte of its basis below.
-The realistic maxima from one step of basis up remain 1.523900 for npm (@aws-sdk/client-s3) and
-1.242301 for PyPI (boto3). The charge rule therefore leaves the output factors at 2.0 and 1.6.
-
-| Ecosystem | Package | Single | Identical | Overlapping | Disjoint | Publish order | Heavy base | Oldest heavy base |
-|---|---|--:|--:|--:|--:|--:|--:|--:|
-| npm | typescript | 1.319 | 1.319 | 1.318 | 1.318 | 1.319 | 1.546 | 1.598 |
-| npm | @types/node | 0.350 | 0.350 | 0.350 | 0.350 | 0.350 | 0.900 | 0.942 |
-| npm | react | 0.990 | 0.990 | 0.987 | 0.988 | 0.990 | 1.325 | 1.329 |
-| npm | webpack | 1.423 | 1.423 | 1.411 | 1.402 | 1.178 | 1.602 | 1.679 |
-| npm | @aws-sdk/client-s3 | 1.524 | 1.524 | 1.513 | 1.502 | 1.524 | 1.667 | 1.665 |
-| npm | express | 1.151 | 1.151 | 1.122 | 1.091 | 1.017 | 1.388 | 1.427 |
-| npm | @babel/core | 1.149 | 1.149 | 1.148 | 1.148 | 1.149 | 1.431 | 1.461 |
-| npm | request | 1.058 | 1.058 | 0.945 | 0.854 | 0.821 | 1.201 | 1.223 |
-| npm | lodash | 1.010 | 1.014 | 1.060 | 0.799 | 0.896 | 1.077 | 1.092 |
-| PyPI | numpy | 1.193 | 1.193 | 1.195 | 1.199 | 0.956 | 1.467 | 1.541 |
-| PyPI | boto3 | 1.242 | 1.242 | 1.242 | 1.242 | 1.242 | 1.495 | 1.496 |
-| PyPI | requests | 1.450 | 1.767 | 1.323 | 1.318 | 1.215 | 1.544 | 1.588 |
-
-Under the output charges, npm 2.0 and PyPI 1.6 per basis byte, heavy bases hold at most 0.963
-of their charge from one step of basis up (numpy, oldest heavy base).
-Below one step, requests' identical merge reaches 1.105 times its unrounded output charge.
-The whole meter steps cover that working set, as the paid-step check requires.
-
-The rules for the charges and the limits take the listings of at least one step, as
-[configuration.md](architecture/configuration.md#runtime-sizing-cores-and-heap-ceiling) sets out.
-From one step up, each listing's peak above the documents it holds stays below twice its served
-body, so twice the served body sets the output working set.
-
-The same run's retained Shared entries peak at 0.696386694 for npm (react) and 2.404536002 for PyPI
-(requests). They fit the independent retained gates of 1.0 and 3.5 and the full-read charges of 1.2
-and 3.3. The retained gates do not scale with admission and keep their existing calibration.
-PyPI's separate charge check now imposes the tighter 3.3 ceiling on every Shared measurement.
-All 12 Shared measurements also keep twice the encoded size within the unchanged output factors of 2.0 and 1.6.
-
-| PyPI capture | Actual-main Shared bytes | Packed Shared bytes | Change |
-|---|---:|---:|---:|
-| requests | 374,560 | 296,008 | -20.9718% |
-| numpy | 5,735,496 | 4,535,160 | -20.9282% |
-| boto3 | 6,291,928 | 4,958,024 | -21.2002% |
-
-#### Native-parser qualification before packed-file integration
-
-This is the merged parser's qualification snapshot before this packed PyPI integration.
-Its measurements and charge conclusions apply to the source identities it names.
-They are not new evidence for the factor-update candidate.
-
-The listing figures below come from one native `ubuntu-26.04-arm` Build job of
-[CI run 38107103485](https://github.com/AlexaDeWit/Ecluse/actions/runs/38107103485/job/114374944192).
-It checked out PR merge `3f63e1e7912aa0b118ea39044e32c368380f9a58`, whose tree matches
-`689b7a19f4c3c1840a115cc185582075293c050e` and includes `main` at `7f214208`.
-The run used GHC 9.10.3, Cabal `-O1` and one capability per child. It reports 84 unique listings:
-all 12 captures in the single-source shape and all six merge shapes.
-Each figure is heap bytes per source byte: the read's peak and the held entry above the baseline,
-the listing's peak through the read and the
-render above the held entry, and the served body's length. npm's figures are for its packed full
-read.
-
-| Ecosystem | Package | Source MiB | Read peak | Entry | Peak above entry | Served body |
-|---|---|--:|--:|--:|--:|--:|
-| npm | typescript | 14.97 | 0.556 | 0.467 | 0.677 | 0.659 |
-| npm | @types/node | 10.63 | 0.375 | 0.305 | 0.191 | 0.175 |
-| npm | react | 6.67 | 0.837 | 0.698 | 0.526 | 0.495 |
-| npm | webpack | 4.96 | 0.464 | 0.327 | 0.725 | 0.712 |
-| npm | @aws-sdk/client-s3 | 3.97 | 0.487 | 0.353 | 0.777 | 0.762 |
-| npm | express | 0.77 | 0.975 | 0.570 | 0.582 | 0.576 |
-| npm | @babel/core | 0.76 | 0.741 | 0.481 | 0.581 | 0.575 |
-| npm | request | 0.29 | 0.648 | 0.620 | 0.546 | 0.529 |
-| npm | lodash | 0.24 | 0.693 | 0.658 | 0.384 | 0.362 |
-| PyPI | numpy | 2.65 | 2.388 | 2.065 | 0.885 | 0.596 |
-| PyPI | boto3 | 2.10 | 3.112 | 2.855 | 0.998 | 0.621 |
-| PyPI | requests | 0.12 | 3.166 | 3.094 | 0.669 | 0.657 |
-
-The full-read charges use listings with at least one step of sources, merges included.
-npm's realistic maximum is 0.837052 (react, single document) and its all-shape maximum is 0.958492
-(express, oldest heavy base). The margin figure rounds 1.25 times the first to 1.1, while the
-all-shape figure rounds the second to 1.0, so npm's charge falls from 1.2 to 1.1.
-PyPI's maximum for both sets is 3.112123 (boto3, single document). Its margin figure is 3.9 and
-its all-shape figure is 3.2, so its charge falls from 4.0 to 3.9.
-The rules use measured byte counts before rounding, rather than the rounded table cells.
-
-The same run gives these read peaks per source byte. An asterisk marks a listing below one step,
-which the per-byte calibration excludes. The paid-step checks still cover it.
-
-| Ecosystem | Package | Single | Identical | Overlapping | Disjoint | Publish order | Heavy base | Oldest heavy base |
-|---|---|--:|--:|--:|--:|--:|--:|--:|
-| npm | typescript | 0.556 | 0.512 | 0.512 | 0.517 | 0.545 | 0.690 | 0.707 |
-| npm | @types/node | 0.375 | 0.340 | 0.341 | 0.345 | 0.365 | 0.566 | 0.590 |
-| npm | react | 0.837 | 0.767 | 0.764 | 0.765 | 0.831 | 0.877 | 0.877 |
-| npm | webpack | 0.464 | 0.395 | 0.418 | 0.433 | 0.386 | 0.622 | 0.642 |
-| npm | @aws-sdk/client-s3 | 0.487 | 0.420 | 0.443 | 0.465 | 0.466 | 0.637 | 0.634 |
-| npm | express | 0.975* | 0.772 | 0.795 | 0.786* | 0.824 | 0.934 | 0.958 |
-| npm | @babel/core | 0.741* | 0.627 | 0.687 | 0.717* | 0.683* | 0.828 | 0.839 |
-| npm | request | 0.648* | 0.673* | 0.757* | 0.564* | 0.838* | 0.735* | 0.876* |
-| npm | lodash | 0.693* | 0.706* | 0.682* | 0.667* | 0.666* | 1.000* | 1.050* |
-| PyPI | numpy | 2.388 | 2.222 | 2.213 | 2.224 | 2.271 | 1.927 | 1.930 |
-| PyPI | boto3 | 3.112 | 2.983 | 2.988 | 2.991 | 3.062 | 2.436 | 2.438 |
-| PyPI | requests | 3.166* | 3.364* | 3.239* | 3.263* | 3.546* | 2.685* | 2.674* |
-
-The same run gives each listing's output working set per byte of its basis below.
-The realistic maxima from one step of basis up remain 1.523900 for npm (@aws-sdk/client-s3) and
-1.242301 for PyPI (boto3). The charge rule therefore leaves the output factors at 2.0 and 1.6.
-
-| Ecosystem | Package | Single | Identical | Overlapping | Disjoint | Publish order | Heavy base | Oldest heavy base |
-|---|---|--:|--:|--:|--:|--:|--:|--:|
-| npm | typescript | 1.319 | 1.319 | 1.318 | 1.318 | 1.319 | 1.546 | 1.598 |
-| npm | @types/node | 0.350 | 0.350 | 0.350 | 0.350 | 0.350 | 0.900 | 0.942 |
-| npm | react | 0.990 | 0.990 | 0.987 | 0.988 | 0.990 | 1.325 | 1.329 |
-| npm | webpack | 1.423 | 1.423 | 1.411 | 1.402 | 1.178 | 1.602 | 1.679 |
-| npm | @aws-sdk/client-s3 | 1.524 | 1.524 | 1.513 | 1.502 | 1.524 | 1.667 | 1.665 |
-| npm | express | 1.151 | 1.151 | 1.122 | 1.091 | 1.017 | 1.388 | 1.427 |
-| npm | @babel/core | 1.149 | 1.149 | 1.148 | 1.148 | 1.149 | 1.431 | 1.461 |
-| npm | request | 1.058 | 1.058 | 0.943 | 0.854 | 0.821 | 1.201 | 1.223 |
-| npm | lodash | 0.725 | 0.725 | 0.687 | 0.650 | 0.650 | 1.077 | 1.092 |
-| PyPI | numpy | 1.193 | 1.193 | 1.195 | 1.199 | 0.956 | 1.467 | 1.541 |
-| PyPI | boto3 | 1.242 | 1.242 | 1.242 | 1.242 | 1.242 | 1.495 | 1.496 |
-| PyPI | requests | 1.315 | 1.315 | 1.323 | 1.318 | 1.185 | 1.544 | 1.588 |
-
-Under the output charges, npm 2.0 and PyPI 1.6 per basis byte, the heavy bases hold at most 0.963
-of their charge from one step of basis up (numpy, oldest heavy base) and 0.992 below it (requests,
-oldest heavy base).
-
-The rules for the charges and the limits take the listings of at least one step, as
-[configuration.md](architecture/configuration.md#runtime-sizing-cores-and-heap-ceiling) sets out.
-From one step up, each listing's peak above the documents it holds stays below twice its served
-body, so twice the served body sets the output working set.
-
-The same run's retained Shared entries peak at 0.696389 for npm (react) and 3.043151 for PyPI
-(requests). They fit both the independent retained gates of 1.0 and 3.5 and the full-read charges
-of 1.1 and 3.9. Those retained gates do not scale with an admission charge and keep their existing
-calibration. The same 12 Shared measurements also keep twice the encoded size within the unchanged
-output factors of 2.0 and 1.6.
 
 ### Dense listings
 
@@ -765,21 +489,6 @@ whole-capture read and must not be attributed to the selected object.
 
 Raw live-byte deltas can remain negative. Interpret a selected value only when its repeated delta
 interval exceeds the matched control interval. Otherwise report the result as unresolved.
-Three value and three control processes per capture separated all twelve selected values.
-Their differences ranged from 2,176 bytes for boto3 to 42,712 bytes for webpack.
-All corresponding production charges exceeded those differences. These objects exclude store keys
-and index overhead, so they do not establish a shared-entry count divisor or a universal bound.
-
-### Ingest ceiling checks
-
-Vite and Next were separate acceptance stress cases. All twelve full/selected reads completed at a
-48 MiB ingest ceiling. Their original bodies were 38,945,461 and 31,270,567 bytes respectively.
-The largest body has 29.24% byte headroom. Next's median full-read process RSS was 376,426,496 bytes.
-This is input capability evidence, not successful-install or deployment-size evidence.
-Six synthetic boundary checks extended the existing ignored-field fixture with legal whitespace.
-Full and selected reads consumed exactly 134,217,728 bytes at that limit, refused one extra byte,
-and consumed the larger body when the explicit limit rose by one byte. These checks exercise
-decompressed byte accounting and overrides, not the heap cost of arbitrary 128 MiB metadata.
 
 ## Smoke tests: `ecluse-smoke` (allowed to fail, non-gating)
 
@@ -806,7 +515,7 @@ config parsing, the denial span-attribute mapping, the JSONL scribe, and the met
 ## End-to-end conformance: fixed subjects (gating)
 
 The only tier that assembles the whole system through the real composition root and drives it with
-the real `npm` and `pip` clients. It runs the default OCI image built by `nix build .#dockerImage`.
+the real npm, pip, Cargo and Bundler clients. It runs the default OCI image built by `nix build .#dockerImage`.
 Each profile adds the required nginx upstreams, Verdaccio store, queue, and advisory services on a Docker network.
 PyPI read profiles need no package-write store. Both full ecosystem profiles require their native write stores, queues and concrete providers.
 The cases assert client- and mirror-observable outcomes:
@@ -835,31 +544,21 @@ The cases assert client- and mirror-observable outcomes:
 The spec modules sit under `test/e2e/Ecluse/E2E/`, with one directory per ecosystem, so a module's
 name states the ecosystem of its cases. The suite's log heads each section with that name, less the
 `Spec` suffix. A module in an ecosystem directory holds that ecosystem's cases alone. A module whose
-cases belong to no single ecosystem sits beside the directories, and there are two:
+cases belong to no single ecosystem sits beside the directories, and there are four:
 
+- `Ecluse.E2E.AdvisoriesE2ESpec` and `Ecluse.E2E.InstallationE2ESpec` hold the npm and PyPI drivers of
+  the shared advisory and installation laws.
 - `Ecluse.E2E.MixedEcosystemE2ESpec` holds the one case in which a single proxy serves four
   clients in turn: an `npm` install from the public leg, a `pip` install, a Cargo build, a Bundler
   install, then an `npm` install once the mirror holds the version. This case does not assert which leg serves that
   install.
-- `Ecluse.E2E.TelemetryE2ESpec` holds the telemetry cases. The telemetry configuration is
-  independent of the mount, and the traffic is npm's. Two of its cases need a mount with a mirror
+- `Ecluse.E2E.TelemetryE2ESpec` holds the npm and pip read telemetry cases and npm's mirror telemetry
+  cases. The PyPI, Cargo and RubyGems directories hold their own telemetry modules. Two of its cases need a mount with a mirror
   target: the mirror-span case, and the case that serves a mirrored artifact from the private leg
   under a healthy collector.
 
-| Module | Cases |
-|---|---|
-| `Ecluse.E2E.Npm.InstallE2ESpec` | The npm mount on the base topology: policy, artifact protocol responses, supported mirror metadata, upstream-latest preservation, and publish refusal with no publication target. One proxy serves every case. |
-| `Ecluse.E2E.Npm.MirrorInstallE2ESpec` | The install the mirror alone serves, compared with the same install served from public. Described below. |
-| `Ecluse.E2E.Npm.PublishE2ESpec` | First-party publication with a publication target configured. |
-| `Ecluse.E2E.Npm.DredgerE2ESpec` | The Dredger groups described below. |
-| `Ecluse.E2E.PyPI.InstallE2ESpec` | The `pip` install from the `pypi` mount, and its failure while both public upstreams are down. |
-| `Ecluse.E2E.PyPI.MirrorInstallE2ESpec` | Complete-version mirroring, recovery, yank visibility and cross-target file selection. |
-| `Ecluse.E2E.PyPI.PublishE2ESpec` | Native multipart first-party publication and refusal controls. |
-| `Ecluse.E2E.PyPI.DredgerE2ESpec` | CodeArtifact inventory, consent, scored and MAL advisory revocation, and recovery with deterministic control-plane responses. |
-| `Ecluse.E2E.AdvisoriesE2ESpec` | Pilot publishes independent scored, MAL, and partial-fix sources for npm and PyPI. The shared laws check exact listings, native client refusal, direct 403, structured advisory audit evidence, and the exact-fix and partial-fix remediation controls. The npm MAL session also observes absent mirror publication. |
-| `Ecluse.E2E.PyPI.AdvisoriesE2ESpec` | The native canonical-fix extension checks equivalent version spellings and retains its remediation-disabled and scored-denial controls. |
-| `Ecluse.E2E.TelemetryE2ESpec` | Telemetry export under each configuration. An `npm` client supplies the traffic, and the mirror cases require a mirror target. |
-| `Ecluse.E2E.MixedEcosystemE2ESpec` | The npm, pip, Cargo, and Bundler clients use one proxy in turn. |
+[Fixed E2E entrypoints](test-contracts.md#fixed-e2e-entrypoints) lists each subject's suite and the laws it
+runs. Every ecosystem runs the same required families.
 
 The cases of one telemetry group share a collector, and each install emits the same span names. A
 span assertion therefore reads whole spans through `exportedSpans` and keys on an attribute of its
@@ -1059,10 +758,8 @@ Before timing, an independent tree projection selects admitted source coordinate
 Setup compares the complete expected JSON with the native assembled output and requires a native render plan.
 The expected output does not call the production assembly function.
 
-Existing npm assembly, PyPI encoding, serving rows, conditions, budgets, cadence, and gates remain unchanged.
 Use `task performance:benchmark-measure` and `task performance:benchmark-receipt` for native allocation and timing evidence.
 Keep the source commit, capture pins and hashes, compiler identity, build options, and exact RTS options with those results.
-The added rows establish baselines. They do not show a production improvement.
 
 ## Allocation budgets: `perf-allocation` (gating)
 
@@ -1412,8 +1109,8 @@ Named partial profiles remain diagnostic. They do not enforce calibrated floors 
 
 Full nightly runs retain all four pod shapes.
 The full profile now omits the 5% private-copy cases and default restart replays.
-They remain available through explicit scenario selection. The npm and PyPI grid contains 332 pass observations, down from 356.
-Cargo adds 154 and RubyGems 162 pass observations, giving 648 across the four ecosystems.
+They remain available through explicit scenario selection.
+A full run makes one observation for each cell of `bench/load/floors.json`.
 
 The serving handoff requires an explicit full run:
 
@@ -1791,8 +1488,8 @@ observations still list every breach.
 
 #### Calibration
 
-Each floor comes from three full dispatches of the Load test workflow. Until the first calibration
-lands, every cell is uncalibrated, and a run checks zero successes and process failures only.
+Each floor comes from three full dispatches of the Load test workflow. A cell with no
+floor is uncalibrated, and a run then checks zero successes and process failures only.
 
 1. Dispatch three runs at one commit, each with its own `calibration-slot`, so they run side by
    side instead of replacing each other in the workflow's concurrency group:
@@ -1900,9 +1597,8 @@ control group. It cannot tell that a row's work changed, so match successful wor
 limits, and forcing when you read a row against another revision.
 Replacing trimmed captures breaks historical comparability, so comparisons must use the same capture hashes.
 
-The wire-to-resident factor still requires measurements of raw and typed retention on these bodies
-under [#1421](https://github.com/AlexaDeWit/Ecluse/issues/1421).
-Capture byte sizes alone do not establish an expansion ratio. Replacing a capture changes its
+The [residency gate](#residency-gate-ecluse-residency-gating) measures raw and typed retention on these
+bodies. Capture byte sizes alone do not establish an expansion ratio. Replacing a capture changes its
 [allocation figures](#allocation-budgets-perf-allocation-gating), so a recapture also needs a recalibration.
 
 ### Advisory rule rows
@@ -2299,7 +1995,7 @@ The lower tiers have no product image, while E2E binds the prepared image digest
 Measurement runners keep their existing process and sampling boundaries.
 `checkBenchmarkCoverage` compares reviewed native obligations, concrete providers, and production adapter registration before loading the corpus.
 Both the benchmark and allocation harness call that loader.
-The load harness composes 27 shared read and stress laws with `readLoadContract` for each ecosystem.
+The load harness composes the shared read and stress laws with `readLoadContract` for each ecosystem.
 `requiredLoadLaws` stays independent of each fixture's actual scenario names.
 `loadCoverageGaps` names a missing or duplicate law before measured work begins.
 `FullLoad` also requires worker mirroring from each native fixture.
@@ -2419,7 +2115,6 @@ Neither streaming nor metadata checks prove that an archive is harmless.
 An ecosystem counts as onboarded when it supplies each item below for its supported operations.
 Register new modules in [ecluse.cabal](../ecluse.cabal) and the applicable harness entry point.
 `<Ecosystem>` denotes the module component, such as `Npm` or `PyPI`, and `<ecosystem>` denotes the corpus directory name.
-The pending links identify work needed to bring existing ecosystems up to this bar.
 Supply drivers for applicable canonical contracts before adding native examples.
 Write direct contract calls with named concrete fixtures in the applicable suite entrypoint.
 Register stable case IDs, capability metadata, and independently reviewed obligations.
@@ -2429,7 +2124,7 @@ Keep live unavailability distinct from refused product behaviour and planned cov
 | Obligation | Expected file or module pattern | Worked examples and current gaps |
 |---|---|---|
 | Unit contracts, gating in `ecluse-core-unit` | Mirror `Ecluse.Core.Registry.<Ecosystem>.*` with `core/test/unit/Ecluse/Core/Registry/<Ecosystem>/*Spec.hs`, including the adapter contracts | [npm](../core/test/unit/Ecluse/Core/Registry/Npm/), [PyPI](../core/test/unit/Ecluse/Core/Registry/PyPI/), [Cargo](../core/test/unit/Ecluse/Core/Registry/Cargo/) and [RubyGems](../core/test/unit/Ecluse/Core/Registry/RubyGems/). The shared [adapter spec](../core/test/unit/Ecluse/Core/Registry/AdapterSpec.hs) pins ecosystem dispatch and typed rule blocks with their reasons. [Boot validation](../test/unit/Ecluse/Composition/ValidateSpec.hs) checks every blocked entry in active resolved policies and accumulation beside independent refusals. The shared [read driver spec](../core/test/unit/Ecluse/Core/Registry/Metadata/FetchSpec.hs) runs each adapter's `metadataRead` from a response and from held chunks, and fails for an adapter it holds no documents for. |
-| Recorded corpus outputs, gating in `ecluse-core-unit` | List the captures in [Ecluse.Test.Corpus](../test/support/Ecluse/Test/Corpus.hs) with a `CaptureUpstream`, give `core/test/unit/Ecluse/Core/Registry/<Ecosystem>/StreamingSpec.hs` a `CorpusRead`, and record each capture's lines in [corpus-outputs.tsv](../core/test/unit/fixtures/corpus-outputs.tsv) | The [npm](../core/test/unit/Ecluse/Core/Registry/Npm/StreamingSpec.hs), [PyPI](../core/test/unit/Ecluse/Core/Registry/PyPI/StreamingSpec.hs), [Cargo](../core/test/unit/Ecluse/Core/Registry/Cargo/StreamingSpec.hs) and [RubyGems](../core/test/unit/Ecluse/Core/Registry/RubyGems/StreamingSpec.hs) specs compare each capture's outputs, computed through `Ecluse.Test.Corpus.Outputs`, with its recorded lines. No tool writes the file. A new capture's spec fails, and its failure output lists the computed lines as Haskell string literals, with each tab shown as `\t`, to review and record. |
+| Recorded corpus outputs, gating in `ecluse-core-unit` | List the captures in [Ecluse.Test.Corpus](../test/support/Ecluse/Test/Corpus.hs) with a `CaptureUpstream`, give `core/test/unit/Ecluse/Core/Registry/<Ecosystem>/StreamingSpec.hs` a `CorpusRead`, and record each capture's lines in [corpus-outputs.tsv](../core/test/unit/fixtures/corpus-outputs.tsv) | The [npm](../core/test/unit/Ecluse/Core/Registry/Npm/StreamingSpec.hs), [PyPI](../core/test/unit/Ecluse/Core/Registry/PyPI/StreamingSpec.hs), [Cargo](../core/test/unit/Ecluse/Core/Registry/Cargo/StreamingSpec.hs) and [RubyGems](../core/test/unit/Ecluse/Core/Registry/RubyGems/StreamingSpec.hs) specs compare each capture's outputs, computed through `Ecluse.Test.Corpus.Outputs`, with its recorded lines. No tool writes the file. A new capture's spec fails, and its failure output lists the computed lines as Haskell string literals, with each tab shown as `\t`, to review and record. The `charge` lines record compact cache units from `weighCachedDoc`, not the charge an active full read pays. |
 | Walk parity, gating in `ecluse-core-unit` | `core/test/unit/Ecluse/Core/Registry/<Ecosystem>/ReaderSpec.hs`, a differential property over bodies from `Ecluse.Test.Registry.JsonBytes` | [npm](../core/test/unit/Ecluse/Core/Registry/Npm/ReaderSpec.hs), [PyPI](../core/test/unit/Ecluse/Core/Registry/PyPI/ReaderSpec.hs), [Cargo](../core/test/unit/Ecluse/Core/Registry/Cargo/ReaderSpec.hs) and [RubyGems](../core/test/unit/Ecluse/Core/Registry/RubyGems/ReaderSpec.hs), against the references that [One pattern for every ecosystem](#one-pattern-for-every-ecosystem) names. |
 | Adapter integration, gating in `ecluse-integration` | `test/integration/Ecluse/Core/Registry/<Ecosystem>/AdapterIntegrationSpec.hs` for metadata and artifact routes against local upstreams | The [PyPI](../test/integration/Ecluse/Core/Registry/PyPI/AdapterIntegrationSpec.hs), [Cargo](../test/integration/Ecluse/Core/Registry/Cargo/AdapterIntegrationSpec.hs) and [RubyGems](../test/integration/Ecluse/Core/Registry/RubyGems/AdapterIntegrationSpec.hs) adapters. Existing npm coverage lives in the [pipeline specs](../test/integration/Ecluse/Core/Server/Pipeline/), without a separate adapter module. |
 | At least one real-client install, gating in a fixed E2E subject | `test/e2e/Ecluse/E2E/<Ecosystem>/InstallE2ESpec.hs`, with fixtures under `test/e2e/Ecluse/E2E/Fixtures/<Ecosystem>.hs` | [npm](../test/e2e/Ecluse/E2E/Npm/InstallE2ESpec.hs), [PyPI](../test/e2e/Ecluse/E2E/PyPI/InstallE2ESpec.hs), [Cargo](../test/e2e/Ecluse/E2E/Cargo/InstallE2ESpec.hs) and [RubyGems](../test/e2e/Ecluse/E2E/RubyGems/InstallE2ESpec.hs), using the fixtures of the same names under [Fixtures/](../test/e2e/Ecluse/E2E/Fixtures/). An ecosystem's other end-to-end modules sit in the same directory, as [Npm/](../test/e2e/Ecluse/E2E/Npm/) shows. |
@@ -2479,8 +2174,8 @@ A daemon lock serialises local container planes while they share `203.0.113.0/24
 Run `task test-integration`, `task test-e2e`, or the coverage task instead of invoking those suites directly.
 A direct invocation without required ownership fails before setup.
 
-Every harness and CI variable uses the `ECLTEST_` prefix, never `ECLUSE_`. The config loader claims
-the whole `ECLUSE_` prefix and aborts the boot on any variable under it that is not a config key, so
+A variable that a test or load harness could pass to a proxy uses the `ECLTEST_` or `BENCH_` prefix,
+never `ECLUSE_`. The config loader claims the whole `ECLUSE_` prefix and aborts the boot on any variable under it that is not a config key, so
 a harness variable on that prefix would stop the very proxy the tests are booting.
 
 Both harnesses tear their own containers down on a normal exit, and the `docker run`s carry `--rm`.
@@ -2632,7 +2327,8 @@ A PR that edits documentation only skips the Haskell jobs. The `changes` job cla
 against an allow-list of documentation paths in
 [`scripts/ci-classify-change.sh`](../scripts/ci-classify-change.sh), which fails closed: an
 unlisted path runs everything. The static checks run on every PR either way, because the site
-build reads the very files such a PR edits, and it fails on a broken internal link or anchor.
+build reads the very files such a PR edits, and it fails on a broken internal link or anchor in the site.
+Links in `docs/`, `.agents/` and the root files have no check, so follow them by hand.
 Such a PR uploads no coverage and skips the `codecov-notify` job, so the required
 `codecov/project` status stays pending by design, and the repo owner merges it by administrator
 bypass.

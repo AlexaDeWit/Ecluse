@@ -68,10 +68,11 @@ export cost, so choose it for the deployment's traffic and diagnostic needs.
   Internal retries record each notified attempt. Connection failure before notification records one transport failure.
   Notification precedes header writes and does not prove remote receipt.
   A cancellation before notification records no attempt.
-- `ecluse.serve.perimeter.faults` (render/unclassified) and `ecluse.serve.relay.anomalies`
-  (odd_shape/non_success) are steady-state zero. Any movement is an invariant break: a pre-commit
-  handler escape answered with the neutral 500, or a public relay that was not the admitted
-  artifact.
+- `ecluse.serve.perimeter.faults` (render/unclassified) and the `odd_shape` kind of
+  `ecluse.serve.relay.anomalies` are steady-state zero. Any movement is an invariant break: a
+  pre-commit handler escape answered with the neutral 500, or a public success that was not the
+  admitted artifact. The `non_success` kind counts each public file refusal, a `404` included, so it
+  moves in normal use.
 - `ecluse.registry.merge.divergence` is the cross-upstream integrity alarm. It increments per
   contradicting version, and the package and version go on the paired `WARNING` line, never on a
   label. See the [threat model](https://ecluse-proxy.com/docs/threat-model/).
@@ -85,7 +86,7 @@ export cost, so choose it for the deployment's traffic and diagnostic needs.
   `discarded` is worth an alarm on its own. It means the worker retired a mirror job that the
   queue redelivered past its budget. That happens only when no dead-letter queue captured the job
   first (see [cloud backends](cloud-backends.md#the-terminus-for-a-job-that-can-never-succeed)).
-  The job and the reason stay on the paired `ERROR` line, never a label.
+  The job stays on the paired `ERROR` line, and the reason on that job's earlier lines, never a label.
 - `ecluse.dredger.versions` (a counter) carries (target, result). The target is `mirrorTarget` or
   `privateUpstream`, and the result is one of `examined`, `deleted`,
   `would_delete`, `kept`, or `guard_skipped`. Every version a sweep cycle examines counts once as
@@ -123,9 +124,10 @@ export cost, so choose it for the deployment's traffic and diagnostic needs.
   both once per compile pass, so a backend computes the drop rate from the pair. The dropped entry's
   own name and bytes stay on the compile log line, never a label.
 - `ecluse.advisory.compile.runs` (a counter) carries (ecosystem, result), where result is
-  `completed` or `aborted`. An `aborted` run means Pilot judged the feed's drop rate systemic. It
-  abandoned the artifact rather than publish one that silently omits advisories. A run of them
-  leaves every consumer on its last-good artifact, ageing.
+  `completed` or `aborted`. An `aborted` run means that too many entries were dropped, or that none
+  were relevant to the ecosystem. Pilot abandoned the artifact rather than publish one that silently
+  omits advisories. While they repeat, every consumer stays on its last-good artifact, ageing. A
+  run that a failed fetch stopped records neither value.
 
 The remaining serving, gate, upstream, cache, publish-budget, and mirror signals populate
 dashboards. All of them leave by whichever metrics transport the deployment selected below.

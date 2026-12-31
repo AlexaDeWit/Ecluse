@@ -83,7 +83,7 @@ variable "sections" {
 variable "advisory_ecosystems" {
   description = "Ecosystems offered by the advisory-only selector."
   type        = set(string)
-  default     = ["npm", "pypi"]
+  default     = ["cargo", "npm", "pypi", "rubygems"]
   validation {
     condition     = length(var.advisory_ecosystems) > 0 && alltrue([for value in var.advisory_ecosystems : can(regex("^[a-z][a-z0-9_-]*$", value))])
     error_message = "Provide at least one exact ecosystem name."

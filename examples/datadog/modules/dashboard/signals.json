@@ -380,6 +380,7 @@
     "unit": "{attempt}",
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"
@@ -400,6 +401,7 @@
     "unit": "s",
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"
@@ -420,6 +422,7 @@
     "unit": null,
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"
@@ -433,6 +436,7 @@
     "unit": null,
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"
@@ -446,6 +450,7 @@
     "unit": "{advisory}",
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"
@@ -459,6 +464,7 @@
     "unit": "{advisory}",
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"
@@ -476,6 +482,7 @@
     "unit": "{run}",
     "labels": {
       "ecosystem": [
+        "cargo",
         "npm",
         "pypi",
         "rubygems"

@@ -106,8 +106,8 @@ section records the current layout and one project-specific pattern.
   [README, Project structure](../README.md#project-structure).
 - **Handles are records of functions, selected at one composition root.** A swappable backend
   (registry protocol, mirror queue, credential provider) is a record whose fields are functions: the
-  *Handle pattern*. A per-backend smart constructor builds it (e.g.
-  `newSqsQueue :: SqsConfig -> IO MirrorQueue`). Adding a backend means a new constructor behind the
+  *Handle pattern*. A per-backend smart constructor builds it, such as
+  `newSqsQueue`. Adding a backend means a new constructor behind the
   *existing* record, wired into the single composition root, never provider selection smeared across
   call sites. See
   [Cloud backends](architecture/cloud-backends.md#cloud-backends).

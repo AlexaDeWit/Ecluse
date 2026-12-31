@@ -174,7 +174,7 @@ run "mirror_publication_audits" {
 run "public_upstream_scope_rates_and_totals" {
   command = plan
   variables {
-    sections = { mirror = true }
+    sections = { mirror = true, dredger = true }
     services = {
       proxy   = ["ecluse-proxy"]
       mirror  = ["ecluse-worker"]
@@ -191,8 +191,7 @@ run "public_upstream_scope_rates_and_totals" {
       strcontains(output.metric_queries[id][0].query, "region:ca-central-1") &&
       strcontains(output.metric_queries[id][0].query, "$env") &&
       strcontains(output.metric_queries[id][0].query, "$service") &&
-      strcontains(output.metric_queries[id][0].query, "service:ecluse-proxy OR service:ecluse-worker") &&
-      !strcontains(output.metric_queries[id][0].query, "service:ecluse-dredger") &&
+      strcontains(output.metric_queries[id][0].query, "service:ecluse-dredger OR service:ecluse-proxy OR service:ecluse-worker") &&
       !strcontains(output.metric_queries[id][0].query, "service:ecluse-pilot") &&
       strcontains(output.metric_queries[id][0].query, "by {upstream_host}")
     ])
@@ -221,6 +220,25 @@ run "public_upstream_scope_rates_and_totals" {
       ]
     ]))
     error_message = "The per-host table must total a fixed rolling 30-day window."
+  }
+}
+
+run "disabled_section_is_not_a_public_reader" {
+  command = plan
+  variables {
+    sections = { mirror = true }
+    services = {
+      proxy   = ["ecluse-proxy"]
+      mirror  = ["ecluse-worker"]
+      dredger = ["ecluse-dredger"]
+      pilot   = ["ecluse-pilot"]
+    }
+  }
+  assert {
+    condition = (
+      strcontains(output.metric_queries.upstream_requests[0].query, "(service:ecluse-proxy OR service:ecluse-worker)")
+    )
+    error_message = "A service whose section is off must stay out of the public-reader panels."
   }
 }
 

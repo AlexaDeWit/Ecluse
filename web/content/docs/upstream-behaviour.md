@@ -29,7 +29,7 @@ Private reads and publication or mirror-target writes do not use this public coo
 ## What clients and workers receive
 
 During cooldown, Écluse sends no public request to that authority.
-A request that needs that read receives `503` with the remaining `Retry-After`, rounded up to whole seconds.
+A request that needs that read receives `503` with the remaining `Retry-After`, rounded up to whole seconds. The RubyGems `/versions` list is the exception: its `503` carries no `Retry-After`.
 A listing can still serve resolved private versions.
 Metadata retained by the selected-version cache needs no public metadata request.
 An artifact or companion fetch still checks its own destination authority.

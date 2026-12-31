@@ -34,7 +34,7 @@ lifts once any mount whose rules deny on the advisory database completes its fir
 whose rules never deny on it is ready without one.
 
 Both probes answer without the edge token. Their bodies carry no package data, credential, or
-configuration value, but `/readyz` names each configured ecosystem.
+configuration value, but `/readyz` names each mounted ecosystem that has an advisory source.
 
 The `/livez` body is a JSON object with two keys, in no guaranteed order: `status`, the same
 verdict the status code carries, and `lastPoll`, the mirror worker's last successful poll as an
@@ -143,10 +143,12 @@ what a stopped one left.
 `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT` bounds the drain at 30 seconds by default. **Set the
 platform's termination grace period above it**, so the orchestrator does not `SIGKILL` mid-drain.
 On Kubernetes that is `terminationGracePeriodSeconds`. Leave 5 more seconds with telemetry on, the
-longest its last export may take. A second signal of the same kind (`SIGTERM`
-after `SIGTERM`, or `SIGINT` after `SIGINT`) hard-stops the process wherever it runs: each signal's
-handler fires once, and the runtime default takes its next delivery. `Ctrl+D` forces the same immediate halt, and that path is armed only when standard
-input is a TTY.
+longest its last export may take.
+
+To cut a drain short in a container, send `SIGKILL`. Écluse handles each signal once and leaves a
+second one of the same kind to the operating system. That stops a process running directly on a
+host, but in the image Écluse is process 1, and Linux ignores the second signal there. `Ctrl+D`
+halts it at once too, only when standard input is a TTY.
 
 Kubernetes removes a terminating pod from its Service endpoints at about the time `SIGTERM`
 arrives, and load balancers learn of the removal later. A client routed to the pod in that gap has
@@ -162,7 +164,7 @@ The exit status states how a run ended, so an orchestrator can branch without pa
 | Code | Meaning |
 |---|---|
 | `0` | Graceful shutdown: the drain completed and the services returned. A `dredger --once` stopped before its cycle finished exits `1` instead. |
-| `1` | A service exited abnormally. The last `ecluse: service exited:` line on standard error carries the detail. |
+| `1` | A service exited abnormally. The last `ecluse: service exited:` line on standard error carries the detail. A command line Écluse cannot read also exits `1`, and prints its usage instead. |
 | `2` | The boot aborted, and Écluse reported every problem. |
 | `3` | Something outside cancelled the run: a kill that bypassed the graceful path. |
 | `130` | The local-development halt (Ctrl-D on an interactive terminal). |
@@ -182,7 +184,7 @@ the format to `console` for local development instead. Each JSON line carries th
 | `timestamp` | When the line was emitted. | RFC 3339 UTC. |
 | `status` | `debug`, `info`, `warn`, or `error`. | `ECLUSE_OBSERVABILITY__LOG_LEVEL` sets the floor, `info` by default. |
 | `message` | The message text. | |
-| `service`, `env`, `version` | The resolved identity. | |
+| `service`, `env`, `version` | The resolved identity. | Set `DD_ENV` or `deployment.environment.name` on every instance. Without either, log lines carry `env: production`, and metrics carry no environment. |
 | `dd` | `trace_id` and `span_id`. | Present only while a span is in scope. |
 | `data` | The emitting call's own fields. | Every line a request logs carries a `module` filter key: the log site's own key, or `Ecluse.Server.Pipeline` when the site names none. The line for a fault that escapes to the server, after a response began or in the listener's own connection handling, carries `Ecluse.Runtime.Server`. |
 | `katip` | The `katip` emitter fields. | These include the emitting process's hostname (`katip.host`), so a collector's own host attribution governs the line's `host`. |
@@ -240,6 +242,8 @@ even when a later retry can recover. They include:
   scores, such as `DenyIfEpss` or the shipped remediation fast lane, and the EPSS feed failed. The
   line starts `Aborting OSV compile:` and names the feed as `host:port` and the cause
   ([When the EPSS feed fails](@/docs/configuration.md#when-the-epss-feed-fails)).
+- A Pilot compile that dropped too many advisories, or found none for its ecosystem. The line starts
+  `Aborting OSV compile for` ([Failed and empty compilations](@/docs/deployment.md#running-pilot)).
 - A Pilot publication that its guard refused, or that the store could not serve as the guard
   needs. The line starts `Advisory publication stopped:` and names the reason
   ([Advisory publication guard](@/docs/operations.md#advisory-publication-guard)).
@@ -251,12 +255,16 @@ Use the severity together with the event and its repetition:
 | `error` | A failed operation, exhausted budget, or halted role needs attention. Some conditions can recover on retry. | Page and check the affected role. |
 | `warn` | Écluse absorbed a problem and carried on degraded. | Chart it, and alert on a sustained rate rather than on a line. |
 | `info` | Audit and lifecycle records: mirrored artifacts, completed sweeps, deletions, Pilot compilation start and completion, advisory publication and activation, deployment posture, and listings answered `404` because policy or an integrity floor refused every version. | Retain these records for investigation. |
-| `debug` | Ordinary serve requests, per-version denial details, expected metadata absences, and download or parsing details. | Enable it during an investigation, then restore `info`. |
+| `debug` | The metadata reads behind a request, a denied download, each version of a listing that admits nothing, expected metadata absences, and parsing details. | Enable it during an investigation, then restore `info`. |
+
+[Look up a log message](@/docs/log-messages.md) says what to do about the lines that do not say it themselves.
 
 Serve-time denial counters remain available when telemetry is enabled, regardless of the log level.
 Use those metrics to identify changes in denial activity. Set `ECLUSE_OBSERVABILITY__LOG_LEVEL=debug`
 when the individual decisions are needed, then restore `info` after the investigation.
-Routine reads, and listings that drop some versions but still serve others, do not produce default-level request logs.
+Écluse writes no access log. A listing that drops some versions and still serves others records neither a
+reason nor a denial count for the ones it drops, at any level.
+[Request the file itself](@/docs/install-failed.md#why) to see the decision on one version.
 A listing answered `404` because your rules or integrity floors refused every version writes one `info` line with the
 package name and the grouped reasons.
 This also means a serve-only deployment has no default audit history of normal admissions.
@@ -377,8 +385,8 @@ to the quarantine.
 
 A configured advisory source activates `DenyIfKnownMalicious` at precedence 300, above every
 default allow. An expired or undated push therefore refuses every public admission on the mount,
-scope and identity allows included. Only an allow ordered before the rule still admits: one above
-300, or one at 300 whose name sorts first. Trusted private reads still serve.
+scope and identity allows included. Only an allow at precedence 300 or above still admits. Trusted
+private reads still serve.
 
 The age is the time since the artifact was last pushed, taken from the published object's own
 timestamp. Pilot writes that object after every publication its
@@ -509,11 +517,11 @@ The Datadog example shows rates, exact `429` rates, and 30-day totals by host.
 For a scoped Datadog query, sum this count query over a rolling 30-day window:
 
 ```text
-sum:ecluse.upstream.requests{ecluse_deployment:platform-east AND env:production AND (service:ecluse-proxy OR service:ecluse-mirror)} by {server.address}.as_count()
+sum:ecluse.upstream.requests{ecluse_deployment:platform-east AND env:production AND (service:ecluse-proxy OR service:ecluse-mirror OR service:ecluse-dredger)} by {server.address}.as_count()
 ```
 
 Replace the example deployment, environment, services, and ingestion names with your own values.
-Include every proxy and mirror service for the deployment total.
+Include every proxy, mirror and Dredger service for the deployment total.
 New deployments, telemetry export gaps, and retention shorter than 30 days leave an incomplete total.
 This count excludes registry traffic from other applications.
 
@@ -693,7 +701,7 @@ The controls serve different purposes:
 The structural limit keys are `limits.maxVersionCount` and `limits.maxNestingDepth`. The multipart
 decoder uses a fixed internal ceiling, which no key sets. Archive and compression
 decoders have no count, because their bytes and charges bound them, and a Marshal or YAML decode may
-do node work up to an eighth of `limits.maxMetadataBytes`. Served npm and PyPI listings have no
+do node work up to an eighth of `limits.maxResponseBytes`. Served npm and PyPI listings have no
 count either: their bytes and per-entry memory floor bound them. The Dredger's store reads and a mirror
 worker's npm target probe, which no memory floor charges, still count
 versions and files, and a PyPI artifact request's version read counts the files it keeps.
@@ -857,6 +865,29 @@ least 64 MiB, so it grows with the pod. Their accounted sum does not measure all
 allocations. Small automatic plans shed mirror-artifact capacity before cache retention. Read each
 warning for the resulting loss of capacity. An explicit override can still fail plan validation. The
 ingest ceiling is independent of those tenant allocations.
+
+#### The largest file the mirror copies {#mirror-file-limit}
+
+The mirror worker never copies a file larger than its limit, and that limit follows the pod's memory.
+Unless you set `limits.maxArtifactBytes`, it is 1% of the heap ceiling that is left after a reserve of
+one fifth:
+
+| Pod that runs the worker | Largest file copied |
+|---|---|
+| 2 CPU / 1 GiB | 6.7 MiB |
+| 4 CPU / 2 GiB | 13.8 MiB |
+| 8 CPU / 4 GiB | 28.2 MiB |
+| No memory limit | 512 MiB |
+
+Many Python wheels are larger. Clients still install such a file from the public registry, but it has
+no private copy when that registry is down. Its job logs an `error` line that starts
+`dead-lettering unmirrorable mirror job` and goes to the [dead-letter queue](#poison-mirror-jobs).
+
+Compare the boot line `memory plan: mirror artifact byte cap`, in bytes, with the largest file you
+need. To raise the limit, set `ECLUSE_LIMITS__MAX_ARTIFACT_BYTES` on the process that runs the worker.
+The plan reserves four times that value, takes it from the cache first, and refuses the boot when the
+rest still does not fit. For large files, run `ecluse mirror` in a larger pod of its own, then redrive
+the dead-letter queue, because the new limit applies only to jobs that run after it.
 
 Cores and the heap ceiling resolve at boot from config, else the cgroup, else a capped fallback.
 The log records each decision and its source. The
@@ -1023,15 +1054,23 @@ risk 109, over deletions from the mirror target and from the private cache alike
 
 A durable queue hands the worker a message and hides it for a visibility window. The worker
 holds every message it received, one job at a time, so a message far down a batch waits out
-several windows before its own job starts. Écluse therefore renews each received message's
+several windows before its own job starts. Écluse asks for a window of 30 seconds on every receive, so
+the queue's own visibility timeout has no effect. Écluse therefore renews each received message's
 visibility continually, from the moment it arrives until the worker has decided it: acknowledged,
 dead-lettered, or left unacknowledged to redeliver. The renewal asks for the same window the queue
 granted, a third of the way into what is left of it, and never past the twelve hours SQS holds one
-receipt for. A publish that fails transiently is the one case Écluse resets the window to zero for,
-so that message redelivers at once instead of waiting; every other retry waits out its window.
+receipt for.
+
+How soon a failed job returns depends on where it failed:
+
+| The job failed | It returns |
+|---|---|
+| Because the registry refused a publication or did not answer it, or still lists the version as incomplete after its uploads | At once. A missing permission or a quota therefore spends the whole delivery budget quickly, so redrive the dead-letter queue after you fix one |
+| Because Écluse cannot mirror it, such as a file over the limit | After 300 seconds |
+| For any other reason | When its window ends |
 
 When a renewal keeps failing, Écluse gives up on that one message inside its remaining margin,
-writes a `warning` naming the transport reason, and leaves the message unacknowledged. A running
+writes a `warn` line that starts `dropping a mirror receipt whose visibility could not be renewed`, and leaves the message unacknowledged. A running
 job for it is cancelled, and one still waiting is skipped. The queue makes that message visible
 again once its window lapses, so another worker picks it up and the delivery counts against
 `ECLUSE_QUEUE__MAX_RECEIVE_COUNT`. The other messages in the batch carry on while their own
@@ -1041,24 +1080,35 @@ than one window is handed to a second consumer mid-mirror.
 ## Poison mirror jobs
 
 Some decoded mirror jobs cannot succeed: an artifact past `ECLUSE_LIMITS__MAX_ARTIFACT_BYTES`
-or a publication that remains refused. On SQS, **attach a redrive policy with a dead-letter queue**
+([its default is small](#mirror-file-limit)) or a publication that remains refused. On SQS, **attach a redrive policy with a dead-letter queue**
 to the mirror queue. The worker leaves such a message
 undeleted, your policy moves it to the dead-letter queue, and there you can read it and work out
 what happened. At boot, Écluse reads the queue's redrive configuration. A queue with no policy
-draws a loud start-up `WARNING` that poison messages have no terminus, and when the probe itself
+draws a `warn` line at start-up that contains `NO DEAD-LETTER TERMINUS`, and when the probe itself
 fails, that warning names the missing `sqs:GetQueueAttributes` permission. In both cases the
 process boots.
 
 For a message the adapter decodes and delivers to the worker, Écluse applies
 `ECLUSE_QUEUE__MAX_RECEIVE_COUNT` even without a dead-letter queue. At that budget it writes an
-error log naming the job and the reason, and the `ecluse.mirror.jobs.processed` counter records
+error log that starts `discarding a mirror job after` and names the job, and the `ecluse.mirror.jobs.processed` counter records
 it at `result="discarded"`. **Alert on that series**, because every discard is a job nothing else
 caught. That count is a floor. With a redrive policy attached whose own `maxReceiveCount` Écluse
 can read, it runs one delivery above that count, so your dead-letter queue always captures first
 and the discard path stays dormant. When the policy's count is unreadable the configured floor
 stands alone. Those decoded jobs have a visible terminal signal through redrive or worker
 retirement. Mirroring is demand-driven, so another client request can enqueue the artifact again
-until you fix the cause.
+until you fix the cause. The reason for a discard is on that job's earlier `warn` and `error` lines.
+
+The worker deletes some jobs itself, because another delivery cannot change the answer. These never
+reach the dead-letter queue, and they count as `failed`, not `discarded`. Each logs one `error` line
+that starts `dropping unrecoverable mirror job` or `refusing to mirror without the source version object`.
+The reason that follows decides what to do:
+
+| The line contains | What to do |
+|---|---|
+| `current policy denies` | Nothing, after you tighten a rule. The worker checks each queued job against the current policy |
+| `integrity mismatch`, `the mirror target holds another release of`, or `mirror target identity conflicts` | Treat it as a possible compromise. The bytes, or the copy in your mirror, differ from the public release, so compare the two |
+| Any other reason | The version is withdrawn or first-party, fails your host or integrity settings, or has missing or inconsistent public metadata. Act only if you expected a copy |
 
 An undecodable SQS payload is different. The adapter rejects it before the worker receives a
 `QueueMessage`, so the worker's delivery budget, error log, and discard counter do not apply.

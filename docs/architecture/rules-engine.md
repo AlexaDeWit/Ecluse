@@ -9,10 +9,10 @@ the wire.
 
 **Deny by default. The boot order decides.** Each rule carries a configurable integer
 precedence. At boot the rule set becomes one total order: highest precedence first, then rule
-name ascending as the deterministic tiebreak. Evaluation walks that order and takes the first
-decisive result. If nothing is decisive, the proxy denies the package. A precedence tie breaks
-by name, not by a deny-over-allow priority, so shuffling the configured set yields the same
-decision. Each built-in rule type carries a fixed default precedence, set out in the
+type name ascending as the deterministic tiebreak. Evaluation walks that order and takes the first
+decisive result. If nothing is decisive, the proxy denies the package. Every allow type sorts
+before every deny type, so an allow wins a tie with a deny, and shuffling the configured set or
+renaming a rule yields the same decision. Each built-in rule type carries a fixed default precedence, set out in the
 [default precedence ladder](#initial-rule-set). An operator can still rank a specific allow above a
 specific deny, say to let a trusted internal scope through an install-script deny.
 
@@ -113,8 +113,8 @@ The blast radius is small. Only packages not yet in the private mirror reach thi
 Already-approved versions serve from the private upstream with no rules. How a fail-closed
 failure surfaces depends on the request shape. On a packument the pipeline filters the version
 out like a denied one, with no error unless nothing survives. On a concrete artifact it
-surfaces through the [error model](web-layer.md#error-model) as `503` with `Retry-After` when
-transient, and `500` when not. A fail-closed undecidable result logs at WARNING with the denial
+surfaces through the [error model](web-layer.md#error-model) as `503` when transient, and `500`
+when not. An advisory outage has no known end, so its `503` carries no `Retry-After`. A fail-closed undecidable result logs at WARNING with the denial
 audit fields. A breaker trip logs nothing and moves the `ecluse.rule.breaker.state` gauge instead.
 
 The advisory source's availability is reported apart from any request. Each advisory rule a request
@@ -143,7 +143,7 @@ pipeline applies verdicts across it. For the cross-upstream merge, see
   Repointing downward is a deliberate downgrade, so a withheld release does not silently remain
   the default install.
 - **No survivors → 503, 502, 500, or 404.** If nothing survives, the status follows the most
-  recoverable cause. `503` (with `Retry-After`) when any rejection was transient or a needed
+  recoverable cause. `503`, with `Retry-After` when a delay is known, when any rejection was transient or a needed
   upstream was unavailable. `502` when an upstream returned a document Écluse could not use,
   including one whose every version entry was malformed.
   `500` when an exclusion is a permanent inability and none is retryable. `404` on a listing when

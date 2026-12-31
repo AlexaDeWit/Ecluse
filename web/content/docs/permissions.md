@@ -23,6 +23,8 @@ reference = "/docs/deployment/#role-identities-and-least-privilege"
 
 ## CodeArtifact specifics {#aws}
 
+On EKS, bind each role with IRSA. Écluse does not support [EKS Pod Identity](@/docs/deployment.md#role-identities-and-least-privilege).
+
 Token minting requires `codeartifact:GetAuthorizationToken` on the domain and `sts:GetServiceBearerToken` with the CodeArtifact service condition.
 
 Minting a token does not grant repository access. Scope repository reads and package writes separately.
