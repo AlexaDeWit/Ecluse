@@ -14,6 +14,7 @@ import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.Archive.Metadata
 import Ecluse.Core.Registry.RubyGems.Archive.Yaml (decodeYaml)
 import Ecluse.Core.Registry.RubyGems.CompactSpec (GemSpecification (..))
+import Ecluse.Core.Registry.RubyGems.Document (GemDependency (..))
 import Ecluse.Core.Registry.RubyGems.Project (unGemPlatform)
 import Ecluse.Core.Security.Limits (defaultLimits)
 import Ecluse.Test.Support (expectRight)
@@ -53,8 +54,40 @@ spec = describe "native gem metadata schema" $ do
         raw <- decodeYaml defaultLimits (const (pure ())) (replace "name: owned" "name: '010'" metadata) >>= expectRight
         parsed <- expectRight (parseGemMetadata raw)
         renderPackageName (specificationName (metadataSpecification parsed)) `shouldBe` "010"
+    it "reads the metadata that older RubyGems wrote" $ do
+        let requirement kind extra = "!ruby/object:Gem::" <> kind <> " {" <> extra <> "requirements: [[! '>=', !ruby/object:Gem::Version {version: ! '1.2.3', segments: [1, 2], hash: 7}]]}"
+            older = foldl' (\bytes (needle, replacement) -> replace needle replacement bytes) metadata
+        for_
+            [ older [("name: owned", "name: ! 'owned'"), ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: ! 'child', type: ! ':runtime', prerelease: false, requirement: " <> requirement "Requirement" "none: false, " <> "}]")]
+            , older [("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, version_requirement: ~, version_requirements: " <> requirement "Version::Requirement" "version: ~, " <> "}]")]
+            , older [("name: owned", "name: !binary |-\n  b3duZWQ="), ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, type: ! ':runtime', version_requirements: " <> requirement "Requirement" "" <> "}]")]
+            ]
+            $ \bytes -> do
+                parsed <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight . (>>= parseGemMetadata)
+                let specification = metadataSpecification parsed
+                renderPackageName (specificationName specification) `shouldBe` "owned"
+                [(renderPackageName (gdName dependency), toList (gdRequirement dependency)) | dependency <- specificationDependencies specification] `shouldBe` [("child", [">= 1.2.3"])]
+    it "refuses a dependency whose oldest requirement field holds a value, which Ruby reads first" $ do
+        let requirement = "!ruby/object:Gem::Requirement {requirements: [['>=', !ruby/object:Gem::Version {version: '1'}]], version: '= 6'}"
+            bytes = replace "dependencies: []" ("dependencies: [!ruby/object:Gem::Dependency {name: child, version_requirement: " <> requirement <> ", version_requirements: " <> requirement <> "}]") metadata
+        raw <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight
+        parseGemMetadata raw `shouldBe` Left (ParseError "unsupported Gem::Dependency YAML field")
+    it "refuses a field that no RubyGems release wrote"
+        $ for_
+            [ ("{version: '1.0'}", "{version: '1.0', evil: 1}", "invalid Gem::Version YAML fields")
+            , ("{requirements: [['>=', !ruby/object:Gem::Version {version: '3.2'}]]}", "{requirements: [['>=', !ruby/object:Gem::Version {version: '3.2'}]], evil: 1}", "invalid Gem::Requirement YAML fields")
+            , ("dependencies: []", "dependencies: [!ruby/object:Gem::Dependency {name: child, evil: 1}]", "unsupported Gem::Dependency YAML field")
+            ]
+        $ \(needle, replacement, reason) -> do
+            raw <- decodeYaml defaultLimits (const (pure ())) (replace needle replacement metadata) >>= expectRight
+            parseGemMetadata raw `shouldBe` Left (ParseError reason)
+    it "reads a missing or null RubyGems requirement as none" $
+        for_ ["", "required_rubygems_version: \n"] $ \stated -> do
+            let bytes = TE.encodeUtf8 (T.unlines (filter (not . T.isPrefixOf "required_rubygems_version") (T.lines (TE.decodeUtf8 metadata)))) <> stated
+            parsed <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight . (>>= parseGemMetadata)
+            specificationRequiredRubyGems (metadataSpecification parsed) `shouldBe` (">= 0" :| [])
     it "refuses identity scalars Psych would load as nil, a Boolean or a number" $
-        for_ [replace "{version: '1.0'}" "{version: 1.0}" metadata, replace "name: owned" "name: 010" metadata, replace "name: owned" "name: Yes" metadata, replace "name: owned" "name: ~" metadata, replace "name: owned" "name: !!float 1" metadata] $ \bytes -> do
+        for_ [replace "{version: '1.0'}" "{version: 1.0}" metadata, replace "name: owned" "name: 010" metadata, replace "name: owned" "name: Yes" metadata, replace "name: owned" "name: ~" metadata, replace "name: owned" "name: !!float 1" metadata, replace "name: owned" "name: ! '010'" metadata, replace "name: owned" "name: 0_" metadata, replace "name: owned" "name: ! 'yes'" metadata, replace "name: owned" "name: ! '~'" metadata, replace "{version: '1.0'}" "{version: ! '1.10'}" metadata] $ \bytes -> do
             raw <- decodeYaml defaultLimits (const (pure ())) bytes >>= expectRight
             parseGemMetadata raw `shouldBe` Left (ParseError "YAML scalar does not load as a native string")
   where

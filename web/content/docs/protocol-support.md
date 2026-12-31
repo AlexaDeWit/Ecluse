@@ -266,7 +266,6 @@ A directory failure does not remove unrelated backend capabilities, such as publ
 
 Names, raw versions, and platform labels retain their native identity.
 Dependencies, version constraints, required Ruby and RubyGems versions, checksums, and supported source fields remain available.
-Malformed records and conflicting coordinates cannot supply an admitted version.
 Native builds remain allowed. RubyGems blocks active `DenyInstallTimeExecution`, `DenyExternalDependencies`, `DenyIfDeprecated`, and `AllowScope` rules at boot, and `DenyIfYanked` unless it applies at revocation.
 Unknown installation metadata does not prove that an archive executes no code.
 The age rule uses the newest archive upload time of the raw version. Missing or invalid time stays unknown.
@@ -290,9 +289,21 @@ Clients still download that version through Écluse, but the mirror holds no cop
 Archives that `gem build` writes carry none of them.
 
 Mirroring copies every supported platform artifact of an admitted raw version, after checking the specification inside each archive against its public `/info` row.
+Écluse reads the layouts of older RubyGems releases too. A gem built before RubyGems 2.0 holds no checksums of its own, and one from RubyGems 2 holds SHA-1 and SHA-512, which Écluse verifies. Écluse holds every gem it mirrors to the public SHA-256 of the whole archive. A gem you publish yourself has no public SHA-256, so one without checksums is taken as sent. Whether CodeArtifact accepts a gem without checksums is untested.
 The worker verifies exact archives and native identities without executing Ruby, constructing YAML objects, or extracting files to disk.
 Target publication timestamps do not replace the original public age.
 The target's current inventory and verified digests prove completion. A duplicate upload response or version name does not.
 A mirrored gem's compact specification comes from the private registry, or from the public one for the same archive when the private one lacks it. When neither supplies it, Écluse builds it from the private gem's own metadata, after checking that gem against its listed SHA-256. So `gem install` works in an outage from a registry that serves no compact specification. Each such request reads the whole gem from the private registry and keeps only its metadata in memory. One that Écluse cannot read within its limit for a metadata request answers `503`.
 Registry management is separate: CodeArtifact inventory and physical deletion use existing worker authority, consent, and deletion caps.
 A native yank is not physical deletion.
+
+### Rows that Écluse leaves out {#gem-rows}
+
+A malformed row, or two rows for one file, removes its whole version, because Écluse cannot tell which files the version has.
+A row for a file that Écluse does not serve is left out alone, and the version keeps its other files:
+
+- **Content-addressed gems:** precompiled gems named by a hash, such as `re2-2.30.0-78be552b.gem`, which need RubyGems 4.1. Older clients skip these rows too, and install the platform gem or build the generic one. RubyGems 4.1 sees no such row through Écluse, so it should do the same. No test here runs that client.
+- **Unknown platforms:** a platform outside the families Écluse knows, such as `universal-rubinius-1.2`.
+
+Each read logs these rows as `unsupported-artifact`. A mirror copy of the version holds none of them.
+A dependency that a row names twice keeps both requirements, and an empty `ruby:` or `rubygems:` field sets no requirement, as in Bundler.

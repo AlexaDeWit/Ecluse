@@ -17,6 +17,7 @@ module Ecluse.Core.Registry.RubyGems.Directory.Internal (
 import Data.Aeson (Value (Null))
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as B8
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text.Encoding qualified as TE
@@ -27,7 +28,7 @@ import Ecluse.Core.Registry.JsonStream (Steps (..))
 import Ecluse.Core.Registry.Metadata.RecordStream (recordFragmentCharge, recordSteps)
 import Ecluse.Core.Registry.RubyGems.Project (projectName)
 import Ecluse.Core.Security (LimitError (TooManyVersions), withinCeiling)
-import Ecluse.Core.Server.MemoryModel (decodedDocumentCharge, saturatingCharge)
+import Ecluse.Core.Server.MemoryModel (decodedDocumentCharge, decodedFragmentCharge, saturatingCharge)
 import Ecluse.Core.Strict (strictElements)
 
 -- | Sorted complete rows carry an explicit blank info-file hint.
@@ -42,7 +43,7 @@ data DirectoryRead = DirectoryRead {readDirectory :: GemDirectory, readDropped :
 directoryNameCeiling :: Int
 directoryNameCeiling = 2_000_000
 
--- The packed rows' weight is charged twice, once more for packing. A dropped row holds 256 bytes until it is logged.
+-- The kept rows' weight is charged twice, once more for packing. A gem of several rows weighs its text twice, for the fold. A dropped row holds 256 bytes until it is logged.
 data Scan = Scan
     { scanHeaderDone :: Bool
     , scanOrdinal :: Int
@@ -50,8 +51,12 @@ data Scan = Scan
     , scanWorkspace :: Int
     , scanDropped :: [InvalidEntry]
     , scanDroppedCharge :: Int
-    , scanRows :: Map ByteString ByteString
+    , scanRows :: Map ByteString GemRows
     }
+
+{- A gem's rows, newest first, and what folding them charges. The rows fold once, at the end: folding at
+each row would read the gem's whole history again for every release it adds. -}
+data GemRows = GemRows !Int !(NonEmpty ByteString)
 
 -- | Repeated rows apply additions and removals under a gem-name ceiling. The metadata byte cap bounds the rows.
 directoryStepsWithin :: (Monad m) => Int -> (Int -> m ()) -> Steps m DirectoryRead
@@ -67,20 +72,21 @@ directoryStepsWithin nameCeiling pay = recordSteps reserve consume complete (Sca
         | otherwise = case decodeRow bytes of
             Nothing -> Right next{scanDropped = droppedRow (scanOrdinal scan) : scanDropped scan, scanDroppedCharge = scanDroppedCharge scan + 256}
             Just (name, changes) -> do
-                let previous = Map.lookup name (scanRows scan)
-                    versions = maybe (initialVersions changes) (`applyChanges` changes) previous
-                    rows = Map.insert (BS.copy name) versions (scanRows scan)
-                    weight = scanRetained scan + BS.length name + BS.length versions + 256 - maybe 0 (\old -> BS.length name + BS.length old + 256) previous
+                let !row = BS.copy changes
+                    !(kept, gem@(GemRows folding _)) = case Map.lookup name (scanRows scan) of
+                        Nothing -> (BS.length name + 256, GemRows (decodedDocumentCharge row) (row :| []))
+                        Just (GemRows charged listed) -> (96 + BS.length row + (case listed of only :| [] -> BS.length only; _ -> 0), GemRows (saturatingCharge (toInteger charged + toInteger (decodedFragmentCharge "," + decodedFragmentCharge row))) (NE.cons row listed))
+                    rows = Map.insert (BS.copy name) gem (scanRows scan)
                 withinCeiling TooManyVersions nameCeiling (Map.size rows)
-                Right next{scanRetained = weight, scanWorkspace = max (scanWorkspace scan) (decodedDocumentCharge versions), scanRows = rows}
+                Right next{scanRetained = scanRetained scan + BS.length row + kept, scanWorkspace = max (scanWorkspace scan) folding, scanRows = rows}
       where
         next = scan{scanOrdinal = scanOrdinal scan + 1}
     complete scan
         | not (scanHeaderDone scan) = Failed "RubyGems directory has no header delimiter"
         | otherwise = Finished (DirectoryRead (packRows (scanRows scan)) (strictElements (reverse (scanDropped scan))))
 
-packRows :: Map ByteString ByteString -> GemDirectory
-packRows rows = GemDirectory (BS.concat [name <> " " <> versions <> " \n" | (name, versions) <- Map.toAscList rows, not (BS.null versions)])
+packRows :: Map ByteString GemRows -> GemDirectory
+packRows rows = GemDirectory (BS.concat [name <> " " <> versions <> " \n" | (name, changes) <- Map.toAscList rows, let versions = foldedVersions changes, not (BS.null versions)])
 
 droppedRow :: Int -> InvalidEntry
 droppedRow ordinal = mkInvalidEntry InvalidVersionListing (show (RecordEntry ordinal)) Null "malformed RubyGems directory row"
@@ -103,10 +109,13 @@ decodeRow bytes = do
     hexadecimal c = (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70)
     validToken token = not (BS.null token) && BS.all (\c -> (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 46 || c == 95) token && token /= "-"
 
-initialVersions :: ByteString -> ByteString
-initialVersions changes
-    | BS.take 1 changes == "-" || not (BS.null (snd (BS.breakSubstring ",-" changes))) = applyChanges "" changes
-    | otherwise = BS.copy changes
+-- A gem of one row that removes nothing keeps its source order.
+foldedVersions :: GemRows -> ByteString
+foldedVersions (GemRows _ listed) = case listed of
+    only :| [] | not (removes only) -> only
+    _ -> applyChanges "" (B8.intercalate "," (reverse (toList listed)))
+  where
+    removes changes = BS.take 1 changes == "-" || not (BS.null (snd (BS.breakSubstring ",-" changes)))
 
 -- | Apply comma-separated additions and @-@ removals to a version list, in sorted token order.
 applyChanges :: ByteString -> ByteString -> ByteString

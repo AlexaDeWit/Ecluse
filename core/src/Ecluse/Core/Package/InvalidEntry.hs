@@ -28,7 +28,7 @@ import Data.Vector qualified as V
 
 import Ecluse.Core.Security.Authority (authorityLabel)
 
-{- | A single registry-document entry a projection __dropped__ as malformed rather than failing
+{- | A single registry-document entry a projection __dropped__, as malformed or unsupported, rather than failing
 the whole document, kept so an operator can see that an upstream served one, and which.
 -}
 data InvalidEntry = InvalidEntry
@@ -37,6 +37,7 @@ data InvalidEntry = InvalidEntry
     , invalidKey :: Text
     {- ^ The key the dropped entry sat under: the raw version string for a version manifest
     or publish time, the tag name for a dist-tag, the file name for an index file.
+    An unsupported artifact sits under the raw version it belongs to.
     -}
     , invalidValue :: Value
     {- ^ The __offending value__, with every URL reduced to its authority by 'mkInvalidEntry'.
@@ -88,6 +89,8 @@ data InvalidEntryKind
       InvalidIndexFile
     | -- | A versions-listing entry that was not a usable version string.
       InvalidVersionListing
+    | -- | An entry for an artifact this build does not serve. It is keyed by its raw version.
+      UnsupportedArtifact
     deriving stock (Eq, Ord, Show)
 
 {- | The operator-facing label for a drop kind. It is the bucket key an operator filters on, so
@@ -100,6 +103,7 @@ renderInvalidEntryKind = \case
     InvalidPublishTime -> "publish-time"
     InvalidIndexFile -> "index-file"
     InvalidVersionListing -> "version-listing"
+    UnsupportedArtifact -> "unsupported-artifact"
 
 {- | How many entries dropped under each kind's label. Only the kinds actually seen appear, so
 a document's drop profile carries no bucket its ecosystem has no entries for.

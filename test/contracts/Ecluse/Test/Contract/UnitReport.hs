@@ -2,8 +2,8 @@
 --
 -- SPDX-License-Identifier: MIT
 
--- | Observe canonical unit examples without changing Hspec discovery, options or execution.
-module Ecluse.Test.Contract.UnitReport (unitReportHook, unitCatalogueFor) where
+-- | Observe canonical unit examples, and refuse a run in which an example did not run.
+module Ecluse.Test.Contract.UnitReport (everyExampleRuns, unitReportHook, unitCatalogueFor) where
 
 import Data.List qualified as List
 import Data.Text qualified as T
@@ -19,6 +19,15 @@ import Ecluse.Test.Contract.Phase (PhaseTimings (..))
 import Ecluse.Test.Contract.Result
 import Ecluse.Test.Contract.Runner (captureResult)
 import Ecluse.Test.Contract.Types
+
+{- | Fail an example that is focused or pending. Hspec passes a run that a focused example cut down to itself.
+A local run lifts this with @--no-fail-on=focused,pending@.
+-}
+everyExampleRuns :: Spec -> Spec
+everyExampleRuns spec = do
+    modifyConfig $ \configuration ->
+        configuration{Hspec.configFailOnFocused = True, Hspec.configFailOnPending = True}
+    spec
 
 -- | Reporting is opt-in. Its complete canonical outcome check makes filtered CI runs fail closed.
 unitReportHook :: Text -> IO Catalogue -> Spec -> Spec

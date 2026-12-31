@@ -471,33 +471,12 @@ tasks:
       - 'bench/load/sweeps/*.json'
       - 'flake.lock'
     cmds:
-      - bash scripts/ci-build-diagnostics.test.sh
-      - bash scripts/ci-cabal-diff.test.sh
-      - bash scripts/ci-classify-change.test.sh
-      - bash scripts/ci-gate-verdict.test.sh
-      - bash scripts/ci-runner-policy.test.sh
-      - bash scripts/coverage-tix.test.sh
-      - bash scripts/coverage.test.sh
-      - bash scripts/task-composition.test.sh
-      - bash scripts/test-containers.test.sh
-      - bash scripts/process-capture.test.sh
-      - bash scripts/docs-open.test.sh
-      - bash scripts/gen-bench-corpus.test.sh
-      - bash scripts/init-release.test.sh
-      - bash scripts/install-check.test.sh
-      - bash scripts/image-archive.test.sh
-      - bash scripts/load-floors.test.sh
-      - bash scripts/eventlog-summary.test.sh
-      - bash scripts/load-sweep.test.sh
-      - bash scripts/perf-baseline.test.sh
-      - bash scripts/publish-guard.test.sh
-      - bash scripts/push-multiarch.test.sh
-      - bash scripts/registry-access.test.sh
-      - bash scripts/release-assets.test.sh
-      - bash scripts/release-checksums.test.sh
-      - bash scripts/release-findings.test.sh
-      - bash scripts/release-version.test.sh
-      - bash scripts/source-inventory.test.sh
+      # Every test script runs, so a new one cannot be left out of the gate.
+      - |
+        for script in scripts/*.test.sh; do
+          echo "== $script"
+          bash "$script" || exit 1
+        done
   analysis-build:
     desc: Build exe:ecluse with .hie output for weeder and stan
     # Share one build and run it once. Concurrent Cabal clones can fail with exit 128,

@@ -10,6 +10,7 @@ module Ecluse.Acceptance (
     -- * Legs and criteria
     Leg (..),
     legKey,
+    parseLeg,
     Calibration (..),
     CalibrationSource (..),
     calibrationSourceFor,
@@ -86,6 +87,7 @@ legKey = \case
     FullShippedAdvisories -> "fullShippedAdvisories"
     FullAllAdvisoryRules -> "fullAllAdvisoryRules"
 
+-- | The leg a key in a criteria file names.
 parseLeg :: Text -> Maybe Leg
 parseLeg key = find ((== key) . legKey) universe
 
@@ -203,7 +205,7 @@ data Measurement = Measurement
     , measuredMinBytes :: Int64
     , measuredMaxBytes :: Int64
     , measuredMs :: Double
-    -- ^ Wall-clock time, which no budget applies to.
+    -- ^ Wall-clock time. "Ecluse.Acceptance.Time" compares it, and no budget applies to it.
     }
     deriving stock (Eq, Show)
 
@@ -227,11 +229,12 @@ data PackageOutcome
       Unavailable Text Text
     deriving stock (Eq, Show)
 
--- | How a run measured: passes per leg, and the RTS options it ran under.
+-- | How a run measured: passes per leg, the RTS options it ran under, and the processor it ran on.
 data OperatingPoint = OperatingPoint
     { opPasses :: Int
     , opCapabilities :: Int
     , opAllocationAreaBytes :: Int
+    , opProcessor :: Maybe Text
     }
     deriving stock (Eq, Show)
 
@@ -542,7 +545,8 @@ operatingLines :: OperatingPoint -> [Text]
 operatingLines op =
     [ "- Figures: the median of " <> show (opPasses op) <> " passes per leg, with the smallest and largest allocation beside it."
     , "- Allocation: the bytes the measuring thread allocated, read from GHC's per-thread allocation counter."
-    , "- Time: wall-clock, for information only."
+    , "- Time: wall-clock, for information only. It never changes the result."
+    , "- Processor: " <> fromMaybe "unnamed" (opProcessor op) <> ". GitHub's arm64 runners come with more than one, so compare times on the same one alone."
     , "- RTS: -N" <> show (opCapabilities op) <> " -A" <> show (opAllocationAreaBytes op `div` (1024 * 1024)) <> "m: GHC capabilities and allocation area per capability, read from the running RTS."
     , "- Legs: `full` reads the whole document through the production read driver over 32 KiB chunks of its held bytes, applies the rules, assembles, and serialises it. `singleVersion` reads one version through the driver's selected read and forces its artifact digests."
     , "- Advisory legs: `fullShippedAdvisories` and `fullAllAdvisoryRules` repeat `full` with the corpus advisories in bench/corpus/advisories served, under the shipped policy and under the shipped policy with both advisory denies."

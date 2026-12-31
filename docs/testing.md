@@ -46,6 +46,9 @@ before `Spec`: `IntegrationSpec`, `E2ESpec`, `SmokeSpec`, `ResidencySpec`. The i
 `Ecluse.Core.Server.Pipeline.TarballIntegrationSpec`, and the unit spec beside it keeps the bare
 `Spec`. Run all three: `cabal test ecluse-core-unit ecluse-runtime-unit ecluse-unit`.
 
+A focused or pending example fails the unit and residency suites, because Hspec passes a run that a
+focused example cut down to itself. `--no-fail-on=focused,pending` lifts that for a local run.
+
 ## Integration tests: `ecluse-integration` (gating)
 
 Exercise the mirror queue and advisory transport against a real emulator, driven by `testcontainers`.
@@ -974,10 +977,9 @@ The subject matrix disables fail-fast, so one failure does not stop the other su
 Preparation, subject runs, and the execution audit all gate.
 The separate `e2e` job runs the execution and cross-tier completion audits after the subject
 and coverage jobs. It compares reports with the core-unit, runtime-unit, and integration
-plans and reports from the same workflow attempt. The audit checks compiled plans, required laws,
+plans and reports from the same workflow run. The audit checks compiled plans, required laws,
 execution status, source, architecture, run identity, and the E2E image identity where it applies.
-A partial retry can retain a previous attempt's E2E plan, which artifact consumers reject with `run identity mismatch`.
-Rerun the complete workflow so artifact plans, reports and consumers share the new attempt identity.
+Every attempt of a run shares one identity, so rerunning only the failed jobs reuses the plans and reports that passed.
 The existing change classifier alone permits a documentation-only omission.
 The audit runs after failed subjects and rejects missing artifacts or execution results.
 Cancellation stops an obsolete workflow's pending subject and completeness audit jobs.
@@ -1070,8 +1072,8 @@ performance-acceptance harness in `acceptance/`, over the committed captures in 
 nine npm packuments, three PyPI Simple JSON documents, three Cargo sparse index files, and three
 RubyGems `/info` records. The input never changes between runs, so
 a changed figure comes from a changed build. The budgets cover allocation only. CPU work that
-allocates nothing leaves the figure unchanged, and shows only in the reports' time columns, which
-carry no budget.
+allocates nothing leaves the figure unchanged. It shows in the reports' time columns, which the
+[time references](#time-references) hold to a warning.
 
 Every leg reads its capture through the production read driver, `Ecluse.Core.Registry.Metadata.Fetch`,
 as a fetch from the capture's registry runs it. The harness holds the capture's bytes and feeds the
@@ -1104,8 +1106,8 @@ The harness runs each leg five times, each pass on its own copy of the capture, 
 median, with the smallest and largest pass beside it. It counts the bytes each pass allocates with
 GHC's per-thread allocation counter. For one build over one input, a leg's figure moves by a few
 hundredths of a percent between passes and runs, because each read draws a fresh table key. That
-stays far inside the margin, and the median absorbs the spread within a run. Wall-clock time appears
-in the report for information only.
+stays far inside the margin, and the median absorbs the spread within a run. Wall-clock time never
+changes the result.
 The age rules evaluate at each capture's `capturedAt` time in `bench/corpus/pins.json`, so they
 admit the same versions on every run. The harness links the shipped server's RTS options (the
 `shipped-rts` stanza in `ecluse.cabal`), and the report prints the capabilities and allocation area
@@ -1132,10 +1134,16 @@ The job fails closed. It fails when:
 A red result needs a human decision: fix the regression, or recalibrate. A leg that allocates more
 than the margin below its figure passes, and the job raises a warning on it that asks for a
 recalibration, because the budget no longer holds the gain.
-To recalibrate an ecosystem, take all its figures from one arm64 CI report.
-Record the runner, URL, and executed commit in its source override.
-Keep other ecosystems' values and source records unchanged. A full recalibration can instead
-replace every figure and the default source together, removing obsolete overrides.
+To recalibrate every leg from one arm64 CI run, name the run:
+
+```bash
+task performance:calibrate -- <run-id>
+```
+
+It replaces every figure and the default source together, from the first run when you name several,
+and removes obsolete overrides. To recalibrate one ecosystem alone, take all its figures from one arm64
+CI report by hand, record the runner, URL, and executed commit in its source override, and keep the
+other ecosystems' values and source records unchanged.
 A pull request run checks out the merge of its head into the base.
 The checkout log names that commit. The job writes its report to the run summary and uploads it as
 `perf-allocation-report.md`.
@@ -1150,6 +1158,42 @@ leg close to its budget can read differently there. On one x86_64 host every leg
 The CI job writes native row outcomes after measurement and audits one receipt per ecosystem.
 The receipt binds the reviewed four-leg requirements, report and corpus bytes, process result,
 run attempt, and recorded build conditions. A missing or failed row keeps the allocation job red.
+
+### Time references
+
+The same job compares each leg's time with a reference, so a large slowdown that allocates almost
+nothing is visible before merge. On 30 December 2026 a branch that hashed every metadata chunk 20 more
+times stayed within every allocation budget of that day, with at most 1.3% more allocation. Budgets
+recalibrated since would fail three of its 72 legs, by a third of a point. Against these references its
+whole-listing legs would have warned on npm, about 85% slower, and on PyPI, about 50%. Cargo's 24% and
+RubyGems' 11% stay under the margin.
+
+GitHub's `ubuntu-26.04-arm` label hands out two processors, the Neoverse-N2 and the Neoverse-V3, and
+the V3 runs the same leg in 65% to 85% of the time. A time therefore means something only beside a
+reference from the same processor. [acceptance/times.json](../acceptance/times.json) holds one for
+each, and the job names the processor it ran on.
+
+- A leg's figure is the median change over its ecosystem's packages, because one package's time can
+  double on a shared runner while the others hold.
+- A leg more than `marginPercent` (25%) slower raises a warning. It never fails the job: time budgets
+  once failed on the runner's speed alone, and the owner replaced them with the allocation budgets
+  ([#1486](https://github.com/AlexaDeWit/Ecluse/issues/1486)).
+- A leg more than the margin faster raises a warning that asks for a recalibration.
+- A processor without a reference gives a notice and no comparison, as on a local x86_64 run.
+
+The margin comes from 163 allocation jobs, taken on either side of a run of speed changes that landed
+on 19 to 21 December 2026: 30 October to 18 December, and 22 to 30 December. Against the median of its
+own processor in its own stretch, no ecosystem's leg read more than 16% high in any of them. A slowdown
+of one package alone, or one under 25%, still passes without a word. A leg with no reference is not
+compared, and the job says which.
+
+Name several runs to write the references too, the newest run on `main` first, because the first one
+sets the allocation budgets. Each processor that at least three of them were on takes its median times
+from those runs, and the other references stay:
+
+```bash
+task performance:calibrate -- <run-id>,<run-id>,<run-id>
+```
 
 ## Benchmarks (non-gating)
 
@@ -1307,24 +1351,33 @@ pipe buffers (at most 64 KiB per pipe) but not for the log's page cache. On CI t
 just built or restored the executable, so its text pages are already cached when the proxy starts
 and are not charged to it. The harness does not enforce that.
 
+A stub declares the length of each artifact a relay reads, as the public registries do, so the relay
+adds no chunked framing. It cannot copy their TLS: a plain read is at most 8 KiB, where a registry's
+TLS record is up to 16 KiB. The relay joins both into the same 32 KiB sends, so the rows price the
+sends a real download makes and leave out its decryption. The stub behind `rubygems/quick-gemspec`
+declares no length, unlike rubygems.org, so that row still pays for the framing.
+
 The proxy dials the private and mirror target stubs at `127.0.0.1` and the public stub at
 `localhost`. Boot refuses a mirror target on the public upstream's host, so the two names differ.
 The public leg keeps a name because the internal-range block refuses a public artifact URL whose
 host is a literal loopback address. Over plain HTTP, `http-client` starts each further address of a
 name 250 ms after the one before, even when that one refused, and `localhost` resolves to `::1`
 first. So each stub listens on one port at both `127.0.0.1` and `::1`, or at `127.0.0.1` alone on a
-host without an IPv6 loopback. After a miss the proxy closes that connection, so a row whose stub
-misses connects to it again on each request. While the stubs listened at `127.0.0.1` alone, each of
-those requests on a leg dialled by name waited 250 ms. An HTTPS deployment connects through
+host without an IPv6 loopback. While the stubs listened at `127.0.0.1` alone, each new connection on
+a leg dialled by name waited 250 ms. An HTTPS deployment connects through
 `crypton-connection`, which tries the next address as soon as one refuses.
 
-Every load proxy runs with native metadata gzip off. The shared environment builder sets
-`ECLUSE_SERVER__METADATA_GZIP=false` for every scenario, ecosystem and pod shape, and drops an
+A load proxy runs with native metadata gzip off unless the run sets
+`BENCH_LOAD_PROXY_METADATA_GZIP=true`. The shared environment builder sets
+`ECLUSE_SERVER__METADATA_GZIP` to match for every scenario, ecosystem and pod shape, and drops an
 ambient `ECLUSE_*` value. The harness reads the resolved `server.metadataGzip` line back from the
 boot log, refuses a proxy that states another posture or none, and names the posture in the
-report's operating point. The floors therefore measure identity listings. A load run says nothing
-of gzip-enabled throughput: the gzip rows under [Metadata gzip rows](#metadata-gzip-rows) measure
-the enabled path's cost.
+report's operating point. The floors measure identity listings, so a run with gzip on is not held to
+them. The capacity figures in the
+[operator manual](../web/content/docs/operations.md#measured-capacity) come from such runs: three
+dispatches per limited pod shape with `metadata-gzip` on, over each ecosystem's cold listing with
+shipped advisories (`-advisories`), private file (`-hot-path`) and public file (`-onboarding`). The gzip
+rows under [Metadata gzip rows](#metadata-gzip-rows) measure the compression alone.
 
 `BENCH_LOAD_POD` names the pod shape: `unlimited`, a CPU-time quota such as `2cpu`, a memory limit
 such as `1gib`, or both, such as `2cpu-1gib` or `4cpu-2gib`. Under any shape but `unlimited` the
@@ -1383,6 +1436,7 @@ that sets any of them is not held to the [success floors](#success-floors):
 | `BENCH_LOAD_PROXY_RTS` | Adds these RTS flags to the proxy's `GHCRTS`, such as `-C0.002`. A flag without a leading dash, and `-T`, `-N`, `-maxN`, `-A` or `-M` with a size, `-l` and `-ol`, which the harness or the boot sets, are refused. |
 | `BENCH_LOAD_PROXY_EVENTLOG_DIR` | Writes an eventlog of each proxy into this directory, named for its scenario, pass and control port. The eventlog slows the proxy. `scripts/eventlog-summary.sh` summarises the directory. |
 | `BENCH_LOAD_PROXY_STACKS=1` | With `BENCH_LOAD_PROXY_EVENTLOG_DIR`, also samples each proxy's thread stacks into a `.stacks` file beside its eventlog, every 20 ms or `BENCH_PROXY_STACKS_INTERVAL_MS`, for `scripts/black-hole-stacks.sh`. Sampling slows the proxy. |
+| `BENCH_LOAD_PROXY_METADATA_GZIP=true` | Serves compressed listings, as the shipped default does. The `metadata-gzip` input sets it on a dispatch. |
 | `BENCH_LOAD_PASSES=loaded` | Runs the loaded pass alone, which roughly halves the run |
 
 Every proxy without a memory limit gets `memory.high` at 4 GiB, which protects the runner. The
@@ -1710,12 +1764,17 @@ says so, or names every setting that differs:
 | Injected latency | `upstreamLatencyMs`, 20 ms, from every stub upstream. The four `*-ceiling` scenarios inject their own 2 ms |
 | Runner | Linux ARM64 on GitHub Actions, read from `RUNNER_OS` and `RUNNER_ARCH` |
 | Pod shape | One the file holds |
-| Measurement conditions | `measurementConditions`, which the harness reports as `unified-v3` |
+| Measurement conditions | `measurementConditions`, which the harness reports as `unified-v4` |
 
 A scheduled run that is not held fails. A dispatch at another `upstream-latency-ms`, profile, or
 setting runs unheld. The harness still times one live fetch from each public registry
 (`BENCH_LOAD_PROBE_RTT`), for the report's service-time attribution alone: the probe never changes
 the injected latency or whether a run is held.
+
+The floors come from the processor `calibration.processor` names. The runner's label also hands out a
+faster one, where counts run up to about 50% higher, so on it a floor of 60% of the median sits near
+40% of a normal count and catches only a deeper fall. A run there is still held, and its report names
+both processors. Compare two runs' counts only when their reports name the same one.
 
 #### Breach confirmation
 
@@ -1753,6 +1812,7 @@ lands, every cell is uncalibrated, and a run checks zero successes and process f
    - runs that measured different commits
    - a run that was not a `workflow_dispatch`
    - a job that was not held
+   - a pod shape that two of the three runs measured on another processor than `calibration.processor`
    - a pass whose first attempt had no successes or a process failure
 
 3. Commit `bench/load/floors.json` in a pull request, with the printed table.
@@ -1916,17 +1976,19 @@ sends that the model leaves out.
 |---|---|
 | Body | 8 MiB, with a byte pattern that repeats every 2053 bytes, so no two 4096-byte-aligned blocks are equal |
 | Upstream chunk sizes | 4096, 16384, and 65536 bytes, cut before timing |
-| `opening-flush (shipped)` | The production `pumpBody`, which flushes once after the first chunk |
+| `opening-flush (shipped)` | The production `pumpBody`, which flushes once after the first chunk and joins the rest into pieces of at least 32 KiB |
 | `flush-threshold-64k` | A flush once 64 KiB has arrived since the last flush, and one for any remainder at the end |
 | `flush-end-only` | One flush at the end |
 | Sink | streaming-commons' builder receiver, as Warp's `sendRsp` drives it for `RspStream`. Each row allocates its 16 KiB buffer once before timing and reuses it on every run, as Warp reuses a connection's write buffer |
 | Timed work | Every write, a send of each full or flushed buffer, and a send of the buffered tail at the end of the stream |
 | Excluded | The socket, the response header, chunked framing, and the upstream read |
 
-A send only counts the bytes it receives. The pump writes each chunk with `byteString`, which
-copies a chunk of at most 8160 bytes into the buffer. It hands a larger chunk to the sink whole,
-and Warp sends such a chunk without a copy on the serve path too. The 16384-byte and 65536-byte
-rows therefore copy no body bytes.
+A send only counts the bytes it receives. Every pump writes with `byteString`, which copies a piece
+of at most 8160 bytes into the buffer and hands a larger one to the sink whole, as Warp sends it on
+the serve path. The shipped pump first copies chunks under 32 KiB once to join them. The other two
+write each chunk as it came, so their 16384-byte and 65536-byte rows copy no body bytes. A CPU gap
+between the shipped rows and theirs is the price of that join. Its return, fewer socket sends, is
+outside these rows.
 
 The [comparison against main](#comparison-against-main) pairs rows by name, so it lists a row with
 no namesake under "Only in this run" or "Only on `main`" and compares no figure for it. The first
@@ -2231,7 +2293,7 @@ completion only when its lower-tier obligations and execution reports also pass.
 npm, PyPI, Cargo, and RubyGems register the full ecosystem composition.
 CI uploads actual plan and report pairs from the instrumented core unit, runtime unit and
 integration legs. The `e2e` job downloads all three pairs and audits each ecosystem against its subject's E2E report.
-All four tiers share the workflow run and attempt identity and use `arm64` as the architecture name.
+All four tiers share the workflow run identity and use `arm64` as the architecture name.
 The lower tiers have no product image, while E2E binds the prepared image digest.
 
 Measurement runners keep their existing process and sampling boundaries.
@@ -2376,7 +2438,7 @@ Keep live unavailability distinct from refused product behaviour and planned cov
 | Metadata residency captures and limits, gating in `ecluse-residency` | Add a `Residency` record through `residencyFor` in [Probe.hs](../test/residency/Ecluse/Core/Server/MemoryModel/Probe.hs). Supply authenticated captures, an exact `Calibration` for the charges, measured `Figures` for each capture, the entry bound and probe hooks. Add the document cut and heavy-base text in `Ecluse.Test.Corpus.Subset` and `Ecluse.Test.Corpus.Merge` | The residency coverage check fails by ecosystem name when a registered adapter lacks its provider. It checks non-empty captures, and one `Figures` record for each capture and no other. Ecosystems without adapters remain excluded. The complete corpus needs a capture above 3,687,514 bytes. [Benchmark captures](#benchmark-captures) defines authentication. [Listing peaks](#listing-peaks) defines calibration and its checks. |
 | Read evaluation, gating in `ecluse-residency` | The same captures, and an arm for the ecosystem's served-document form in `documentKeys` in [MetadataResidencySpec.hs](../test/residency/Ecluse/Core/Registry/MetadataResidencySpec.hs) | Without that arm, the weak-pointer check of [Read evaluation](#read-evaluation) finds only the document itself and fails. |
 | Work-per-request instance and corpus | Register an `EcosystemBench` in [Ecluse.Test.EcosystemBench](../test/support/Ecluse/Test/EcosystemBench.hs), with frozen bytes under `bench/corpus/<ecosystem>/`, pins in `bench/corpus/pins.json`, and a synthetic byte generator | Every registered ecosystem runs each metadata group through the shared record. [PyPI captures](../bench/corpus/pypi/) use the shipped PEP 691 Simple JSON format. Generator checks cover decoding, projection, selective reads, and artifact URL rewriting. New instances require no changes to the benchmark groups or report renderer. |
-| Allocation budgets | Per-package, per-leg figures in the ecosystem's section of `acceptance/criteria.json`, and osv.dev records for at least one capture under `bench/corpus/advisories/<ecosystem>/`, pinned at `advisories.records.<ecosystem>` in `bench/corpus/pins.json` | The [harness](../acceptance/app/Main.hs) measures every entry of the registered `EcosystemBench` corpus: the committed captures in the gating `captures` mode, and live npm packuments and PyPI PEP 691 Simple JSON documents in the `live` mode. Each ecosystem has its own report section. A new corpus entry needs calibrated figures before the gate passes. Both modes run `checkCapturesServed` from `Ecluse.Test.Corpus.Advisories` before they measure, which stops the run unless the served advisories cover at least one capture and return rows for each capture they cover. |
+| Allocation budgets | Per-package, per-leg figures in the ecosystem's section of `acceptance/criteria.json` and, for the time warnings, `acceptance/times.json`, and osv.dev records for at least one capture under `bench/corpus/advisories/<ecosystem>/`, pinned at `advisories.records.<ecosystem>` in `bench/corpus/pins.json` | The [harness](../acceptance/app/Main.hs) measures every entry of the registered `EcosystemBench` corpus: the committed captures in the gating `captures` mode, and live npm packuments and PyPI PEP 691 Simple JSON documents in the `live` mode. Each ecosystem has its own report section. A new corpus entry needs calibrated figures before the gate passes. Both modes run `checkCapturesServed` from `Ecluse.Test.Corpus.Advisories` before they measure, which stops the run unless the served advisories cover at least one capture and return rows for each capture they cover. |
 | Load fixture | `bench/load/Ecluse/BenchLoad/<Ecosystem>.hs` exporting an `UpstreamFixture`, registered in `bench/load/Ecluse/BenchLoad/Scenarios.hs`, with a [success floor](#success-floors) cell for each scenario pass in `bench/load/floors.json`, uncalibrated until a calibration | [npm](../bench/load/Ecluse/BenchLoad/Npm.hs), [PyPI](../bench/load/Ecluse/BenchLoad/PyPI.hs), [Cargo](../bench/load/Ecluse/BenchLoad/Cargo.hs) and [RubyGems](../bench/load/Ecluse/BenchLoad/RubyGems.hs) run metadata, artifact, and cache scenarios through shared proxy wiring. Each fixture gives `Ecluse.BenchLoad.PrivateCopy` its corpus, stub, listing URL and `Ecluse.Test.Corpus.Subset` cut for the private-copy scenarios. PyPI checks PEP 691 indices and wheel bodies before load. Its eviction cache stays below the actual corpus working set. PyPI worker mirroring measures four native archive files per job through verified extraction, upload, durable state and final completion proof. |
 
 The shared residency gate remains in

@@ -281,6 +281,7 @@ Typical `warn` lines record:
 - A malformed advisory entry Écluse dropped, or an advisory date it had to ignore.
 - A malformed metadata entry or public RubyGems directory row Écluse dropped, once for each upstream read.
   The line counts the drops by kind in `droppedByKind`, for example `version-listing` for a directory row.
+  The kind `unsupported-artifact` is not damage. It counts [gem files that Écluse does not serve](@/docs/protocol-support.md#gem-rows).
   A request refused because an upstream document kept no version logs one more line naming that upstream.
 - An EPSS feed that failed for an ecosystem with no active rule requiring EPSS enrichment. The line starts
   `EPSS enrichment unavailable`, and Pilot publishes that ecosystem's artifact without scores.
@@ -871,6 +872,59 @@ A warm selected-version or assembled response can avoid repeated work, and simul
 reads can share an active fetch. The local provider never retains full metadata. A warm-up install
 therefore does not promise that later full listings avoid origin reads. Test cold listings and
 selected reads as well as retained hits before admitting production traffic.
+
+### Measured capacity
+
+The table shows about how many requests a second one proxy pod answered under a steady load of 100
+connections. Use it to choose a first replica count, then load-test with your own packages.
+
+| Pod | Ecosystem | Listings | Files, private | Files, public |
+|---|---|--:|--:|--:|
+| 2 CPU / 1 GiB | npm | 38 | 2,800 | 1,900 |
+| 2 CPU / 1 GiB | PyPI | 87 | 1,800 | 1,500 |
+| 2 CPU / 1 GiB | Cargo | 120 | 910 | 570 |
+| 2 CPU / 1 GiB | RubyGems | 280 | 830 | 640 |
+| 4 CPU / 1 GiB | npm | 100 | 3,200 | 2,100 |
+| 4 CPU / 1 GiB | PyPI | 170 | 1,900 | 1,500 |
+| 4 CPU / 1 GiB | Cargo | 320 | 1,300 | 980 |
+| 4 CPU / 1 GiB | RubyGems | 560 | 1,200 | 1,100 |
+| 4 CPU / 2 GiB | npm | 87 | 3,100 | 2,000 |
+| 4 CPU / 2 GiB | PyPI | 170 | 2,000 | 1,600 |
+| 4 CPU / 2 GiB | Cargo | 340 | 1,400 | 990 |
+| 4 CPU / 2 GiB | RubyGems | 560 | 1,200 | 1,100 |
+
+- **Listings** are package listings that Écluse reads from both registries, merges, checks against the
+  shipped rules and an advisory database, and compresses.
+- **Files, private** are downloads that the private registry already holds. **Files, public** are ones
+  that Écluse checks and fetches from the public registry.
+
+Each figure is the median of three load tests on 30 December 2026, on GitHub's arm64 runners with
+Neoverse-N2 processors. Each test ran for 30 seconds with files of 355 KiB. The registries were
+simulated on the same machine and answered after 20 ms, so no network limit applied. The load
+generator shared the four CPUs of the larger pods.
+
+The two kinds of figure read differently:
+
+- **CPU limited most of the listings.** They were of nine popular npm packages, and three for each
+  other ecosystem, most with long histories. Many requests at once asked for the same package and
+  shared its work. Many different packages of this size would lower the rate, and smaller ones would
+  raise it.
+- **CPU did not limit most of the files.** The 20 ms wait on each registry call, the pod's admission
+  slots or the load generator held them back. On 2 CPUs, the npm files and PyPI's private files came
+  close to the CPU limit. Read the others as rates a pod reached, not as its ceiling. They fall when
+  your registries answer more slowly.
+
+For sizing:
+
+- Size for listings, because one costs far more CPU than a file.
+- Add CPU before memory. Going from 2 to 4 CPUs about doubled the listings or better, and going from
+  1 to 2 GiB did not raise them clearly.
+- Plan well below these rates. At them, the median npm listing took 0.8 to 2 seconds, and the 2 CPU
+  pod refused about a quarter of them with `503`.
+- Check your network too. A thousand of these files a second is about 3 Gbit/s in and the same out.
+- Compression costs a fifth to a half of the npm, PyPI and Cargo listing rate, and up to a fifth for
+  RubyGems. Turn it off with `ECLUSE_SERVER__METADATA_GZIP=false` when a front proxy already
+  compresses.
 
 ### Upgrade existing limits and admission pins
 

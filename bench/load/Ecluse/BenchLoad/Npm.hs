@@ -34,7 +34,7 @@ import Network.Wai.Handler.Warp (testWithApplication)
 import Ecluse.BenchLoad.CapturedArtifact (SelectedArtifact (saProxyPath))
 import Ecluse.BenchLoad.Contract.Driver (LoadReadDriver (..), readLoadContract)
 import Ecluse.BenchLoad.Error (benchFail)
-import Ecluse.BenchLoad.Fixture (artifactBytes, benchNow, delayUpstream, fetchChecked, httpTarget, longCacheTtl, selfHosted, weightedMix, withProxyOverStubs)
+import Ecluse.BenchLoad.Fixture (artifactBytes, artifactResponse, benchNow, delayUpstream, fetchChecked, httpTarget, longCacheTtl, selfHosted, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (..), LoadKnobs (..), Scenario (..), Target (Target), UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), cacheEvictsLoad, cacheFitsLoad, listingLoad, revalidateLoad, slowReaderScenario, withListingStubs)
 import Ecluse.BenchLoad.NpmArtifact (selectedNpmArtifact)
@@ -413,7 +413,7 @@ corpusPublicStub rewritten latency bodies artifacts request respond = do
     delayUpstream latency
     served <- selfHosted "https://registry.npmjs.org" rewritten (selfBaseUrl request) bodies
     respond $ case Map.lookup (rawPathInfo request) artifacts of
-        Just bytes -> responseLBS status200 [(hContentType, octetContentType)] bytes
+        Just bytes -> artifactResponse bytes
         Nothing -> case requestedPackage request >>= (`Map.lookup` served) of
             Just packument -> responseLBS status200 [(hContentType, jsonContentType)] packument
             Nothing -> responseLBS status404 [(hContentType, jsonContentType)] "{}"
@@ -432,7 +432,7 @@ privateOverlayStubWith extraFields latency bytes request respond = do
             | "/-/" `T.isInfixOf` pkg ->
                 let (name, file) = T.breakOn "/-/" pkg
                  in if file == "/-/" <> tarballStem name <> "-9999.0.2.tgz"
-                        then respond (responseLBS status200 [(hContentType, octetContentType)] bytes)
+                        then respond (artifactResponse bytes)
                         else respond (responseLBS status404 [] "")
         Just pkg -> do
             extra <- extraFields pkg
@@ -456,7 +456,7 @@ onboardingPublicStub latency bytes request respond = do
     case requestedPackage request of
         Just pkg
             | "/-/" `T.isInfixOf` pkg ->
-                respond (responseLBS status200 [(hContentType, octetContentType)] bytes)
+                respond (artifactResponse bytes)
         Just pkg ->
             respond (responseLBS status200 [(hContentType, jsonContentType)] (encode (onboardingPackument (selfBaseUrl request) pkg)))
         Nothing ->

@@ -5,10 +5,12 @@
 {- | Write the success floors from three calibration runs of the Load test workflow. Each selected cell
 that is not flagged report-only takes the floor fraction of the median of its three first-attempt
 counts. The runs must be dispatches of one commit, every run must be held to the floors, and every
-count must come from a first attempt that ran clean.
+count must come from a first attempt that ran clean. Under each pod shape, most of the runs must be on
+the calibration's processor, so each median is one of its counts or lies between two.
 -}
 module Ecluse.BenchReport.Calibration (
     RunObservations (..),
+    ShapeObservations (..),
     FirstAttempt (..),
     calibrationRuns,
     calibrate,
@@ -24,7 +26,7 @@ import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath (takeFileName, (</>))
 
 import Ecluse.BenchLoad.Floors (
-    Calibration (calFloorFraction, calRuns),
+    Calibration (calFloorFraction, calProcessor, calRuns),
     CalibrationRun (..),
     Cell (Floored, ReportOnlyCell, Uncalibrated),
     FloorKey,
@@ -48,10 +50,18 @@ data FirstAttempt = FirstAttempt
     }
     deriving stock (Eq, Show)
 
--- | One calibration run: its record, and for each pod shape whether it was held and its first attempts.
+-- | One calibration run: its record, and what its job under each pod shape observed.
 data RunObservations = RunObservations
     { roRun :: CalibrationRun
-    , roShapes :: Map PodShape (Bool, Map FloorKey FirstAttempt)
+    , roShapes :: Map PodShape ShapeObservations
+    }
+    deriving stock (Eq, Show)
+
+-- | One job's observations: whether it was held, the processor it named, and each pass's first attempt.
+data ShapeObservations = ShapeObservations
+    { soHeld :: Bool
+    , soProcessor :: Text
+    , soAttempts :: Map FloorKey FirstAttempt
     }
     deriving stock (Eq, Show)
 
@@ -65,6 +75,7 @@ calibrate floors runs selection = do
         _ -> Left ["a calibration takes " <> show calibrationRuns <> " distinct runs, not " <> show (length runs)]
     unless (null provenance) (Left provenance)
     unless (null unknown) (Left ["no scenario in the floors is named " <> name | name <- unknown])
+    unless (null elsewhere) (Left elsewhere)
     counts <- first ordNub (everyProblem [(target,) <$> everyProblem (map (countIn shape key) runs) | target@(shape, key) <- targets])
     let fraction = calFloorFraction (floorsCalibration floors)
         fresh = Map.fromList [(target, Floored (floorFromMedian fraction (medianCount found)) (medianCount found) ids) | (target, Just found) <- map (second nonEmpty) counts]
@@ -76,6 +87,14 @@ calibrate floors runs selection = do
     provenance =
         [runName observed <> " was triggered by " <> event <> ", not workflow_dispatch" | observed <- runs, let event = runEvent (roRun observed), event /= "workflow_dispatch"]
             <> ["the runs measured different commits: " <> T.intercalate ", " [runName observed <> " at " <> runCommit (roRun observed) | observed <- runs] | length (ordNub (map (runCommit . roRun) runs)) > 1]
+    elsewhere =
+        [ "under " <> renderPodShape shape <> ", most runs must be on the " <> processor <> ", and they were on: " <> T.intercalate ", " used <> ". Dispatch another run in place of one that was not"
+        | shape <- ordNub (map fst targets)
+        , let used = [soProcessor job | Just job <- map (Map.lookup shape . roShapes) runs]
+        , not (null used)
+        , 2 * length (filter (== processor) used) <= length used
+        ]
+    processor = calProcessor (floorsCalibration floors)
     known = ordNub [scenario | cellsOf <- Map.elems (floorsByShape floors), (scenario, _) <- Map.keys cellsOf]
     unknown = maybe [] (filter (`notElem` known)) selection
     targets = [(shape, key) | (shape, cellsOf) <- Map.toList (floorsByShape floors), (key@(scenario, _), cell) <- Map.toList cellsOf, maybe True (scenario `elem`) selection, notFlagged cell]
@@ -85,8 +104,8 @@ calibrate floors runs selection = do
     countIn :: PodShape -> FloorKey -> RunObservations -> Either [Text] Int
     countIn shape key@(scenario, whichPass) observed = case Map.lookup shape (roShapes observed) of
         Nothing -> Left [runName observed <> " has no load observations under " <> renderPodShape shape]
-        Just (False, _) -> Left [runName observed <> " under " <> renderPodShape shape <> " was not held to the floors"]
-        Just (True, attempts) -> case Map.lookup key attempts of
+        Just job | not (soHeld job) -> Left [runName observed <> " under " <> renderPodShape shape <> " was not held to the floors"]
+        Just job -> case Map.lookup key (soAttempts job) of
             Just (FirstAttempt (Just count) True) | count >= 1 -> Right count
             Just _ -> Left [runName observed <> " under " <> renderPodShape shape <> ": the first attempt at " <> scenario <> " " <> passKey whichPass <> " did not run clean"]
             Nothing -> Left [runName observed <> " under " <> renderPodShape shape <> " did not measure " <> scenario <> " " <> passKey whichPass]
@@ -158,18 +177,19 @@ observationFiles dir = do
         isDir <- doesDirectoryExist path
         if isDir then observationFiles path else pure [path | takeFileName path == "load-observations.json"]
 
--- One job's observations: its pod shape, whether it was held, and each pass's first attempt.
-readObservations :: FilePath -> IO (Either [Text] (PodShape, (Bool, Map FloorKey FirstAttempt)))
+-- One job's pod shape and observations.
+readObservations :: FilePath -> IO (Either [Text] (PodShape, ShapeObservations))
 readObservations path = first (\problem -> [toText path <> " did not decode: " <> toText problem]) . (>>= parseEither observations) <$> eitherDecodeFileStrict path
   where
-    observations :: Value -> Parser (PodShape, (Bool, Map FloorKey FirstAttempt))
+    observations :: Value -> Parser (PodShape, ShapeObservations)
     observations = withObject "load observations" $ \o -> do
         conditions <- o .: "conditions"
         shapeName <- conditions .: "podShape"
         shape <- either (fail . toString) pure (parsePodShape shapeName)
         held <- (== ("held" :: Text)) <$> conditions .: "floorEnforcement"
+        processor <- conditions .: "processor"
         passes <- traverse firstAttempt =<< o .: "observations"
-        pure (shape, (held, Map.fromList passes))
+        pure (shape, ShapeObservations held processor (Map.fromList passes))
     firstAttempt :: Value -> Parser (FloorKey, FirstAttempt)
     firstAttempt = withObject "observation" $ \o -> do
         key <- floorKeyOf =<< o .: "id"

@@ -7,14 +7,14 @@ Dropped-entry diagnostics retain their existing detail limits.
 -}
 module Ecluse.Core.Server.Pipeline.DiagnosticsSpec (spec) where
 
-import Data.Aeson (Value (Number), object, (.=))
+import Data.Aeson (Value (Null, Number), object, (.=))
 import Data.Text qualified as T
 import Katip (Severity (InfoS))
 import Test.Hspec
 
 import Ecluse.Core.Package (
     InvalidEntry,
-    InvalidEntryKind (InvalidDistTag, InvalidIndexFile, InvalidVersionListing, InvalidVersionManifest),
+    InvalidEntryKind (InvalidDistTag, InvalidIndexFile, InvalidVersionListing, InvalidVersionManifest, UnsupportedArtifact),
     mkInvalidEntry,
  )
 import Ecluse.Core.Registry (FetchFault (FetchCredential, FetchUrlUnformable), UrlFormationError (EmptyBaseUrl, UnparseableUrl))
@@ -140,6 +140,13 @@ invalidEntriesSpec = describe "logInvalidEntries" $ do
     it "says entry, singular, for one drop" $ do
         logged <- runJsonLog (logInvalidEntries (unscopedNpm "mix") upstream [dropOf InvalidDistTag (Number 5)])
         logged `shouldSatisfy` T.isInfixOf "dropped 1 malformed entry"
+
+    it "does not call an unsupported artifact malformed" $ do
+        let unsupported = dropOf UnsupportedArtifact Null
+        alone <- runJsonLog (logInvalidEntries (unscopedNpm "mix") upstream [unsupported])
+        alone `shouldSatisfy` T.isInfixOf "dropped 1 unsupported entry"
+        beside <- runJsonLog (logInvalidEntries (unscopedNpm "mix") upstream (unsupported : mixedDrops))
+        beside `shouldSatisfy` T.isInfixOf "dropped 4 malformed or unsupported entries"
 
     it "renders each entry as kind, key, value, and reason" $ do
         logged <- runJsonLog (logInvalidEntries (unscopedNpm "mix") upstream [dropOf InvalidDistTag (Number 5)])

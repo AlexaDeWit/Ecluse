@@ -7,8 +7,10 @@ module Ecluse.Core.Registry.RubyGems.DirectorySpec (spec) where
 import Data.Aeson (Value (Null))
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as B8
+import GHC.Conc (getAllocationCounter)
 import Test.Hspec
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
+import UnliftIO (evaluate)
 
 import Ecluse.Core.Package (InvalidEntry (invalidKey, invalidKind, invalidValue), InvalidEntryKind (InvalidVersionListing))
 import Ecluse.Core.Package.Entry (EntryKey (RecordEntry))
@@ -50,6 +52,20 @@ discoverySpec = describe "RubyGems packed discovery" $ do
         for_ [1 .. BS.length body] $ \cut -> do
             result <- expectRight =<< parse [BS.take cut body, BS.drop cut body]
             readDirectory <$> streamValue result `shouldBe` Right expected
+    it "folds a gem's rows in source order, so a version pushed again after its removal stays" $ do
+        parsed <- expectRight . streamValue =<< expectRight =<< parse ["---\na 1.0,2.0 \na -1.0,3.0 \na 1.0,-2.0 \na -3.0 \n"]
+        readDirectory parsed `shouldBe` GemDirectory "a 1.0 \n"
+    it "keeps a gem's cost below quadratic growth as its rows double" $ do
+        allocations <- forM [1000, 2000, 4000] $ \count -> do
+            let body = "---\n" <> BS.concat ["a 1.0." <> show release <> " \n" | release <- [1 .. count :: Int]]
+            held <- evaluate (BS.length body)
+            allocationBefore <- getAllocationCounter
+            parsed <- expectRight . streamValue =<< expectRight =<< parse [body]
+            packed <- evaluate (BS.length (directoryBytes (readDirectory parsed)))
+            allocationAfter <- getAllocationCounter
+            packed `shouldSatisfy` (< held)
+            pure (allocationBefore - allocationAfter)
+        for_ (zip allocations (drop 1 allocations)) $ \(smaller, larger) -> larger `shouldSatisfy` (<= 3 * smaller)
     it "merges public and private collisions with explicit blank hints" $ do
         let public = GemDirectory "a 1.0 \nc 2.0 \n"
             private = GemDirectory "b 1.0 \nc 1.0,3.0 \n"

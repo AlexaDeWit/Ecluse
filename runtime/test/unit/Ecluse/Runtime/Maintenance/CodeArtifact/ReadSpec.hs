@@ -110,10 +110,10 @@ pageSpec store = describe "observationsOfPage" $ do
 
 projectionSpec :: CodeArtifactStore -> Spec
 projectionSpec store = describe "versionsOfPage" $ do
-    it "projects one stored version per listing entry, carrying the version and its presence" $
+    it "projects one stored version per listing entry, carrying the version, its presence and its status" $
         stored store [summaryOf raw status | (raw, status) <- statusRun]
-            `shouldBe` [ StoredVersion{storedVersion = npmVersion raw, storedPresence = presence, storedRevision = Nothing}
-                       | (raw, presence) <- zip (map fst statusRun) statusPresences
+            `shouldBe` [ StoredVersion{storedVersion = npmVersion raw, storedPresence = presence, storedRevision = Nothing, storedStatus = Just (CA.fromPackageVersionStatus status)}
+                       | ((raw, status), presence) <- zip statusRun statusPresences
                        ]
 
     it "preserves the opaque revision without turning origin into deletion authority" $ do

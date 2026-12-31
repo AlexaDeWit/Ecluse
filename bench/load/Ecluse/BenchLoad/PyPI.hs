@@ -26,7 +26,7 @@ import Network.Wai (Application, Request, pathInfo, rawPathInfo, responseLBS)
 import Ecluse.BenchLoad.CapturedArtifact (SelectedArtifact (saProxyPath), selectedArtifact)
 import Ecluse.BenchLoad.Contract.Driver (LoadReadDriver (..), readLoadContract)
 import Ecluse.BenchLoad.Error (benchFail)
-import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, delayUpstream, fetchChecked, httpTarget, longCacheTtl, selectPinnedArtifacts, selfHosted, weightedMix, withProxyOverStubs)
+import Ecluse.BenchLoad.Fixture (absentUpstream, artifactBytes, artifactResponse, delayUpstream, fetchChecked, httpTarget, longCacheTtl, selectPinnedArtifacts, selfHosted, weightedMix, withProxyOverStubs)
 import Ecluse.BenchLoad.Harness (Driver (DriveBurst, DriveRamp), LoadKnobs (..), Scenario (..), UpstreamFixture, proxied, scenario, urlLoad)
 import Ecluse.BenchLoad.Listing (ListingSetup (..), cacheEvictsLoad, cacheFitsLoad, listingLoad, listingWorkingSet, revalidateLoad, slowReaderScenario, withListingStubs)
 import Ecluse.BenchLoad.PatternScenario (PatternProvider (..))
@@ -283,7 +283,7 @@ wheelStub latency bytes = \request respond -> do
     delayUpstream latency
     respond $ case requestPath request of
         ["simple", project] | knownProject project -> responseLBS status200 [(hContentType, simpleIndexMediaType)] (encode (wheelIndex (selfBaseUrl request) digest size project))
-        ["simple", project, filename] | knownProject project && filename == wheelFilename project -> responseLBS status200 [(hContentType, "application/octet-stream")] bytes
+        ["simple", project, filename] | knownProject project && filename == wheelFilename project -> artifactResponse bytes
         _ -> responseLBS status404 [] ""
   where
     digest = hexSha256Of (LBS.toStrict bytes)
@@ -296,7 +296,7 @@ indexStubWithArtifacts rewritten latency captures artifacts request respond =
     case Map.lookup (rawPathInfo request) artifacts of
         Just bytes -> do
             delayUpstream latency
-            respond (responseLBS status200 [(hContentType, "application/octet-stream")] bytes)
+            respond (artifactResponse bytes)
         Nothing -> indexStub rewritten latency captures request respond
 
 -- | Vary private listing bytes per request without changing the trusted wheel.

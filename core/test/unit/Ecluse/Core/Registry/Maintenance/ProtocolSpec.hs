@@ -61,7 +61,7 @@ import Ecluse.Core.Security.Egress.DevHttp (loopbackRegistryUrl)
 import Ecluse.Test.Contract.Maintenance (MaintenanceProfile (..), maintenanceConsentContract, maintenanceDeletionContract, maintenanceFactsContract, maintenanceInventoryContract)
 import Ecluse.Test.Deadline (withExchangeClient)
 import Ecluse.Test.Json (keysAt, withKeys)
-import Ecluse.Test.Maintenance (testDeleteGuard, withBucket)
+import Ecluse.Test.Maintenance (deleteServed, withBucket)
 import Ecluse.Test.Package (leftpadName, npmVersion, unscopedNpm)
 import Ecluse.Test.Port (passthroughTracingPort)
 import Ecluse.Test.Registry.Npm (listingValue, writeTokenNpmConfig)
@@ -158,7 +158,7 @@ enumerationSpec = describe "enumeration over the protocol's own reads" $ do
         maintenanceInventoryContract
             "maintenance/protocol/inventory"
             [unscopedNpm "leftpad", unscopedNpm "rightpad"]
-            [(leftpadName, [StoredVersion (npmVersion raw) VersionServed Nothing | raw <- ["1.0.0", "2.0.0"]])]
+            [(leftpadName, [StoredVersion (npmVersion raw) VersionServed Nothing Nothing | raw <- ["1.0.0", "2.0.0"]])]
 
     it "reads the store's own manifest for a package, projected through the ecosystem's codec" $
         withStore True answerStore $ \handle stub -> do
@@ -242,7 +242,7 @@ deletionSpec = describe "deletion over the protocol's own request sequence" $ do
                     | capPath captured == faultPath = (status201, LBS.replicate 20000 0x61)
                     | otherwise = (status201, "{\"ok\":true}")
             withBoundedStore midSequenceBound answer $ \handle stub -> do
-                outcomes <- deleteVersions handle testDeleteGuard leftpadName versions
+                outcomes <- deleteServed handle leftpadName versions
                 map fst outcomes `shouldBe` versions
                 map snd (take (faultAt - 1) outcomes) `shouldBe` replicate (faultAt - 1) VersionRemoved
                 map (unreachedRetry . snd) (drop (faultAt - 1) outcomes) `shouldBe` replicate 2 (Just RetryFutile)
@@ -259,32 +259,32 @@ deletionSpec = describe "deletion over the protocol's own request sequence" $ do
 
     it "carries on to the next version after the store refuses one version's edit" $
         withStore True answerRefusingEdit $ \handle stub -> do
-            outcomes <- deleteVersions handle testDeleteGuard leftpadName [npmVersion raw | raw <- ["1.0.0", "2.0.0"]]
+            outcomes <- deleteServed handle leftpadName [npmVersion raw | raw <- ["1.0.0", "2.0.0"]]
             map (refusedAs . snd) outcomes `shouldBe` replicate 2 (Just "HTTP 500")
             calls stub
                 `shouldReturn` [("GET", "/leftpad"), ("PUT", "/leftpad/-rev/3-abc"), ("GET", "/leftpad"), ("PUT", "/leftpad/-rev/3-abc")]
 
     it "removes the final version with one package DELETE after the document read" $
         withStore True (answerSingleVersion status201 "{\"ok\":true}") $ \handle stub -> do
-            deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            deleteServed handle leftpadName [npmVersion "1.0.0"]
                 `shouldReturn` [(npmVersion "1.0.0", VersionRemoved)]
             calls stub `shouldReturn` [("GET", "/leftpad"), ("DELETE", "/leftpad/-rev/3-abc")]
 
     it "reports a refused whole-package DELETE without reporting the version removed" $
         withStore True (answerSingleVersion status500 "{}") $ \handle stub -> do
-            outcomes <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            outcomes <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             map (refusedAs . snd) outcomes `shouldBe` [Just "HTTP 500"]
             calls stub `shouldReturn` [("GET", "/leftpad"), ("DELETE", "/leftpad/-rev/3-abc")]
 
     it "reports an oversized whole-package DELETE response as an unknown outcome" $
         withBoundedStore midSequenceBound (answerSingleVersion status201 (LBS.replicate 20000 0x61)) $ \handle stub -> do
-            outcomes <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            outcomes <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             map (unreachedRetry . snd) outcomes `shouldBe` [Just RetryFutile]
             calls stub `shouldReturn` [("GET", "/leftpad"), ("DELETE", "/leftpad/-rev/3-abc")]
 
     it "reads the document, edits it, then deletes the tarball, in that order" $
         withStore True answerStore $ \handle stub -> do
-            deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            deleteServed handle leftpadName [npmVersion "1.0.0"]
                 `shouldReturn` [(npmVersion "1.0.0", VersionRemoved)]
             calls stub
                 `shouldReturn` [ ("GET", "/leftpad")
@@ -294,13 +294,13 @@ deletionSpec = describe "deletion over the protocol's own request sequence" $ do
 
     it "carries the store's write credential on every call of the sequence" $
         withStore True answerStore $ \handle stub -> do
-            _ <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            _ <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             sent <- allCaptured stub
             map (headerValue "Authorization") sent `shouldBe` replicate 3 (Just "Bearer write-token")
 
     it "sends every destructive call over the injected client, and the document read over the reading one" $
         withSplitOrigins answerStore $ \handle stub -> do
-            _ <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            _ <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             sent <- allCaptured stub
             map (\cap -> (capMethod cap, headerValue deleteClientHeader cap)) sent
                 `shouldBe` [("GET", Nothing), ("PUT", Just "1"), ("DELETE", Just "1")]
@@ -308,25 +308,25 @@ deletionSpec = describe "deletion over the protocol's own request sequence" $ do
 
     it "sends a packument edit with the deleted version gone and the rest intact" $
         withStore True answerStore $ \handle stub -> do
-            _ <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            _ <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             edited <- editedPackument stub
             keysAt "versions" edited `shouldBe` ["2.0.0"]
             keysAt "time" edited `shouldBe` ["2.0.0"]
 
     it "re-reads the document for every version, because the edit addresses its revision" $
         withStore True answerStore $ \handle stub -> do
-            _ <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0", npmVersion "2.0.0"]
+            _ <- deleteServed handle leftpadName [npmVersion "1.0.0", npmVersion "2.0.0"]
             documentReads <- filter ((== "GET") . capMethod) <$> allCaptured stub
             length documentReads `shouldBe` 2
 
     it "refuses the version when the store holds no document for the package" $
         withStore True answerNothing $ \handle _ -> do
-            outcomes <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            outcomes <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             map (refusedAs . snd) outcomes `shouldBe` [Just "NOT_FOUND"]
 
     it "carries the verb's own refusal out, sending neither write" $
         withStore True answerStore $ \handle stub -> do
-            outcomes <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "9.9.9"]
+            outcomes <- deleteServed handle leftpadName [npmVersion "9.9.9"]
             map (refusedAs . snd) outcomes `shouldBe` [Just "VERSION_ABSENT"]
             calls stub `shouldReturn` [("GET", "/leftpad")]
 
@@ -334,7 +334,7 @@ deletionSpec = describe "deletion over the protocol's own request sequence" $ do
         -- The bound admits the document and the edit and refuses the answer to the tarball
         -- delete, which is the one fault a caller must not read as a completed removal.
         withBoundedStore midSequenceBound answerOversizedDelete $ \handle stub -> do
-            outcomes <- deleteVersions handle testDeleteGuard leftpadName [npmVersion "1.0.0"]
+            outcomes <- deleteServed handle leftpadName [npmVersion "1.0.0"]
             map (unreachedRetry . snd) outcomes `shouldBe` [Just RetryFutile]
             map fst <$> calls stub `shouldReturn` ["GET", "PUT", "DELETE"]
 

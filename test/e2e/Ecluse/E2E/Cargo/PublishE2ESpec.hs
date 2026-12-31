@@ -99,7 +99,9 @@ refusedDriver observed registry =
             let sent = [(nativeRequestPath request, nativeRequestStatus request) | request <- nativeClientRequests traffic, nativeRequestMethod request == "PUT"]
                 refuse reason = expectationFailure (toString (clientReport result reason))
             unless (sent == [("/cargo/api/v1/crates/new", 403)]) (refuse ("sent the uploads " <> show sent <> ", where the guard refuses one with 403"))
-            unless ("outside the first-party namespaces" `T.isInfixOf` (crStdout result <> crStderr result)) (refuse "omitted the first-party guard's refusal")
+            -- Cargo writes this line only for a refusal in its own error shape, and dumps the headers of any other.
+            for_ ["the remote server responded with an error (status 403 Forbidden)", "outside the first-party namespaces"] $ \printed ->
+                unless (printed `T.isInfixOf` (crStdout result <> crStderr result)) (refuse ("omitted " <> show printed <> " from the first-party guard's refusal"))
             readTVarIO (registryUploads registry) `shouldReturn` uploads
             writes <- filter ((`notElem` ["GET", "HEAD"]) . nativeRequestMethod) . drop received <$> readTVarIO (registryRequests registry)
             writes `shouldBe` []

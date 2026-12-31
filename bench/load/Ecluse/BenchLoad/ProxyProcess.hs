@@ -14,7 +14,7 @@ module Ecluse.BenchLoad.ProxyProcess (
     podShapeFromEnv,
     serveProxyFlag,
     proxyEnvironment,
-    requireIdentityListings,
+    requireCompression,
     sweepProxyCgroups,
     createConfiguredCgroup,
 
@@ -123,7 +123,7 @@ import Ecluse.BenchLoad.RtsProbe (rtsStatsFlag)
 import Ecluse.BenchLoad.RtsWindow (Collection (MajorCollection), RtsSnapshot, collectionName)
 import Ecluse.BenchLoad.Verdict (ProxyEnding, classifyEnding)
 import Ecluse.Core.Ecosystem (Ecosystem, ecosystemName)
-import Ecluse.Core.Server.Encoding (MetadataCompression (IdentityOnly))
+import Ecluse.Core.Server.Encoding (MetadataCompression (GzipWhenAccepted, IdentityOnly))
 import Ecluse.Rts.Cgroup (parseMemoryMax, readIfExists)
 import Ecluse.Runtime.Server (listeningPrefix, proxyListener)
 import Ecluse.Test.Env (ambientAwsEntries)
@@ -342,17 +342,19 @@ launch settings shape root dir publicPort privatePort = do
     (`onException` (stopProxy booted `finally` traverse_ retireCgroup cgroup)) $ do
         -- Every boot line precedes the listening line. Give the drain a moment to catch up.
         logged <- pollUntil 50 100_000 proxyListening (BS8.lines . capturedHead <$> readIORef (drStdout drained))
-        requireIdentityListings (bootMessages logged)
+        requireCompression (if ptMetadataGzip (psTuning settings) then GzipWhenAccepted else IdentityOnly) (bootMessages logged)
         when (isJust (psAdvisories settings)) (awaitAdvisoryDatabase booted (psEcosystem settings))
         idle <- proxySnapshot booted MajorCollection
         idleCgroup <- proxyCgroupNow booted
         pure booted{ppBootLines = bootMessages logged, ppRuleLines = ruleMessages logged, ppIdleRts = idle, ppIdleCgroupBytes = crMemoryCurrent =<< idleCgroup}
 
--- | Refuse a proxy whose boot log does not state native metadata gzip off, the posture the floors hold.
-requireIdentityListings :: [Text] -> IO ()
-requireIdentityListings lines' = case metadataCompression lines' of
-    Just IdentityOnly -> pass
-    posture -> benchFail ("bench-load: the proxy resolved native metadata gzip as " <> renderMetadataCompression posture <> ", but load runs measure identity listings")
+-- | Refuse a proxy whose boot log does not state the native metadata gzip posture the run measures.
+requireCompression :: MetadataCompression -> [Text] -> IO ()
+requireCompression wanted lines' =
+    unless (posture == Just wanted) $
+        benchFail ("bench-load: the proxy resolved native metadata gzip as " <> renderMetadataCompression posture <> ", but this run measures it " <> renderMetadataCompression (Just wanted))
+  where
+    posture = metadataCompression lines'
 
 -- | Wait at most a minute for advisory installation, stopping failed proxies and reporting both output tails.
 awaitAdvisoryDatabase :: ProxyProcess -> Ecosystem -> IO ()
@@ -400,8 +402,8 @@ proxyEnvironment settings shape capabilities dir (port, controlPort, scrapePort)
         [ ("ECLUSE_SERVER__PORT", show port)
         , ("ECLUSE_SERVER__PUBLIC_URL", "https://bench.proxy")
         , ("ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT", "10")
-        , -- The floors hold the identity baseline, so every load proxy turns native gzip off.
-          ("ECLUSE_SERVER__METADATA_GZIP", "false")
+        , -- The floors hold the identity baseline, so a load proxy turns native gzip off unless the run asks for it.
+          ("ECLUSE_SERVER__METADATA_GZIP", if ptMetadataGzip tuning then "true" else "false")
         , ("ECLUSE_ADVISORIES__DATA_DIR", toText (dir </> "advisories"))
         , ("ECLUSE_CACHE__TTL", show (psCacheTtlSeconds settings))
         , ("ECLUSE_OBSERVABILITY__TELEMETRY", "on")

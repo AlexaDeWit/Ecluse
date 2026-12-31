@@ -50,7 +50,6 @@ import Ecluse.Core.Server.Contract (
     optionalBodyContract,
     passthroughContract,
     passthroughResponse,
-    plainTextRefusal,
     responseValue,
  )
 import Ecluse.Core.Server.Path (Filename, mkFilename)
@@ -140,12 +139,15 @@ ownerSegs = map SegLit ["api", "v1", "crates"] <> [SegCap projectCapture, SegLit
 managementContract :: ResponseContract (ResponseValue LByteString)
 managementContract = mediaContract status501 "Not implemented: Écluse relays publication only." (SchemaOpaque "application/json")
 
--- Cargo prints each @errors[].detail@ to the user.
 managementAnswer :: ResponseValue LByteString
 managementAnswer =
     responseValue
         [("Cache-Control", "no-store")]
-        (encode (object ["errors" .= [object ["detail" .= ("this registry supports publication only; yank, ownership and search belong to the publication target or the public registry" :: Text)]]]))
+        (cargoErrors "this registry supports publication only; yank, ownership and search belong to the publication target or the public registry")
+
+-- Cargo prints each @errors[].detail@ to the user, and dumps the headers and body of any other refusal.
+cargoErrors :: Text -> LByteString
+cargoErrors detail = encode (object ["errors" .= [object ["detail" .= detail]]])
 
 -- | Require the native logical filename without inferring a version from hyphenated text.
 artifactCoordinate :: PackageName -> Version -> Text -> Maybe Filename
@@ -283,9 +285,10 @@ publishReplies :: PublishReplies PassthroughResponse
 publishReplies =
     PublishReplies
         { publishAllowedMethods = "PUT"
-        , publishDisabledReply = \headers _ -> plainTextRefusal status405 headers "publishing is not enabled on this view"
+        , publishDisabledReply = \headers _ -> publishError publishReplies status405 headers "publishing is not enabled on this view"
         , publishRelayed = \status headers body -> passthroughResponse status (if status == status401 then challenge <> headers else headers) (PassthroughBytes body)
-        , publishError = \status headers -> plainTextRefusal status (if status == status401 then challenge <> headers else headers)
+        , publishError = \status headers ->
+            passthroughResponse status (("Content-Type", "application/json") : ("Cache-Control", "no-store") : (if status == status401 then challenge <> headers else headers)) . PassthroughBytes . cargoErrors
         }
 
 notFound :: RouteAction

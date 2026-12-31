@@ -38,7 +38,8 @@ parseUploadMetadata cap package version bytes = do
     for_ (Map.toList counts) $ \(name, count) ->
         when (count > 1 && name `notElem` repeatedFields) (parseRefusal ("repeated single-use Core Metadata field: " <> name))
     format <- required "metadata-version" fields
-    unless (format `elem` ["1.0", "1.1", "1.2", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6"]) $
+    -- PEP 426 was withdrawn, but the wheel builder wrote 2.0 for years, and PyPI holds those files.
+    unless (format `elem` ["1.0", "1.1", "1.2", "2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6"]) $
         parseRefusal "unsupported Core Metadata version"
     declaredName <- required "name" fields >>= projectName
     unless (declaredName == package) (parseRefusal "Core Metadata names another package")

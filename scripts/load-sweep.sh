@@ -44,6 +44,7 @@ arm_environment() {
       "BENCH_LOAD_PROXY_MAX_HEAP_BYTES=\(.maxHeapBytes // "")",
       "BENCH_LOAD_PROXY_ALLOC_AREA_MIB=\(.allocAreaMib // "")",
       "BENCH_LOAD_PROXY_RTS=\(.rts // "")",
+      "BENCH_LOAD_PROXY_METADATA_GZIP=",
       "BENCH_LOAD_SERVE_MAX_IN_FLIGHT=\(.serveMaxInFlight // "")",
       "BENCH_LOAD_PROBE_RTT=0",
       "BENCH_LOAD_UPSTREAM_LATENCY_MS=\($sweep.upstreamLatencyMs)",

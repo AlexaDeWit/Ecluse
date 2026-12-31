@@ -8,6 +8,7 @@ module Ecluse.Test.Registry.Cargo.Reference (
     IndexLine (..),
     referenceIndex,
     referenceDiscovery,
+    referenceErrors,
     UploadFrame (..),
     referenceUpload,
 
@@ -52,6 +53,14 @@ referenceDiscovery bytes = first toText (eitherDecodeStrict bytes >>= parseEithe
   where
     discovery = withObject "Cargo discovery" $ \fields ->
         (,,,) <$> fields .: "dl" <*> fields .:? "api" <*> fields .:? "auth-required" .!= False <*> pure fields
+
+{- | The messages Cargo prints from a refusal of its web API.
+Cargo dumps the status, headers and body of a refusal in any other shape.
+-}
+referenceErrors :: ByteString -> Either Text [Text]
+referenceErrors bytes = first toText (eitherDecodeStrict bytes >>= parseEither refusal)
+  where
+    refusal = withObject "Cargo refusal" (\fields -> fields .: "errors" >>= traverse (withObject "Cargo error" (.: "detail")))
 
 -- | Exact native upload metadata and archive bytes, after both uint32 frames.
 data UploadFrame = UploadFrame

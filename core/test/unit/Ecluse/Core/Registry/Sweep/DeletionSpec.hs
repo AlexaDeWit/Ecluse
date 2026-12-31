@@ -83,7 +83,7 @@ spec = describe "grouped deletion" $ do
         mount <- grouped mirror cache
         -- The backend hands the guard a version the allowance withheld, which is the batch the
         -- recheck exists to refuse, so the cap charge and not the allowance holds it back.
-        let widened = mapCacheDeletion (\send checks name _ -> send checks name (map npmVersion ["1.0.0", "2.0.0"])) (deletingCache (fakeMaintenance cache))
+        let widened = mapCacheDeletion (\send checks name _ -> send checks name (servedVersions (map npmVersion ["1.0.0", "2.0.0"]))) (deletingCache (fakeMaintenance cache))
         recorded <- recordingPorts Nothing
         outcome <- sweepCycle testPacing{swpDeletionCap = 1} (recPorts recorded) [mount{smStore = (smStore mount){ssPrivate = widened}}]
         outcomeHalt outcome `shouldBe` Just (HaltDeletionCap 1 1 Nothing)
@@ -123,10 +123,10 @@ spec = describe "grouped deletion" $ do
                         deleteAll
                             checks
                             ( \batch -> do
-                                removed <- deleteVersions original testDeleteGuard name (filter (/= withheld) batch)
-                                pure (Right ([(item, VersionRefused refusal) | item <- batch, item == withheld] <> removed))
+                                removed <- deleteServed original name (filter (/= withheld) (map storedVersion batch))
+                                pure (Right ([(item, VersionRefused refusal) | item <- map storedVersion batch, item == withheld] <> removed))
                             )
-                            (chunksOfCeiling (factDeleteCeiling (storeFacts original)) versions)
+                            (deleteBatches (factDeleteCeiling (storeFacts original)) versions)
                     )
                     (smStore mount)
         recorded <- recordingPorts Nothing
@@ -142,7 +142,7 @@ spec = describe "grouped deletion" $ do
         mirror <- seeded "mirror" ["1.0.0"]
         cache <- seeded "cache" ["1.0.0"]
         mount <- grouped mirror cache
-        let source = mapDeletion (\_ checks _ versions -> deleteAll checks (\batch -> pure (Right [(item, VersionRemoved) | item <- batch])) [versions]) (smStore mount)
+        let source = mapDeletion (\_ checks _ versions -> deleteAll checks (\batch -> pure (Right [(storedVersion item, VersionRemoved) | item <- batch])) [versions]) (smStore mount)
         recorded <- recordingPorts Nothing
         outcome <- sweepCycle testPacing (recPorts recorded) [mount{smStore = source}]
         outcomeHalt outcome
@@ -269,7 +269,7 @@ spec = describe "grouped deletion" $ do
                     )
                     (smStore mount)
         recorded <- recordingPorts Nothing
-        let ports = (recPorts recorded){sweepDelay = \_ -> writeFakeContents mirror (Map.singleton leftPadName [StoredVersion (npmVersion "1.0.0") VersionServed (Just "retained-again")])}
+        let ports = (recPorts recorded){sweepDelay = \_ -> writeFakeContents mirror (Map.singleton leftPadName [StoredVersion (npmVersion "1.0.0") VersionServed (Just "retained-again") Nothing])}
         outcome <- sweepCycle testPacing{swpDeletionCap = 1} ports [mount{smStore = source}]
         outcomeHalt outcome `shouldBe` Just (HaltDeletionCap 1 1 Nothing)
         readIORef attempts `shouldReturn` 2
@@ -322,12 +322,14 @@ grouped mirror cache = do
 held :: FakeStore -> IO [Version]
 held = heldVersions leftPadName
 
-mapDeletion :: ((DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]) -> DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]) -> SweepStore -> SweepStore
+type SendDelete = DeleteGuard -> PackageName -> [StoredVersion] -> IO [(Version, VersionOutcome)]
+
+mapDeletion :: (SendDelete -> SendDelete) -> SweepStore -> SweepStore
 mapDeletion f store = case ssExecute store of
     SweepCounts -> store
     SweepRemoves deletion -> store{ssExecute = SweepRemoves deletion{dlDeleteVersions = f (dlDeleteVersions deletion)}}
 
-mapCacheDeletion :: ((DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]) -> DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]) -> SweepCache -> SweepCache
+mapCacheDeletion :: (SendDelete -> SendDelete) -> SweepCache -> SweepCache
 mapCacheDeletion f cache = case scExecute cache of
     SweepCounts -> cache
     SweepRemoves deletion -> cache{scExecute = SweepRemoves deletion{dlDeleteVersions = f (dlDeleteVersions deletion)}}

@@ -39,11 +39,11 @@ import Ecluse.Core.Registry.Maintenance (
     StoreMaintenance (..),
     StoreManifestRead,
     StoreObservation (..),
-    StoredVersion,
+    StoredVersion (storedStatus, storedVersion),
     VersionOutcome,
-    chunksOfCeiling,
     collectPagesBounded,
     deleteAll,
+    deleteBatches,
     maintenanceOf,
     pageAll,
     pageSource,
@@ -261,12 +261,14 @@ versionPage observer store name token =
             (fromMaybe [] (response ^. CAL.listPackageVersionsResponse_versions))
         )
 
-deleteChunks :: ControlPlane -> CodeArtifactStore -> DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]
+deleteChunks :: ControlPlane -> CodeArtifactStore -> DeleteGuard -> PackageName -> [StoredVersion] -> IO [(Version, VersionOutcome)]
 deleteChunks plane store checks name versions =
-    deleteAll checks send (chunksOfCeiling deleteCeiling versions)
+    deleteAll checks send (deleteBatches deleteCeiling versions)
   where
     send batch =
-        fmap (foldDeleteResponse batch) <$> cpDeleteVersions plane (deleteRequest store name batch)
+        let submitted = map storedVersion batch
+            listed = storedStatus =<< listToMaybe batch
+         in fmap (foldDeleteResponse submitted) <$> cpDeleteVersions plane (deleteRequest store name listed submitted)
 
 -- The consent marker is a tag on the repository, so the ARN comes first.
 readConsent :: ReadPlane -> CodeArtifactStore -> IO (Either StoreFault ConsentVerdict)

@@ -159,6 +159,7 @@ differingSettings calibrated ran =
         , ("proxyAllocAreaMib", same (ptAllocAreaMib . opProxyTuning))
         , ("proxyRts", same (ptRtsOptions . opProxyTuning))
         , ("proxyEventlog", same (isJust . ptEventlogDir . opProxyTuning))
+        , ("proxyMetadataGzip", same (ptMetadataGzip . opProxyTuning))
         ]
     , not agrees
     ]
@@ -217,6 +218,8 @@ data Calibration = Calibration
     , calRunner :: Text
     -- ^ The runner's label in the workflow, which a run cannot read back.
     , calRunnerKind :: RunnerKind
+    , calProcessor :: Text
+    -- ^ The processor most of each pod shape's calibration runs were on. The runner's label can hand out others.
     , calOperatingPoint :: OperatingPoint
     , calFloorFraction :: Rational
     -- ^ The fraction of a cell's median count its floor is.
@@ -232,12 +235,13 @@ instance FromJSON Calibration where
                 <$> o .: "measurementConditions"
                 <*> o .: "runner"
                 <*> (RunnerKind <$> o .: "runnerOs" <*> o .: "runnerArch")
+                <*> o .: "processor"
                 <*> o .: "operatingPoint"
                 <*> (withScientific "a fraction" (pure . toRational) =<< o .: "floorFraction")
                 <*> (Confirmation <$> o .: "confirmationReruns" <*> o .: "confirmationCap")
                 <*> o .: "runs"
-        when (any T.null [calConditions calibration, calRunner calibration, rkOs (calRunnerKind calibration), rkArch (calRunnerKind calibration)]) $
-            fail "the calibration must state its measurement conditions and its runner's label, operating system, and architecture"
+        when (any T.null [calConditions calibration, calRunner calibration, rkOs (calRunnerKind calibration), rkArch (calRunnerKind calibration), calProcessor calibration]) $
+            fail "the calibration must state its measurement conditions and its runner's label, operating system, architecture, and processor"
         when (cfReruns (calConfirmation calibration) < 0) $
             fail "the calibration's confirmation re-runs cannot be negative"
         when (cfCap (calConfirmation calibration) < 0) $
@@ -356,6 +360,7 @@ renderFloorsFile floors =
             , "\"runner\": " <> string (calRunner calibration)
             , "\"runnerOs\": " <> string (rkOs (calRunnerKind calibration))
             , "\"runnerArch\": " <> string (rkArch (calRunnerKind calibration))
+            , "\"processor\": " <> string (calProcessor calibration)
             , "\"operatingPoint\": "
                 <> inline
                     [ ("durationSeconds", show (opDurationSeconds point))

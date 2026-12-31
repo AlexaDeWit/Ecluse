@@ -12,6 +12,7 @@ module Ecluse.Core.Registry.RubyGems.Archive.Yaml (
     yamlText,
     yamlNativeText,
     yamlNativeString,
+    isYamlNull,
     yamlField,
     yamlTag,
 ) where
@@ -19,6 +20,7 @@ module Ecluse.Core.Registry.RubyGems.Archive.Yaml (
 import Conduit
 import Control.Monad (foldM)
 import Control.Monad.Except (throwError)
+import Data.ByteArray.Encoding (Base (Base64), convertFromBase)
 import Data.ByteString qualified as BS
 import Data.Char (isAlpha, isDigit, isHexDigit, isSpace)
 import Data.Map.Strict qualified as Map
@@ -79,10 +81,14 @@ node depth event = do
                     when (depth + height > maxNestingDepth limits) (refuse "YAML referenced depth exceeds its bound")
                     consume cost
                     pure value
-        Y.EventScalar bytes tag style anchor -> do
-            checkTag tag
-            value <- either (const (refuse "YAML scalar is not UTF-8")) pure (TE.decodeUtf8' bytes)
-            retain anchor 1 (YamlScalar tag style value)
+        Y.EventScalar bytes tag style anchor
+            | tag `elem` [Y.UriTag "tag:yaml.org,2002:binary", Y.UriTag "!binary"] -> do
+                raw <- either (const (refuse "malformed YAML binary scalar")) pure (convertFromBase Base64 (BS.filter (`notElem` [9, 10, 13, 32]) bytes))
+                retain anchor 1 (YamlScalar Y.StrTag Y.Literal (decodeUtf8 (raw :: ByteString)))
+            | otherwise -> do
+                checkTag tag
+                value <- either (const (refuse "YAML scalar is not UTF-8")) pure (TE.decodeUtf8' bytes)
+                retain anchor 1 (YamlScalar tag style value)
         Y.EventSequenceStart tag _ anchor -> do
             checkTag tag
             before <- gets ysNodes
@@ -140,7 +146,7 @@ consume amount = do
 
 checkTag :: Y.Tag -> Decoder ()
 checkTag = \case
-    Y.UriTag tag | toText tag `elem` ["!ruby/object:Gem::Specification", "!ruby/object:Gem::Version", "!ruby/object:Gem::Requirement", "!ruby/object:Gem::Dependency", "!ruby/object:Gem::Platform", "tag:yaml.org,2002:timestamp", "!ruby/symbol"] -> pure ()
+    Y.UriTag tag | toText tag `elem` ["!ruby/object:Gem::Specification", "!ruby/object:Gem::Version", "!ruby/object:Gem::Requirement", "!ruby/object:Gem::Version::Requirement", "!ruby/object:Gem::Dependency", "!ruby/object:Gem::Platform", "tag:yaml.org,2002:timestamp", "!ruby/symbol", "!"] -> pure ()
     Y.UriTag _ -> refuse "unsupported YAML tag"
     Y.SetTag -> refuse "unsupported YAML set"
     _ -> pure ()
@@ -199,9 +205,13 @@ yamlNativeString = \case
     YamlScalar tag style value
         | tag == Y.StrTag || (tag == Y.NoTag && style `elem` [Y.SingleQuoted, Y.DoubleQuoted, Y.Literal, Y.Folded]) -> Right (Just value)
         | tag == Y.FloatTag || tag == Y.UriTag "!ruby/symbol" -> Left notNativeString
-        -- Psych re-scans the text of a plain scalar and of every other tag it accepts.
+        -- Psych re-scans the text of a plain scalar and of every other tag it accepts, a quoted one after a bare ! included.
         | otherwise -> plainNativeString value
     _ -> Left (ParseError "expected YAML scalar")
+
+-- | Whether Psych loads the value as nil.
+isYamlNull :: YamlValue -> Bool
+isYamlNull value = yamlNativeString value == Right Nothing
 
 -- Psych's ScalarScanner#tokenize, deciding only between a String, nil and another type.
 plainNativeString :: Text -> Either ParseError (Maybe Text)
@@ -239,6 +249,8 @@ psychNumber signed = integer || float
             Just (leading, others) -> digit leading && T.all (\c -> digit c || separated c) others
             Nothing -> False
         Nothing -> False
+    -- Unlike the other two bases, octal needs no digit among its separators.
+    octal = maybe False (\rest -> not (T.null rest) && T.all (\c -> c `elem` ['0' .. '7'] || separated c) rest) (T.stripPrefix "0" text)
     decimal = case T.uncons text of
         Just ('0', rest) -> T.null rest
         Just (leading, rest) -> leading `elem` ['1' .. '9'] && grouped (T.unpack rest)
@@ -248,7 +260,7 @@ psychNumber signed = integer || float
         c : cs | isDigit c -> grouped cs
         c : d : cs | separated c && isDigit d -> grouped cs
         _ -> False
-    integer = radix "0b" (`elem` ['0', '1']) || radix "0x" isHexDigit || radix "0" (`elem` ['0' .. '7']) || decimal
+    integer = radix "0b" (`elem` ['0', '1']) || radix "0x" isHexDigit || octal || decimal
     float = case T.breakOn "." text of
         (whole, point)
             | Just after <- T.stripPrefix "." point ->

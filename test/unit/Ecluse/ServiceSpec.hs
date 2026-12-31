@@ -45,12 +45,12 @@ import Ecluse.Core.Worker (
 import Ecluse.Core.Worker.Liveness (newWorkerHeartbeatWith)
 import Ecluse.Cve.Sync (CveSyncHandle (csEnv))
 import Ecluse.Runtime.Cve.Sync (SyncEnv (syncSlot))
-import Ecluse.Runtime.Env (envPrivateClient, envPublicClient)
+import Ecluse.Runtime.Env (envPrivateClient, envPublicClient, envWorkerHeartbeat)
 import Ecluse.Runtime.Server (MountBinding (bindingPrefix))
 import Ecluse.Runtime.Telemetry (Telemetry, telemetryDisabled)
 import Ecluse.Runtime.Telemetry.Tracing (telemetryWaiMiddleware)
 import Ecluse.Runtime.Test.Telemetry (activeSpanContext, histogramCounts, sumPoints)
-import Ecluse.Service (ServiceRuntime (svcEnv), mountBindingFor, withServiceRuntime, workerLiveness)
+import Ecluse.Service (ServiceRuntime (svcCheckLive, svcEnv), mountBindingFor, withServiceRuntime, workerLiveness)
 import Ecluse.Test.Cve (fakeCveDb)
 import Ecluse.Test.Deadline (withSweeper)
 import Ecluse.Test.Maintenance (FakeStore (fakeMaintenance, fakeObservation), defaultFakeStoreConfig, newFakeStore)
@@ -61,11 +61,13 @@ import Ecluse.Test.Stub.Socket (resetAfterPartialBodyOverTcp, withRawServer)
 import Ecluse.Test.Support (newTestClock)
 
 stalledHeartbeat :: IO WorkerHeartbeat
-stalledHeartbeat = do
-    heartbeat <- newWorkerHeartbeat
+stalledHeartbeat = newWorkerHeartbeat >>= \heartbeat -> stall heartbeat $> heartbeat
+
+-- | Date the last poll past every limit a process can draw.
+stall :: WorkerHeartbeat -> IO ()
+stall heartbeat = do
     now <- getCurrentTime
     recordPoll heartbeat (addUTCTime (negate (workerHeartbeatStaleAfter + workerHeartbeatSpread + 60)) now)
-    pure heartbeat
 
 livenessOf :: Bool -> WorkerHeartbeat -> IO Liveness
 livenessOf runsWorker = join . workerLiveness (const pass) runsWorker
@@ -73,6 +75,7 @@ livenessOf runsWorker = join . workerLiveness (const pass) runsWorker
 spec :: Spec
 spec = do
     advisoryAgeSpec
+    roleLivenessSpec
     dataPlaneSpec
     clientSpanSpec
     outboundIdentitySpec
@@ -247,6 +250,16 @@ advisoryAgeSpec = describe "withServiceRuntime advisory database ages" $
                         points <- advisoryAgePoints meterEnv
                         map fst points `shouldMatchList` map (metricAttributes . pure . LEcosystem) [Npm, PyPI]
                         map snd points `shouldSatisfy` all (>= 0)
+
+roleLivenessSpec :: Spec
+roleLivenessSpec = describe "withServiceRuntime liveness" $
+    for_ [(ServeAndMirror, False), (MirrorOnly, False), (ServeOnly, True)] $ \(role, healthy) ->
+        it ("answers " <> show healthy <> " for a stalled mirror queue as " <> show role) $
+            withRoleTelemetry $ \logEnv telemetry _ ->
+                withServicePlan role staticEnvVars logEnv telemetry $ \boot plan mirror ->
+                    withServiceRuntime boot plan mirror $ \runtime -> do
+                        stall (envWorkerHeartbeat (svcEnv runtime))
+                        liveHealthy <$> svcCheckLive runtime `shouldReturn` healthy
 
 -- The role's public and private data-plane clients, as 'withServiceRuntime' builds them.
 withRuntimeClients :: [(String, String)] -> LogEnv -> Telemetry -> ([ExchangeClient] -> IO ()) -> IO ()

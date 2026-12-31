@@ -22,6 +22,7 @@ import Ecluse.Core.Package.Hash (HashAlg (SHA256), mkHash, sha256Hex)
 import Ecluse.Core.Registry (ParseError (..))
 import Ecluse.Core.Registry.RubyGems.CompactSpec
 import Ecluse.Core.Registry.RubyGems.Document
+import Ecluse.Core.Registry.RubyGems.Marshal
 import Ecluse.Core.Registry.RubyGems.Project (unGemPlatform)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Core.Version (renderVersion)
@@ -63,9 +64,13 @@ nativeSpec = describe "native compact specifications" $ do
         coordinate <- expectRight (specificationCoordinate specification)
         let row = GemRow (RecordEntry 0) coordinate (specificationDependencies specification) (">=3.2" :| []) (">=3.4" :| []) checksum Nothing Map.empty ""
         checkGemSpecification coordinate row specification `shouldBe` Right specification
-        for_ [row{grDependencies = []}, row{grRequiredRuby = ">= 999" :| []}, row{grRequiredRubyGems = ">= 999" :| []}] $ \changed -> do
+        for_ [(row{grDependencies = []}, "runtime dependencies"), (row{grRequiredRuby = ">= 999" :| []}, "required Ruby"), (row{grRequiredRubyGems = ">= 999" :| []}, "required RubyGems")] $ \(changed, fact) -> do
             result <- validateCompactSpec defaultLimits (const (pure ())) coordinate changed bytes
-            result `shouldSatisfy` isLeft
+            void result `shouldBe` Left (ParseError ("native specification " <> fact <> " disagree" <> (if fact == "runtime dependencies" then "" else "s") <> " with source metadata"))
+        -- rubygems.org writes an empty field for a requirement its index lost.
+        let unstated = row{grRequiredRubyGems = ">= 0" :| []}
+        checkGemSpecification coordinate unstated specification `shouldSatisfy` isLeft
+        checkGemSpecification coordinate unstated{grExtras = Map.singleton "rubygems" ""} specification `shouldBe` Right specification
     it "accepts historical native layouts observed through Ruby's reference loader" $ do
         manifest <- readFileBS "test/fixtures/rubygems/legacy.json" >>= expectRight . eitherDecodeStrict'
         layouts <- case manifest of
@@ -93,6 +98,33 @@ nativeSpec = describe "native compact specifications" $ do
             , (specificationOf ("[\x06I\x22\x06x\x06" <> symbol "E" <> "o" <> symbol "Evil" <> "\x00"), "unsupported Marshal object class")
             ]
         $ \(bytes, reason) -> decodeGemSpecification defaultLimits bytes `shouldBe` Left (ParseError reason)
+    it "refuses a dependency whose oldest requirement field holds a value, which Ruby reads first" $ do
+        layout <- BSL.toStrict . Zlib.decompress . BSL.fromStrict <$> readFileBS "test/fixtures/rubygems/legacy/spec-untyped-dependency.gemspec.rz"
+        let oldest = "@version_requirement"
+            (kept, held) = BS.breakSubstring (oldest <> "0") layout
+            stated = kept <> oldest <> "T" <> BS.drop (BS.length oldest + 1) held
+        decodeGemSpecification defaultLimits layout `shouldSatisfy` isRight
+        decodeGemSpecification defaultLimits stated `shouldBe` Left (ParseError "unsupported Gem::Dependency field")
+    it "refuses a field that holds another type than any RubyGems release wrote" $ do
+        layout <- BSL.toStrict . Zlib.decompress . BSL.fromStrict <$> readFileBS "test/fixtures/rubygems/quick/Marshal.4.8/ecluse-fixture-root-1.0.0.gemspec.rz"
+        fields <-
+            expectRight (decodeMarshal defaultLimits layout) >>= \outer -> case stripInstanceVariables outer of
+                MUserDefined _ body ->
+                    expectRight (decodeMarshal defaultLimits body) >>= \case
+                        MArray fields -> pure fields
+                        _ -> fail "the specification is not an array"
+                _ -> fail "the fixture is not a specification"
+        let holding held index = encodeMarshal (MUserDefined "Gem::Specification" (encodeMarshal (MArray [if at == index then held else field | (at, field) <- zip [0 :: Int ..] fields])))
+            decoded held index = decodeGemSpecification defaultLimits (holding held index)
+            (rubygems, dependencies, rubyforge, email, authors, documentation) = (7, 9, 10, 11, 12, 15)
+        for_ [rubygems, rubyforge, email, authors, documentation] $ \index -> decoded MNil index `shouldSatisfy` isRight
+        specificationRequiredRubyGems <$> decoded MNil rubygems `shouldBe` Right (">= 0" :| [])
+        for_ [email, authors] $ \index -> decoded (MArray [nativeString "a", MNil]) index `shouldSatisfy` isRight
+        decoded (MInteger 1) documentation `shouldBe` Left (ParseError "invalid specification documentation flag")
+        for_ [rubyforge, email] $ \index -> decoded (MInteger 1) index `shouldBe` Left (ParseError "expected Marshal string")
+        for_ [email, authors] $ \index -> decoded (MArray [MInteger 1]) index `shouldBe` Left (ParseError "expected Marshal string")
+        decoded (MInteger 1) rubygems `shouldSatisfy` isLeft
+        decoded (MArray [MObject "Gem::Dependency" [("@evil", MNil)]]) dependencies `shouldBe` Left (ParseError "unsupported Gem::Dependency field")
     it "rejects trailing compressed or Marshal bytes and checks body/depth bounds" $ do
         bytes <- readFileBS "test/fixtures/rubygems/quick/Marshal.4.8/ecluse-fixture-root-1.0.0.gemspec.rz"
         for_ [bytes <> "junk", BS.take (BS.length bytes - 1) bytes, BSL.toStrict (Zlib.compress "\x04\x08\x30")] $ \malformed -> do

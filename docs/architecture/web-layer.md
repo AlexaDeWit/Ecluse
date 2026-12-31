@@ -113,6 +113,9 @@ These streamed bodies use constant memory regardless of artifact size. Only the 
 progress floor (`limits.progressWindow`, `limits.minProgressBytes`), so a slow client never trips it.
 An upstream that falls below it aborts the stream, and the client sees an incomplete download.
 
+A download's first bytes go out at once. After them, Écluse gathers about 32 KiB before each send, so
+the bytes of a slow upstream can wait for the ones that follow them.
+
 Five deadlines bound a request and its upstream exchanges: the 60-second request timeout, the
 300-second download timeout, the serve-path cap 10 seconds under the request timeout, the progress
 floor, and a fixed 30-second wait for a connection and then the response headers. As in http-client,
@@ -329,9 +332,9 @@ The public and private connection pools take independent settings. The private p
 share, because a trusted tarball hit streams outside admission, which makes its demand the
 steady-state inbound hit fan-out.
 
-When an exchange other than the artifact stream gets a reply outside 2xx and leaves its body unread,
-Écluse reads about 16 KiB more for about a second, outside the progress floor, so the connection
-can return to its pool. Past either bound, Écluse closes the connection, and the status stands.
+When an exchange gets a reply outside 2xx and leaves its body unread, Écluse reads about 16 KiB more
+for about a second, outside the progress floor, so the connection can return to its pool. Past
+either bound, Écluse closes the connection, and the status stands.
 
 ## Error model
 

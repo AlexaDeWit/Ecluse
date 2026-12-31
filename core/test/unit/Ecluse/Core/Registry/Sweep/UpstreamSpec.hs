@@ -15,11 +15,11 @@ import UnliftIO.Exception (throwIO, tryAny)
 
 import Ecluse.Core.Ecosystem (Ecosystem (RubyGems))
 import Ecluse.Core.Fault (RetryAfter (RetryAfter))
-import Ecluse.Core.Package (Availability (Available, Yanked), InvalidEntryKind (InvalidVersionManifest), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName, mkInvalidEntry, mkPackageName, pkgEcosystem, renderPackageName)
+import Ecluse.Core.Package (Availability (Available, Yanked), InvalidEntryKind (InvalidVersionManifest, UnsupportedArtifact), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName, mkInvalidEntry, mkPackageName, pkgEcosystem, renderPackageName)
 import Ecluse.Core.Registry (FetchFault (FetchCooldown))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwSettled, uwUnread, uwVisits), YankList, documentEvidence, readsUpstreamAvailability, recheckedEvery, refusalWaitPerWalk, unanswered, upstreamAvailability, upstreamFacts, yankListEvidence)
-import Ecluse.Core.Rules.Types (DenyIfCveParams (DenyIfCveParams), Fact (Known, Unread), FailureAlignment (FailDeny), Rule (DenyByIdentity, DenyIfCve, DenyIfDeprecated, DenyIfYanked))
+import Ecluse.Core.Registry.Sweep.Upstream (UpstreamEvidence (UpstreamEvidence, ueOpen), UpstreamFacts (..), UpstreamWalk (uwCompleted, uwOutpaces, uwRead, uwSettled, uwUnread, uwVisits), YankList, documentEvidence, recheckedEvery, refusalWaitPerWalk, unanswered, upstreamAvailability, upstreamFacts, yankListEvidence)
+import Ecluse.Core.Rules.Types (Fact (Known, Unread))
 import Ecluse.Core.Version (mkVersion)
 import Ecluse.Test.Package (leftPadName, npmVersion, sampleManifest, unscopedNpm)
 import Ecluse.Test.Support (TestContractEscape (TestContractEscape))
@@ -61,14 +61,6 @@ spec = do
     refusalSpec
     yankListSpec
     recheckSpec
-
-    describe "readsUpstreamAvailability" $ do
-        it "opens the public read for either availability deny" $ do
-            readsUpstreamAvailability [DenyByIdentity "left-pad", DenyIfYanked] `shouldBe` True
-            readsUpstreamAvailability [DenyIfDeprecated] `shouldBe` True
-
-        it "opens nothing for any other rule" $
-            readsUpstreamAvailability [DenyByIdentity "left-pad", DenyIfCve (DenyIfCveParams 7.0 FailDeny)] `shouldBe` False
   where
     yankedManifest =
         let manifest = sampleManifest leftPadName [npmVersion "1.0.0"]
@@ -163,6 +155,13 @@ yankListSpec = describe "a registry's own list of yanks" $ do
         (walk, _) <- opened [Right yanks] [Right damaged]
         facts <- uwRead walk rake
         upstreamAvailability facts (mkVersion RubyGems "13.0.5") `shouldBe` Unread
+
+    it "confirms the yanks beside an unsupported artifact, but not of the version that artifact offers" $ do
+        let supported = sampleManifest rake [mkVersion RubyGems "13.0.6"]
+            partly = supported{manifestInfo = (manifestInfo supported){infoInvalidEntries = [mkInvalidEntry UnsupportedArtifact "13.0.4" Null "unsupported platform"]}}
+        (walk, _) <- opened [Right (Map.singleton rake (fromList ["13.0.4", "13.0.5"]))] [Right partly]
+        facts <- uwRead walk rake
+        map (upstreamAvailability facts . mkVersion RubyGems) ["13.0.4", "13.0.5", "13.0.6"] `shouldBe` [Unread, Known Yanked, Unread]
 
     for_ [Left MetadataAbsent, Left (MetadataHttpFailure 503 Nothing)] $ \failure ->
         it ("confirms no yank when the document answers " <> show (void failure)) $ do

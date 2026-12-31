@@ -159,6 +159,7 @@ loadKnobsFromEnv = do
             <*> setting "BENCH_LOAD_PROXY_ALLOC_AREA_MIB" count
             <*> (fromMaybe [] <$> setting "BENCH_LOAD_PROXY_RTS" (checkRtsFlags . words))
             <*> setting "BENCH_LOAD_PROXY_EVENTLOG_DIR" (Right . toString)
+            <*> (fromMaybe False <$> setting "BENCH_LOAD_PROXY_METADATA_GZIP" switch)
     pure
         LoadKnobs
             { lkConcurrency = max 1 concurrency
@@ -183,6 +184,10 @@ loadKnobsFromEnv = do
         lookupEnv name >>= \case
             Just raw | not (T.null (T.strip (toText raw))) -> either (\problem -> benchFail (toText name <> ": " <> problem)) (pure . Just) (parse (T.strip (toText raw)))
             _ -> pure Nothing
+    switch = \case
+        "true" -> Right True
+        "false" -> Right False
+        raw -> Left ("expected true or false, not " <> show raw)
     count raw = maybeToRight ("expected a positive whole number, not " <> show raw) (positive raw)
 
 -- | The operating point of a run with these knobs, scenarios ('Nothing' is all of them), and pattern overrides.

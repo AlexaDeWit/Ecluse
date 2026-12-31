@@ -83,7 +83,7 @@ import Ecluse.Core.Rules (
     AdvisoryDatabase (AdvisoryDatabase, NoAdvisoryDatabase),
     AdvisoryGeneration (..),
     PackageRead (..),
-    PreparedRule (PreparedRule, prepEval, prepName, prepPrecedence),
+    PreparedRule (PreparedRule, prepDecidesOnAvailability, prepEval, prepName, prepPrecedence),
     Resilience,
     RuleDeps (..),
     RuleEval (PerPackage, PerVersion),
@@ -199,6 +199,7 @@ constRule ruleName verdict =
     PreparedRule
         { prepName = ruleName
         , prepPrecedence = 0
+        , prepDecidesOnAvailability = False
         , prepEval = PerVersion (\_ _ -> pure verdict)
         }
 
@@ -208,6 +209,7 @@ packageRule ruleName prec alignment resilience effect verdict =
     PreparedRule
         { prepName = ruleName
         , prepPrecedence = prec
+        , prepDecidesOnAvailability = False
         , prepEval =
             PerPackage
                 PackageRead

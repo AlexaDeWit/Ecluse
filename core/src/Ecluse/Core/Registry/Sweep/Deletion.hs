@@ -71,7 +71,7 @@ deleteLocation run report (store, initial) = case ssExecute store of
         selected <- runSelect run True (atStore run store) initial
         let checks = DeleteGuard (checkBatch run store) (retryDelete run store)
         offered <- withinAllowance run store (map selVersion selected)
-        outcomes <- dlDeleteVersions deletion checks (runName run) offered
+        outcomes <- dlDeleteVersions deletion checks (runName run) (filter ((`elem` offered) . storedVersion) initial)
         traverse_ (report (labelled run store)) outcomes
         confirm run store (mapMaybe confirmationVersion outcomes)
 

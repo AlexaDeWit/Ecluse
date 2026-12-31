@@ -281,13 +281,19 @@ requestCases store = do
                        )
 
     it "sends the versions to delete in their published spelling" $ do
-        let request = deleteRequest store babelCore [npmVersion "7.0.0", npmVersion "7.1.0"]
+        let request = deleteRequest store babelCore Nothing [npmVersion "7.0.0", npmVersion "7.1.0"]
         request ^. CAL.deletePackageVersions_versions `shouldBe` ["7.0.0", "7.1.0"]
         request ^. CAL.deletePackageVersions_package `shouldBe` "core"
         request ^. CAL.deletePackageVersions_namespace `shouldBe` Just "babel"
         request ^. CAL.deletePackageVersions_expectedStatus `shouldBe` Just CA.PackageVersionStatus_Published
         request ^. CAL.deletePackageVersions_repository `shouldBe` casRepository store
         request ^. CAL.deletePackageVersions_domainOwner `shouldBe` Just (casDomainOwner store)
+
+    it "conditions a delete on the status the listing gave" $
+        for_ [CA.PackageVersionStatus_Published, CA.PackageVersionStatus_Unlisted] $ \status ->
+            deleteRequest store babelCore (Just (CA.fromPackageVersionStatus status)) [npmVersion "7.0.0"]
+                ^. CAL.deletePackageVersions_expectedStatus
+                `shouldBe` Just status
 
     it "describes and tags the repository the coordinates name" $ do
         describeRepositoryRequest store ^. CAL.describeRepository_repository `shouldBe` "mirror"
@@ -344,7 +350,7 @@ nativeRequestCases ecosystem format version store = do
         request ^. CAL.listPackageVersions_namespace `shouldBe` Nothing
         request ^. CAL.listPackageVersions_nextToken `shouldBe` Just "versions-2"
     it "physically deletes exact raw versions under the native format" $ do
-        let request = deleteRequest store name [mkVersion ecosystem version]
+        let request = deleteRequest store name (Just "Published") [mkVersion ecosystem version]
         request ^. CAL.deletePackageVersions_format `shouldBe` nativeFormat
         request ^. CAL.deletePackageVersions_package `shouldBe` "Published_Name"
         request ^. CAL.deletePackageVersions_namespace `shouldBe` Nothing

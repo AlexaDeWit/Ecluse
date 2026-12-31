@@ -17,7 +17,8 @@ import Ecluse.Core.Package.InvalidEntry (
         InvalidIndexFile,
         InvalidPublishTime,
         InvalidVersionListing,
-        InvalidVersionManifest
+        InvalidVersionManifest,
+        UnsupportedArtifact
     ),
     dropCountsByKind,
     mkInvalidEntry,
@@ -90,6 +91,7 @@ bucketingSpec = describe "dropCountsByKind" $ do
                 , InvalidPublishTime
                 , InvalidIndexFile
                 , InvalidVersionListing
+                , UnsupportedArtifact
                 ]
          in length (ordNub (map renderInvalidEntryKind kinds)) `shouldBe` length kinds
 

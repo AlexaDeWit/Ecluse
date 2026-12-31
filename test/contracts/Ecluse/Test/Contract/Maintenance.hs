@@ -18,7 +18,7 @@ import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry.Maintenance (CompletionNotion, ConsentVerdict, DeleteCeiling, RefillPosture, StoreClass, StoreFacts (..), StoreMaintenance (..), StoredVersion, VersionOutcome (VersionRemoved), collectPages)
 import Ecluse.Core.Registry.Maintenance.NameSpace (NameAlphabet, wholeNameSpace)
 import Ecluse.Core.Version (Version)
-import Ecluse.Test.Maintenance (testDeleteGuard)
+import Ecluse.Test.Maintenance (deleteServed)
 
 -- | Expectations come from the supported backend contract, never the handle under test.
 data MaintenanceProfile = MaintenanceProfile
@@ -62,5 +62,5 @@ maintenanceInventoryContract contractGroup names versions = describe "maintenanc
 maintenanceDeletionContract :: Text -> PackageName -> [Version] -> SpecWith StoreMaintenance
 maintenanceDeletionContract contractGroup package versions = describe "maintenance deletion contract" $
     it (caseLabel (contractGroup <> "/removed") "reports removal for every exact submitted version") $ \store ->
-        deleteVersions store testDeleteGuard package versions
+        deleteServed store package versions
             `shouldReturn` [(version, VersionRemoved) | version <- versions]

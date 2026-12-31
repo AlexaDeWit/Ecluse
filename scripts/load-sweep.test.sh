@@ -20,7 +20,7 @@ case "$1" in
       "$2" "$BENCH_LOAD_POD" "$BENCH_LOAD_PROXY_CPUS" "$BENCH_LOAD_PROXY_CORES" "$BENCH_LOAD_PROXY_MAX_HEAP_BYTES" \
       "$BENCH_LOAD_PROXY_ALLOC_AREA_MIB" "$BENCH_LOAD_SERVE_MAX_IN_FLIGHT" "$BENCH_LOAD_PROBE_RTT" \
       "$BENCH_LOAD_UPSTREAM_LATENCY_MS" "$BENCH_LOAD_PASSES" "$BENCH_LOAD_SCENARIOS" "${GITHUB_STEP_SUMMARY:-unset}" >> "$TEST_TRACE"
-    printf 'runtime %s rts=%s eventlog=%s\n' "$2" "$BENCH_LOAD_PROXY_RTS" "${BENCH_LOAD_PROXY_EVENTLOG_DIR:-unset}" >> "$TEST_TRACE.runtime"
+    printf 'runtime %s rts=%s gzip=%s eventlog=%s\n' "$2" "$BENCH_LOAD_PROXY_RTS" "$BENCH_LOAD_PROXY_METADATA_GZIP" "${BENCH_LOAD_PROXY_EVENTLOG_DIR:-unset}" >> "$TEST_TRACE.runtime"
     if [ -n "${BENCH_LOAD_PROXY_EVENTLOG_DIR:-}" ]; then printf 'log\n' > "$BENCH_LOAD_PROXY_EVENTLOG_DIR/npm_merge-cold-loaded-1.eventlog"; fi
     printf 'report of %s\n' "$BENCH_LOAD_POD" > bench-load-results.md
     printf '{}\n' > load-observations.json
@@ -122,12 +122,12 @@ check 'narrows every arm to the scenarios a dispatch names' 'scenarios=npm/herd'
   "$(: > "$work/trace"; BENCH_LOAD_SCENARIOS=npm/herd sweep run capability-1634 A1 > /dev/null 2>&1; grep -o 'scenarios=[^ ]*' "$work/trace" | sort -u)"
 
 : > "$work/trace.runtime"
-runtime_out="$(sweep run runtime-test A1 2>&1)"
-check 'passes an arm its RTS flags and an eventlog directory only when it asks for one' \
-  "runtime PERF_ARTIFACT_DIR=sweep-results/A1/1-anchor/receipt rts= eventlog=unset
-runtime PERF_ARTIFACT_DIR=sweep-results/A1/2-switch/receipt rts=-V0.002 -C0.002 eventlog=unset
-runtime PERF_ARTIFACT_DIR=sweep-results/A1/3-events/receipt rts= eventlog=$work/repo/sweep-results/A1/3-events/eventlogs
-runtime PERF_ARTIFACT_DIR=sweep-results/A1/4-anchor/receipt rts= eventlog=unset" \
+runtime_out="$(BENCH_LOAD_PROXY_METADATA_GZIP=true sweep run runtime-test A1 2>&1)"
+check 'passes an arm its RTS flags and an eventlog directory only when it asks for one, and no gzip choice of the dispatch' \
+  "runtime PERF_ARTIFACT_DIR=sweep-results/A1/1-anchor/receipt rts= gzip= eventlog=unset
+runtime PERF_ARTIFACT_DIR=sweep-results/A1/2-switch/receipt rts=-V0.002 -C0.002 gzip= eventlog=unset
+runtime PERF_ARTIFACT_DIR=sweep-results/A1/3-events/receipt rts= gzip= eventlog=$work/repo/sweep-results/A1/3-events/eventlogs
+runtime PERF_ARTIFACT_DIR=sweep-results/A1/4-anchor/receipt rts= gzip= eventlog=unset" \
   "$(cat "$work/trace.runtime")"
 check 'summarises the eventlogs beside the arm report and in the job log' 'summary of npm_merge-cold-loaded-1.eventlog' \
   "$(cat "$work/repo/sweep-results/A1/3-events/eventlog-summary.md")"

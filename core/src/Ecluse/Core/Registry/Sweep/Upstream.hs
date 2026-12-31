@@ -23,22 +23,19 @@ module Ecluse.Core.Registry.Sweep.Upstream (
     upstreamFacts,
     upstreamAvailability,
     unanswered,
-
-    -- * The rules that read it
-    readsUpstreamAvailability,
-    availabilityRuleNames,
 ) where
 
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 
 import Ecluse.Core.Fault (RetryAfter (RetryAfter), renderTransportFault)
 import Ecluse.Core.Fault.RetryAfter (upstreamRetryCap)
-import Ecluse.Core.Package (Availability (Yanked), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName)
+import Ecluse.Core.Package (Availability (Yanked), InvalidEntry (invalidKey, invalidKind), InvalidEntryKind (UnsupportedArtifact), PackageDetails (pkgAvailability), PackageInfo (infoInvalidEntries, infoVersions), PackageName)
 import Ecluse.Core.Registry (FetchFault (FetchBoundExceeded, FetchCooldown, FetchCredential, FetchTransport, FetchUrlUnformable))
 import Ecluse.Core.Registry.Metadata (Manifest (manifestInfo), MetadataError (..))
-import Ecluse.Core.Rules.Types (Fact (Known, Unread), Rule (DenyIfDeprecated, DenyIfYanked), ruleName)
+import Ecluse.Core.Rules.Types (Fact (Known, Unread))
 import Ecluse.Core.Server.Metadata (selectVersion)
 import Ecluse.Core.Version (Version, renderVersion)
 
@@ -174,15 +171,17 @@ yankListEvidence wait readList readDocument = UpstreamEvidence $ do
             , uwSettled = const pass
             }
 
-{- A listed version is withdrawn once the package's current document offers none of its files. A
-document with an entry this build could not read may still offer one, so it confirms nothing. -}
+{- A listed version is withdrawn once the package's current document offers none of its files, an
+unsupported one included. A document with an entry this build could not read may still offer one,
+so it confirms nothing. -}
 confirmYanks :: Set Text -> Either MetadataError Manifest -> UpstreamFacts
 confirmYanks listed = \case
     Right manifest
-        | null (infoInvalidEntries info) -> UpstreamYanked (Set.difference listed (Map.keysSet (infoVersions info)))
+        | null unread -> UpstreamYanked (listed `Set.difference` Map.keysSet (infoVersions info) `Set.difference` Set.fromList (map invalidKey unsupported))
         | otherwise -> UpstreamUnread "the public document holds an entry this build cannot read, so it confirms no yank"
       where
         info = manifestInfo manifest
+        (unsupported, unread) = partition ((== UnsupportedArtifact) . invalidKind) (infoInvalidEntries info)
     Left MetadataAbsent -> UpstreamAbsent
     Left failure -> UpstreamUnread (describeFailure failure)
 
@@ -232,14 +231,6 @@ answeredFacts facts = \case
 
 stoppedAsking :: Text
 stoppedAsking = "the public registry kept refusing, so this cycle asks it nothing further"
-
--- | Whether a mount's revocation rules decide on availability, which only the public registry keeps current.
-readsUpstreamAvailability :: [Rule] -> Bool
-readsUpstreamAvailability = any ((`elem` availabilityRuleNames) . ruleName)
-
--- | The names the two availability denies prepare under, so a sweep can set them aside for one version.
-availabilityRuleNames :: [Text]
-availabilityRuleNames = map ruleName [DenyIfYanked, DenyIfDeprecated]
 
 -- | What the public registry said about one package this cycle.
 data UpstreamFacts

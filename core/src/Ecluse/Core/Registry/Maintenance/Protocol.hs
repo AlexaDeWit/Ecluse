@@ -51,11 +51,11 @@ import Ecluse.Core.Registry.Maintenance (
     StoreManifestRead,
     StoreObservation (..),
     StoreRefusal,
-    StoredVersion (StoredVersion, storedPresence, storedRevision, storedVersion),
+    StoredVersion (StoredVersion, storedPresence, storedRevision, storedStatus, storedVersion),
     VersionOutcome (VersionRefused, VersionRemoved),
     VersionPresence (VersionServed),
-    chunksOfCeiling,
     deleteAll,
+    deleteBatches,
     maintenanceOf,
     protocolFault,
     statusFault,
@@ -219,11 +219,11 @@ listVersionsWith store name walk =
     origin = prOrigin store
     codec = prCodec store
     fetch request = first storeFaultOfFetch <$> fetchVersionList (ocClient origin) (ocLimits origin) (walk (ocLimits origin)) request
-    stored version = StoredVersion{storedVersion = version, storedPresence = VersionServed, storedRevision = Nothing}
+    stored version = StoredVersion{storedVersion = version, storedPresence = VersionServed, storedRevision = Nothing, storedStatus = Nothing}
 
-deleteStoredVersions :: ProtocolStore -> DeleteGuard -> PackageName -> [Version] -> IO [(Version, VersionOutcome)]
+deleteStoredVersions :: ProtocolStore -> DeleteGuard -> PackageName -> [StoredVersion] -> IO [(Version, VersionOutcome)]
 deleteStoredVersions store checks name versions =
-    deleteAll checks (deleteChunk store name) (chunksOfCeiling deleteCeiling versions)
+    deleteAll checks (deleteChunk store name . map storedVersion) (deleteBatches deleteCeiling versions)
 
 {- One version at a time: re-read the document, form the protocol's request sequence over it,
 and send each in turn. A refusal is this version's alone, and a fault ends the whole run. -}
