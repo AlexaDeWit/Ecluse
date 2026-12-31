@@ -202,7 +202,7 @@ a feature you do not use. The Dredger's are in [its own guide](@/docs/dredger.md
 
 ### AWS grants for `ecluse pilot` {#aws-grants-pilot}
 
-`<prefix>` is the path in `advisories.url`, with its closing slash. Without a path, the condition is `*`.
+`{prefix}` is the path in `advisories.url`, with its closing slash. Without a path, the condition is `*`.
 
 {{ aws_grants(role="pilot") }}
 

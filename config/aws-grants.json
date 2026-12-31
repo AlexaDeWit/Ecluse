@@ -15,7 +15,7 @@
   },
   "when": {
     "deleting": "the run deletes, so a preview goes without it",
-    "fullWalk": "`dredger.fullWalk` is on",
+    "fullWalk": "`dredger.fullWalk` is on and the run deletes",
     "advisoryKey": "the advisory bucket uses SSE-KMS with a key of your own",
     "queueKey": "the mirror queue uses SSE-KMS with a key of your own"
   },
@@ -141,7 +141,7 @@
         "purpose": "Tell a missing database from a refused read",
         "condition": {
           "StringLike": {
-            "s3:prefix": "<prefix>*"
+            "s3:prefix": "{prefix}*"
           }
         }
       },

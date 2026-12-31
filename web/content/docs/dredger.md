@@ -480,7 +480,7 @@ and `result`, one of `examined`, `deleted`,
 Scope the Dredger to two repositories: the mount's `mirrorTarget`, which is the mirror repository below,
 and its `privateUpstream` cache, which is the private read repository. Write the ARNs of both into the
 policy, because a grant on one repository authorises nothing in the other. Token minting does not grant
-repository access by itself. The role needs these permissions:
+repository access by itself. With CodeArtifact, the role needs these permissions:
 
 {{ aws_grants(role="dredger") }}
 
@@ -488,7 +488,7 @@ On CodeArtifact, Dredger does not need publication permission. See the
 [action/resource reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_codeartifact.html)
 and [token requirements](https://docs.aws.amazon.com/codeartifact/latest/ug/tokens-authentication.html).
 
-Preview needs the listed token-mint and observation permissions independently for both approved
+Preview needs the listed token-mint and observation permissions independently for both
 repositories. Apply the read resource scopes to each repository and its packages. Preview needs
 neither `DeletePackageVersions` nor tag-write permissions on either target.
 

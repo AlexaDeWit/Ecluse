@@ -3,8 +3,8 @@
 # tables render from it. Every kind of AWS request the code builds must have a grant, and every
 # grant must belong to a request.
 #
-# It cannot tell which role sends a request, so a role that starts sending one that another role
-# already sends still needs a reviewer.
+# It cannot tell which role sends a request or which resource a request names, so a reviewer still
+# has to check both.
 set -euo pipefail
 
 grants=config/aws-grants.json
@@ -21,10 +21,13 @@ unseen=(
   codeartifact:ReadFromRepository codeartifact:PublishPackageVersion
   sts:GetServiceBearerToken kms:Decrypt kms:GenerateDataKey
 )
+# Without its condition, each of these grants more than the role needs.
+conditioned='["codeartifact:TagResource", "codeartifact:UntagResource", "s3:ListBucket",
+  "sts:GetServiceBearerToken"]'
 # Service types whose constructors look like a request's.
 not_requests=(CodeArtifact.Tag)
 
-shape="$(jq -r '
+shape="$(jq -r --argjson conditioned "$conditioned" '
   def known($map; $kind): if $map[.] then empty else "\($kind) \(.) is not defined" end;
   . as $file
   | (.roles | keys - ["dredger", "mirror", "pilot", "proxy"] | .[] | "unknown role \(.)"),
@@ -35,6 +38,10 @@ shape="$(jq -r '
             (if (.action // "") | test("^[a-z0-9]+:[A-Za-z0-9]+$") then empty else "\($at)not one named action" end),
             (if (.purpose // "") == "" then "\($at)no purpose" else empty end),
             (if (.resources // []) == [] then "\($at)no resource" else empty end),
+            (if has("condition") and ((.condition | type) != "object" or .condition == {})
+              then "\($at)the condition is not a filled object" else empty end),
+            (if (.action | IN($conditioned[])) and (has("condition") | not)
+              then "\($at)no condition" else empty end),
             ((.resources // [])[] | known($file.resources; "\($at)resource")),
             (if has("when") then .when | known($file.when; "\($at)when") else empty end)))
 ' "$grants")"
@@ -46,7 +53,7 @@ granted="$(jq -r '.roles[][].action' "$grants" | sort -u)"
 requests=""
 while IFS= read -r file; do
   while IFS= read -r line; do
-    if [[ ! "$line" =~ ^import\ +(qualified\ +)?Amazonka\.([A-Za-z0-9]+)[A-Za-z0-9.]*\ +(qualified\ +)?as\ +([A-Za-z0-9.]+)(\ +\(.*)?$ ]]; then
+    if [[ "$line" != *' qualified '* || ! "$line" =~ ^import\ +(qualified\ +)?Amazonka\.([A-Za-z0-9]+)[A-Za-z0-9.]*\ +(qualified\ +)?as\ +([A-Za-z0-9.]+)(\ +\(.*)?$ ]]; then
       complain "$file: import the service module qualified and with an alias, so this check can read it: $line"
       continue
     fi

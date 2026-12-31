@@ -477,9 +477,6 @@ tasks:
       - 'Taskfile.yml'
       - 'bench/corpus/**/*.json'
       - 'bench/load/sweeps/*.json'
-      - 'config/aws-grants.json'
-      - 'src/**/*.hs'
-      - 'runtime/src/**/*.hs'
       - 'flake.lock'
     cmds:
       # Every test script runs, so a new one cannot be left out of the gate.
