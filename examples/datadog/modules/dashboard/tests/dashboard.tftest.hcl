@@ -191,8 +191,7 @@ run "public_upstream_scope_rates_and_totals" {
       strcontains(output.metric_queries[id][0].query, "region:ca-central-1") &&
       strcontains(output.metric_queries[id][0].query, "$env") &&
       strcontains(output.metric_queries[id][0].query, "$service") &&
-      strcontains(output.metric_queries[id][0].query, "service:ecluse-proxy OR service:ecluse-worker") &&
-      !strcontains(output.metric_queries[id][0].query, "service:ecluse-dredger") &&
+      strcontains(output.metric_queries[id][0].query, "service:ecluse-dredger OR service:ecluse-proxy OR service:ecluse-worker") &&
       !strcontains(output.metric_queries[id][0].query, "service:ecluse-pilot") &&
       strcontains(output.metric_queries[id][0].query, "by {upstream_host}")
     ])

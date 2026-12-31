@@ -243,7 +243,7 @@ An unheld or missing status produces diagnostic-only evidence and keeps the nati
 |---|---|
 | npm read, mirror, and first-party publication | Supported. Keep public/private authority, exact package bytes, fresh-client parity, native installation observations, and origin evidence. |
 | PyPI read and advisory decisions | Supported. Keep Simple JSON, wheel and source distribution bytes, selected-read limits, exact remediation semantics, and client isolation. |
-| Shared multi-ecosystem proxy | Supported with one mount per ecosystem. Keep the npm, pip, and Cargo mixed-client scenario and mount-local policy, credentials, jobs, and URLs. |
+| Shared multi-ecosystem proxy | Supported with one mount per ecosystem. Keep the npm, pip, Cargo and Bundler mixed-client scenario and mount-local policy, credentials, jobs, and URLs. |
 | Memory queue with an in-process worker | Supported with destructive receive. Split roles over the memory queue remain boot refusals. |
 | SQS queue and S3 advisory transport | Supported with native lease, redelivery, and advisory transport checks. S3 advisory storage grants no package-store capability. |
 | PyPI publication and mirroring | Supported. Keep native multipart publication, every supported wheel and source distribution, and complete-version evidence from the target's own listing. |

@@ -135,7 +135,7 @@ Successful metadata filtering does not report every removed version through the 
 
 Public upstream panels show request rates and `429` response rates per host.
 The table sums attempts per host over the past 30 days, independent of the dashboard time selector.
-It includes public reads by the proxy and enabled mirror workers, with shared embedded services counted once.
+It includes public reads by the proxy and by enabled mirror workers and Dredgers. A service that runs two roles counts once.
 The environment, service selector, and fixed deployment scope still apply.
 Selecting one service narrows the total to that service.
 
@@ -150,7 +150,7 @@ New deployments, disabled telemetry, export gaps, and insufficient retention mak
 Missing data remains unknown.
 The mocked checks validate generated queries, not account ingestion or live query results.
 
-The older upstream latency and error charts describe metadata fetching.
+The upstream latency chart describes metadata fetching. The error chart covers metadata and file reads.
 A genuine upstream 404 contributes to the metadata error counter.
 Dredger records an examined count and a disposition for the same version.
 Keep those separate, and keep dry-run `would_delete` separate from `deleted`.

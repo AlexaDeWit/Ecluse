@@ -188,7 +188,7 @@ parsed key. The raw spelling remains available even when parsing cannot supply a
 `pkgName`, `pkgVersion`, `distTarball`, `ctxNow`.
 
 **6.4 Names read as domain language.** Constructors are verbs/phrases of intent (`AllowScope`,
-`DenyInstallTimeExecution`). Predicates read as assertions (`pkgHasInstallScripts`, `isAllow`).
+`DenyInstallTimeExecution`). Predicates read as assertions (`isAllow`).
 
 **6.5 Store bulk equality-only identifiers as `ShortText`, converting only at the boundary.** Some
 identifiers exist in bulk: every version of a packument, every dependency entry. Store one as
@@ -231,8 +231,8 @@ depend on the *specific* shape, or only on the existence of *some* instance?
   supported installation fields in a packed source representation. Serving uses that
   representation rather than reconstructing metadata solely from typed policy facts.
 
-Prefer designing the coupling away to testing a fragile derivation. [`docs/testing.md`](testing.md)
-→ "Coverage" lists which derived lines the coverage gate accepts as partials.
+Prefer designing the coupling away to testing a fragile derivation. A derived instance whose shape no
+contract depends on needs no test. The patch coverage floor leaves room for those lines.
 
 ---
 

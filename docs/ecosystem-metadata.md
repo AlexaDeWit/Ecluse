@@ -32,7 +32,7 @@ for the new ecosystem before you call its reads done.
 | A full read hands back a fully evaluated result | [Read evaluation](testing.md#read-evaluation) |
 | Retained heap per source byte stays within its regression limit | The retained-heap gate of the [residency tier](testing.md#residency-gate-ecluse-residency-gating) |
 | A read's peak and a listing's render fit what the memory gate charges | [Listing peaks](testing.md#listing-peaks) |
-| Time and allocation per request show on every pull request | The work-per-request benchmarks ([Benchmarks](testing.md#benchmarks-non-gating)) |
+| Time and allocation per request are measured before the hand-off | The work-per-request benchmarks ([Benchmarks](testing.md#benchmarks-non-gating)). Dispatch `bench.yml` on the branch |
 | Each capture's measured legs stay within their allocation budgets | The [allocation gate](testing.md#allocation-budgets-perf-allocation-gating) |
 
 ## The read, end to end
@@ -215,15 +215,15 @@ release would cost it a full read.
 - Skip a value unread where the reference reader skips it, so the walk keeps the reference's
   acceptance. npm's reference skips each other release, and json-stream's `objectWithKey` skips the
   rest of the `time` and `dist-tags` objects after the member it wants. So `npmWalk` skips them
-  too, and still counts each skipped release toward the version cap.
+  too, and reads no version count. The read's byte limit bounds the skipped releases.
 - Where a read skips more than its reference, state the rule in one place and hold it with a
   property of its own. A PyPI file names its release in its `filename` member, so `selectedFile`
   reads a file up to its first name and skips the rest once that name rejects the file. A member
   after that name is not decoded, so only the lexer can fail the read there, where PyPI's
   reference decodes every member of every file.
   [`ReaderSpec`](../core/test/unit/Ecluse/Core/Registry/PyPI/ReaderSpec.hs) holds the walk to the
-  reference's read of the same index with those members repaired. Each skipped file still counts
-  toward the version cap.
+  reference's read of the same index with those members repaired. A selected read counts only the files
+  it keeps toward the version cap.
 - `selectedFile` reads the members it keeps in `Keep` mode, so no file enters the intern table.
   `listedMember` gives each listed member the key its shape holds, so the files a selected read
   keeps share their keys without the table.
@@ -347,10 +347,11 @@ To calibrate them:
   probes can shape its captures. Its [newestShare](../test/support/Ecluse/Test/Corpus/Subset.hs)
   shares projection, newest-version selection, and decoding.
   Native callbacks retain object or array cuts and the fields tied to selected releases.
-  Give `Ecluse.Test.Corpus.Merge` the ecosystem's heavy-base text,
-  and explicit arms in its `keepVersions` and `weighDown`.
-- Derive the read-peak and output limits by the rule in [Listing peaks](testing.md#listing-peaks),
-  and add the captures to that section's tables.
+  Supply `ebKeepVersions` and `ebHeavyBase` in its
+  [EcosystemBench](../test/support/Ecluse/Test/EcosystemBench.hs).
+- Derive the read-peak and output limits by the rule in [Listing peaks](testing.md#listing-peaks), and
+  record each capture's figures, with the CI run they came from, in the
+  [Calibration module](../test/residency/Ecluse/Core/Server/MemoryModel/Calibration.hs).
 
 The existing figures come from CI's arm64 Build job. Calibrate a new ecosystem there too, so its
 figures compare with theirs. From then on, the residency tier fails when a change to the

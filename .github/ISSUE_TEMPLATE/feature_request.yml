@@ -1,6 +1,6 @@
 name: Feature request
 description: Suggest a capability or change to Écluse.
-labels: ["enhancement"]
+labels: ["feature"]
 body:
   - type: textarea
     id: problem
