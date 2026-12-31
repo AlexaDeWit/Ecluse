@@ -5,8 +5,9 @@
 #   trust-store <archive>     Fail unless SSL_CERT_FILE names a CA bundle in the image, the
 #                             configuration sets no SSL_CERT_DIR, and every bundle holds
 #                             plain certificates and no distrusted root.
-#   compare <first> <second>  Fail unless the two archives are the same bytes, and name
-#                             the archive members and the files that differ.
+#   compare <first> <second>  Report whether the two archives are the same bytes, and name
+#                             the archive members and the files that differ. A difference
+#                             warns and exits 0. An archive it cannot read exits 2.
 #   configuration <archive>   Print the digest of the image configuration.
 # Exit 1 on a failed check, 2 on a usage error or an unreadable archive. Needs GNU tar, and
 # jq and openssl for trust-store.
@@ -215,8 +216,10 @@ differ() {
   return "$status"
 }
 
+# A difference is a warning, because GHC 9.10 does not promise the same object code twice. In CI
+# the report also goes to the run's summary.
 compare() {
-  local archive side first second found=0
+  local archive side first second name="${1##*/}" found=0
   for archive in "$1" "$2"; do
     if [ ! -r "$archive" ]; then
       echo "image-archive: cannot read $archive" >&2
@@ -231,7 +234,7 @@ compare() {
     echo "ok      the two builds gave the same archive"
     return 0
   fi
-  echo "FAILED  the two builds gave different archives (first build <, second build >)"
+  echo "DIFFER  the two builds gave different archives (first build <, second build >)"
 
   unpack "$1" "$work/first"
   unpack "$2" "$work/second"
@@ -243,14 +246,28 @@ compare() {
     contents "$work/$side" < "$work/$side.layers" > "$work/$side.contents"
   done
 
-  echo "Archive members that differ:"
-  differ "$work/first.members" "$work/second.members" || found=1
-  echo "Files that differ in those layers (sha256, bytes, path):"
-  differ "$work/first.contents" "$work/second.contents" || found=1
-  if [ "$found" = 0 ]; then
-    echo "None: the members and their files match, so the archives differ in their framing."
+  {
+    echo "Archive members that differ:"
+    differ "$work/first.members" "$work/second.members" || found=1
+    echo "Files that differ in those layers (sha256, bytes, path):"
+    differ "$work/first.contents" "$work/second.contents" || found=1
+    if [ "$found" = 0 ]; then
+      echo "None: the members and their files match, so the archives differ in their framing."
+    fi
+  } > "$work/report"
+  cat "$work/report"
+  echo "::warning title=Image comparison::Two builds of this commit gave different $name archives. The run summary names what differs."
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "### Two builds gave different \`$name\` archives"
+      echo
+      echo '```text'
+      echo "first   $first"
+      echo "second  $second"
+      cat "$work/report"
+      echo '```'
+    } >> "$GITHUB_STEP_SUMMARY"
   fi
-  return 1
 }
 
 # The configuration digest remains stable across classic and containerd image stores.

@@ -910,6 +910,8 @@ jobs:
       artifact-prefix: rebuild-
       sbom: false
 
+  # A difference is a warning on the run, because GHC 9.10 does not promise the same object code
+  # twice. The job stays in the gate, so a failed build or an unreadable archive still fails it.
   release-compare:
     name: Image comparison (${{ matrix.arch }})
     needs: [release-dry-run, release-rebuild]

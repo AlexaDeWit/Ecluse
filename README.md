@@ -116,7 +116,9 @@ A `…-sbom.sigstore.json` bundle needs `--predicate-type` as well. The two
 bundles: read those directly, and pass `--bundle` the matching `…-sbom.sigstore.json` to
 check the signature over one.
 
-Nix builds the image from pinned source, so you can also rebuild it yourself.
+Nix builds the image from pinned inputs, so you can also rebuild it yourself. Your image may not be
+identical to the published one, because GHC 9.10 does not guarantee deterministic output. Verify the
+attestation, not a matching hash.
 
 ```bash
 nix build github:AlexaDeWit/Ecluse/<ref>#dockerImage   # → ./result (a docker-archive)

@@ -59,7 +59,9 @@ else
   echo "ok      release-dry-run-assemble, release-dry-run-boot: not run, release-dry-run did not succeed"
 fi
 
-# A failed build also skips the comparison, so only the rebuild filter excuses a skip.
+# A difference between the two images passes this job with a warning, so a failure here means
+# that the comparison did not run to its end. A failed build also skips the comparison, so only
+# the rebuild filter excuses a skip.
 require release-compare "${RELEASE_COMPARE:-missing}" rebuild
 
 exit "$verdict"

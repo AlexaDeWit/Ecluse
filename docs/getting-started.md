@@ -18,7 +18,7 @@ Run `task --list` for the targets. The underlying commands live in
 **Before you push,** run `task check` clean. What it runs, what `task gate` adds, and what only
 CI runs are in [Testing Strategy](testing.md).
 
-### Reproducible build and checks (Nix)
+### Pinned build and checks (Nix)
 
 `task build` / `task test` wrap `cabal` for the incremental inner loop. For a hermetic build from the
 exact Nix-store closure (GHC and C libraries from `flake.lock`), use the Nix outputs:

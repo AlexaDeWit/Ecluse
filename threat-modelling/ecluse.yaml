@@ -2139,8 +2139,8 @@ mitigations:
     threats:
       - 0ec10e5e-0000-4000-8000-000000000101
   - id: mit-attested-image
-    title: Attested, reproducible runtime image
-    prose: A garbage-collected runtime cannot erase a token from the heap promptly, so the compensating control is the hardening of Écluse's own runtime and supply chain. The release builds a reproducible image with build provenance and SBOM attestations. grype and osv-scanner scan the image closure and report findings to code scanning for triage. The scans report and do not gate a change.
+    title: Attested runtime image built from pinned inputs
+    prose: A garbage-collected runtime cannot erase a token from the heap promptly, so the compensating control is the hardening of Écluse's own runtime and supply chain. The release builds the image from pinned inputs and signs build provenance and SBOM attestations, which name the commit and the workflow that built it. GHC 9.10 does not guarantee that a rebuild is identical, so an operator verifies the attestation and does not compare a rebuild's hash. grype and osv-scanner scan the image closure and report findings to code scanning for triage. The scans report and do not gate a change.
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-000000000101
