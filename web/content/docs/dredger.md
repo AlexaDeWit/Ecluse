@@ -477,25 +477,13 @@ and `result`, one of `examined`, `deleted`,
 
 ## Permissions
 
-Scope the Dredger independently to its configured mirror and private cache. Token minting does not grant repository access by
-itself. An **approved target** below is one of two repositories: the mount's `mirrorTarget` and its
-`privateUpstream` cache. Write both sets of ARNs into the policy, because a grant on one repository
-authorises nothing in the other. The CodeArtifact role needs these permissions for a default
-candidate cycle:
+Scope the Dredger to two repositories: the mount's `mirrorTarget`, which is the mirror repository below,
+and its `privateUpstream` cache, which is the private read repository. Write the ARNs of both into the
+policy, because a grant on one repository authorises nothing in the other. Token minting does not grant
+repository access by itself. The role needs these permissions:
 
-| Action | Resource scope | Purpose |
-|---|---|---|
-| `codeartifact:GetAuthorizationToken` | Domain ARN | Mint the repository token |
-| `sts:GetServiceBearerToken` | `*` in the role's identity policy, restricted by `sts:AWSServiceName = codeartifact.amazonaws.com` | Permit token minting |
-| `codeartifact:ListPackages` | Each approved repository ARN | Enumerate package names |
-| `codeartifact:ListPackageVersions` | Package ARNs within each approved target | Enumerate versions |
-| `codeartifact:DescribeRepository` | Each approved repository ARN, and every repository in the private upstream's chain | Read store classification, and what the private upstream aggregates |
-| `codeartifact:ListTagsForResource` | Each approved repository ARN | Read consent and cursor tags |
-| `codeartifact:ReadFromRepository` | Each approved repository ARN | Read package metadata for rule evaluation |
-| `codeartifact:DeletePackageVersions` | Package ARNs within each approved target | Delete selected versions |
+{{ aws_grants(role="dredger") }}
 
-The mirror worker needs the same token-mint permissions, repository reads for its presence probe, and
-`codeartifact:PublishPackageVersion` on package ARNs. It does not need Dredger's deletion grant.
 On CodeArtifact, Dredger does not need publication permission. See the
 [action/resource reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_codeartifact.html)
 and [token requirements](https://docs.aws.amazon.com/codeartifact/latest/ug/tokens-authentication.html).
@@ -504,19 +492,9 @@ Preview needs the listed token-mint and observation permissions independently fo
 repositories. Apply the read resource scopes to each repository and its packages. Preview needs
 neither `DeletePackageVersions` nor tag-write permissions on either target.
 
-The full walk also needs cursor-write permissions when both targets share the mirror's bucket alphabet:
-
-- `codeartifact:TagResource` and `codeartifact:UntagResource` on the mirror repository ARN,
-  conditioned on the key family the Dredger writes:
-
-```json
-"Condition": {
-  "Null": { "aws:TagKeys": "false" },
-  "ForAllValues:StringLike": { "aws:TagKeys": "ecluse-dredger-cursor-*" }
-}
-```
-
-`ForAllValues` is required. `aws:TagKeys` is multivalued, and `ForAnyValue` would admit a request
+The full walk writes its cursor when both targets share the mirror's bucket alphabet. That is what the
+two tag grants are for, on the mirror repository alone. Their condition limits them to the key family
+the Dredger writes. `ForAllValues` is required. `aws:TagKeys` is multivalued, and `ForAnyValue` would admit a request
 that also carried the consent tag key. `TagResource` adds and updates the keys it names and
 replaces no others, so a marker write cannot disturb your consent tag. Granting neither action
 leaves the consent tag outside the Dredger's reach entirely.

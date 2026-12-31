@@ -178,22 +178,38 @@ The reasoning behind each choice, and the residual risks it accepts, is in the
 that can reach the node's metadata endpoint then runs as the node's role, without a warning. One that
 cannot refuses to boot when it needs an identity.
 
-Give every role its own identity, and grant each identity only its role's work. The Needs column
-holds on any backend, and the AWS column shows one way to grant it:
+Give every role its own identity, and grant each identity only its role's work. These needs hold on
+any backend:
 
-| Role | Needs | AWS example |
-|---|---|---|
-| `ecluse proxy --no-worker` | Send mirror jobs, read advisory artifacts, inspect the private upstream's repository chain | `sqs:SendMessage`, `sqs:GetQueueAttributes`, `s3:GetObject`, `codeartifact:DescribeRepository` on the private upstream repository and every repository in its upstream chain |
-| `ecluse mirror` | Consume mirror jobs, publish to the mirror store, read advisory artifacts | SQS receive, delete, change visibility, and get attributes. CodeArtifact token mint, reads, and publish on the mirror repository. `s3:GetObject` |
-| `ecluse pilot` | Read the published artifacts' metadata, and publish advisory artifacts | `s3:GetObject` and `s3:PutObject` on the advisory prefix, and `s3:ListBucket` limited to that prefix. With SSE-KMS, `kms:GenerateDataKey` on the bucket's key |
-| `ecluse dredger` | Read and delete in the mirror target and in the private cache, read advisory artifacts, inspect the private upstream's repository chain | CodeArtifact token mint, repository reads, and `codeartifact:DeletePackageVersions` on package ARNs in both repositories ([full list](@/docs/dredger.md#permissions)). `codeartifact:DescribeRepository` on both repositories and on every repository in the private upstream's chain. `s3:GetObject` |
+| Role | Needs |
+|---|---|
+| `ecluse proxy --no-worker` | Send mirror jobs, read advisory artifacts, inspect the private upstream's repository chain |
+| `ecluse mirror` | Consume mirror jobs, publish to the mirror store, read advisory artifacts |
+| `ecluse pilot` | Read the published artifacts' metadata, and publish advisory artifacts |
+| `ecluse dredger` | Read and delete in the mirror target and in the private cache, read advisory artifacts, inspect the private upstream's repository chain |
 
-When the advisory bucket uses SSE-KMS with a key of your own, each role that reads advisories also
-needs `kms:Decrypt` on that key. When the mirror queue uses one, the sender needs
-`kms:GenerateDataKey` and `kms:Decrypt` on it, and the consumer needs `kms:Decrypt`.
+On AWS, with CodeArtifact, SQS and S3, those needs become the grants below. The mirror repository is
+your `mirrorTarget`, and the private read repository is your `privateUpstream`. Leave out the grants for
+a feature you do not use. The Dredger's are in [its own guide](@/docs/dredger.md#permissions).
+
+### AWS grants for `ecluse proxy --no-worker` {#aws-grants-proxy}
+
+{{ aws_grants(role="proxy") }}
+
+### AWS grants for `ecluse mirror` {#aws-grants-mirror}
+
+{{ aws_grants(role="mirror") }}
+
+### AWS grants for `ecluse pilot` {#aws-grants-pilot}
+
+`<prefix>` is the path in `advisories.url`, with its closing slash. Without a path, the condition is `*`.
+
+{{ aws_grants(role="pilot") }}
+
+### What each identity holds {#identity-scope}
 
 `ecluse proxy` without `--no-worker` runs the mirror worker in the same process, so its identity
-needs the proxy row and the mirror row together. Split the proxy from the worker when the serving
+needs the proxy's grants and the mirror's together. Split the proxy from the worker when the serving
 fleet must hold no write access to the mirror store. The mirror worker publishes public-derived copies. The proxy relays first-party publication
 under the configured publisher credential. Within Écluse, Dredger holds deletion authority
 for the maintained mirror and private-cache repositories.

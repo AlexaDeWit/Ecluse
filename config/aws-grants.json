@@ -1,0 +1,243 @@
+{
+  "resources": {
+    "mirrorQueue": "The mirror queue",
+    "advisoryObjects": "Objects under the advisory prefix",
+    "advisoryBucket": "The advisory bucket",
+    "advisoryKey": "The advisory bucket's KMS key",
+    "queueKey": "The mirror queue's KMS key",
+    "domain": "The CodeArtifact domain",
+    "mirrorRepository": "The mirror repository",
+    "mirrorPackages": "Packages in the mirror repository",
+    "readRepository": "The private read repository",
+    "readPackages": "Packages in the private read repository",
+    "readUpstreams": "Every repository in the private read repository's upstream chain",
+    "any": "Any (`*`)"
+  },
+  "when": {
+    "deleting": "the run deletes, so a preview goes without it",
+    "fullWalk": "`dredger.fullWalk` is on",
+    "advisoryKey": "the advisory bucket uses SSE-KMS with a key of your own",
+    "queueKey": "the mirror queue uses SSE-KMS with a key of your own"
+  },
+  "roles": {
+    "proxy": [
+      {
+        "action": "sqs:SendMessage",
+        "resources": ["mirrorQueue"],
+        "purpose": "Send mirror jobs"
+      },
+      {
+        "action": "sqs:GetQueueAttributes",
+        "resources": ["mirrorQueue"],
+        "purpose": "Check for a dead-letter queue at boot"
+      },
+      {
+        "action": "codeartifact:DescribeRepository",
+        "resources": ["readRepository", "readUpstreams"],
+        "purpose": "Refuse a private upstream that reaches a public registry"
+      },
+      {
+        "action": "s3:GetObject",
+        "resources": ["advisoryObjects"],
+        "purpose": "Read the advisory databases"
+      },
+      {
+        "action": "kms:Decrypt",
+        "resources": ["advisoryKey"],
+        "purpose": "Read the advisory databases",
+        "when": "advisoryKey"
+      },
+      {
+        "action": "kms:GenerateDataKey",
+        "resources": ["queueKey"],
+        "purpose": "Send mirror jobs",
+        "when": "queueKey"
+      },
+      {
+        "action": "kms:Decrypt",
+        "resources": ["queueKey"],
+        "purpose": "Send mirror jobs",
+        "when": "queueKey"
+      }
+    ],
+    "mirror": [
+      {
+        "action": "sqs:ReceiveMessage",
+        "resources": ["mirrorQueue"],
+        "purpose": "Take mirror jobs"
+      },
+      {
+        "action": "sqs:DeleteMessage",
+        "resources": ["mirrorQueue"],
+        "purpose": "Acknowledge a finished job"
+      },
+      {
+        "action": "sqs:ChangeMessageVisibility",
+        "resources": ["mirrorQueue"],
+        "purpose": "Keep a job while it runs"
+      },
+      {
+        "action": "sqs:GetQueueAttributes",
+        "resources": ["mirrorQueue"],
+        "purpose": "Check for a dead-letter queue at boot"
+      },
+      {
+        "action": "codeartifact:GetAuthorizationToken",
+        "resources": ["domain"],
+        "purpose": "Mint the repository token"
+      },
+      {
+        "action": "sts:GetServiceBearerToken",
+        "resources": ["any"],
+        "purpose": "Permit token minting",
+        "condition": {
+          "StringEquals": {
+            "sts:AWSServiceName": "codeartifact.amazonaws.com"
+          }
+        }
+      },
+      {
+        "action": "codeartifact:ReadFromRepository",
+        "resources": ["mirrorRepository"],
+        "purpose": "Check which files the mirror already holds"
+      },
+      {
+        "action": "codeartifact:PublishPackageVersion",
+        "resources": ["mirrorPackages"],
+        "purpose": "Publish the copies"
+      },
+      {
+        "action": "s3:GetObject",
+        "resources": ["advisoryObjects"],
+        "purpose": "Read the advisory databases"
+      },
+      {
+        "action": "kms:Decrypt",
+        "resources": ["advisoryKey"],
+        "purpose": "Read the advisory databases",
+        "when": "advisoryKey"
+      },
+      {
+        "action": "kms:Decrypt",
+        "resources": ["queueKey"],
+        "purpose": "Take mirror jobs",
+        "when": "queueKey"
+      }
+    ],
+    "pilot": [
+      {
+        "action": "s3:GetObject",
+        "resources": ["advisoryObjects"],
+        "purpose": "Read the published databases' metadata"
+      },
+      {
+        "action": "s3:PutObject",
+        "resources": ["advisoryObjects"],
+        "purpose": "Publish the databases"
+      },
+      {
+        "action": "s3:ListBucket",
+        "resources": ["advisoryBucket"],
+        "purpose": "Tell a missing database from a refused read",
+        "condition": {
+          "StringLike": {
+            "s3:prefix": "<prefix>*"
+          }
+        }
+      },
+      {
+        "action": "kms:GenerateDataKey",
+        "resources": ["advisoryKey"],
+        "purpose": "Publish the databases",
+        "when": "advisoryKey"
+      }
+    ],
+    "dredger": [
+      {
+        "action": "codeartifact:GetAuthorizationToken",
+        "resources": ["domain"],
+        "purpose": "Mint the repository token"
+      },
+      {
+        "action": "sts:GetServiceBearerToken",
+        "resources": ["any"],
+        "purpose": "Permit token minting",
+        "condition": {
+          "StringEquals": {
+            "sts:AWSServiceName": "codeartifact.amazonaws.com"
+          }
+        }
+      },
+      {
+        "action": "codeartifact:ListPackages",
+        "resources": ["mirrorRepository", "readRepository"],
+        "purpose": "Enumerate package names"
+      },
+      {
+        "action": "codeartifact:ListPackageVersions",
+        "resources": ["mirrorPackages", "readPackages"],
+        "purpose": "Enumerate versions"
+      },
+      {
+        "action": "codeartifact:DescribeRepository",
+        "resources": ["mirrorRepository", "readRepository", "readUpstreams"],
+        "purpose": "Read store classification, and what the private upstream aggregates"
+      },
+      {
+        "action": "codeartifact:ListTagsForResource",
+        "resources": ["mirrorRepository", "readRepository"],
+        "purpose": "Read consent and cursor tags"
+      },
+      {
+        "action": "codeartifact:ReadFromRepository",
+        "resources": ["mirrorRepository", "readRepository"],
+        "purpose": "Read package metadata for rule evaluation"
+      },
+      {
+        "action": "s3:GetObject",
+        "resources": ["advisoryObjects"],
+        "purpose": "Read the advisory databases"
+      },
+      {
+        "action": "kms:Decrypt",
+        "resources": ["advisoryKey"],
+        "purpose": "Read the advisory databases",
+        "when": "advisoryKey"
+      },
+      {
+        "action": "codeartifact:DeletePackageVersions",
+        "resources": ["mirrorPackages", "readPackages"],
+        "purpose": "Delete selected versions",
+        "when": "deleting"
+      },
+      {
+        "action": "codeartifact:TagResource",
+        "resources": ["mirrorRepository"],
+        "purpose": "Record where a full walk stopped",
+        "condition": {
+          "Null": {
+            "aws:TagKeys": "false"
+          },
+          "ForAllValues:StringLike": {
+            "aws:TagKeys": "ecluse-dredger-cursor-*"
+          }
+        },
+        "when": "fullWalk"
+      },
+      {
+        "action": "codeartifact:UntagResource",
+        "resources": ["mirrorRepository"],
+        "purpose": "Clear that record when the walk ends",
+        "condition": {
+          "Null": {
+            "aws:TagKeys": "false"
+          },
+          "ForAllValues:StringLike": {
+            "aws:TagKeys": "ecluse-dredger-cursor-*"
+          }
+        },
+        "when": "fullWalk"
+      }
+    ]
+  }
+}

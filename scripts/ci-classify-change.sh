@@ -21,7 +21,7 @@ source_path="$source_path"'|^(\.hlint\.yaml|\.stan\.toml|fourmolu\.yaml|weeder\.
 # Taskfiles' top-level vars never run. publish-guard and registry-access run only on a release.
 # A new script runs the dry-run until it is listed here.
 tool_scripts=(
-  artifact-invalidate artifact-lock ci-gate-verdict ci-runner-policy coverage coverage-tix
+  artifact-invalidate artifact-lock aws-grants-check ci-gate-verdict ci-runner-policy coverage coverage-tix
   docker-image-config docker-prepull docs-open gen-bench-corpus gen-version-fixtures init-release
   load-cgroup load-sweep metadata-ticks new-worktree perf-baseline perf-calibrate process-capture process-group
   process-status prune-branches prune-caches publish-guard reap-hls-caches registry-access release-findings rm-worktree
