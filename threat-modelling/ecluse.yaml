@@ -64,7 +64,7 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000107
     appliesToModel: false
   - id: as-imds-hardening
-    prose: The operator requires IMDSv2 and sets the metadata response hop limit to 1 on hosts that run Écluse. This is defence in depth behind Écluse's own refusal to follow internal locations. A container on its own network that uses the instance profile needs a hop limit of 2. With IRSA or an ECS task role, the operator blocks the endpoint for the container, because Écluse asks it only when no other credential provider answers.
+    prose: The operator requires IMDSv2 and sets the metadata response hop limit to 1 on hosts that run Écluse. This is defence in depth behind Écluse's own refusal to follow internal locations. A container on its own network that uses the instance profile needs a hop limit of 2. With IRSA, EKS Pod Identity or an ECS task role, the operator blocks the endpoint for the container, because Écluse asks it only when no other credential provider answers.
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-000000000108
@@ -2780,7 +2780,7 @@ threats:
       category: elevation-of-privilege
     severity: medium
     status: mitigated
-    description: Token minting reaches a credential endpoint, which is STS with IRSA, 169.254.170.2 with an ECS task role, or the instance-metadata endpoint (169.254.169.254) with an instance profile. An SSRF that reached metadata could mint the worker's CodeArtifact credential.
+    description: Token minting reaches a credential endpoint, which is STS with IRSA, 169.254.170.23 or fd00:ec2::23 with EKS Pod Identity, 169.254.170.2 with an ECS task role, or the instance-metadata endpoint (169.254.169.254) with an instance profile. An SSRF that reached metadata could mint the worker's CodeArtifact credential.
     elements:
       - 0ec10e5e-0000-4000-8000-000000000020
       - 0ec10e5e-0000-4000-8000-000000000021

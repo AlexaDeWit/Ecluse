@@ -700,6 +700,7 @@ library ecluse-runtime
     Ecluse.Runtime.Aws.Env.Internal
     Ecluse.Runtime.Aws.Fault
     Ecluse.Runtime.Aws.Identity
+    Ecluse.Runtime.Aws.Identity.Container
     Ecluse.Runtime.Aws.S3
     Ecluse.Runtime.Aws.S3.Conditional
     Ecluse.Runtime.Credential.CodeArtifact
@@ -1688,6 +1689,7 @@ test-suite ecluse-runtime-unit
     Ecluse.Runtime.Aws.Env.InternalSpec
     Ecluse.Runtime.Aws.FaultSpec
     Ecluse.Runtime.Aws.IdentitySpec
+    Ecluse.Runtime.Aws.Identity.ContainerSpec
     Ecluse.Runtime.Aws.S3.ConditionalSpec
     Ecluse.Runtime.Pilot.ExportSpec
     Ecluse.Runtime.Credential.CodeArtifactSpec
