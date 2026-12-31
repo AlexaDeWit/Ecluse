@@ -23,7 +23,7 @@ docker run --rm --name ecluse-trial \
   -e ECLUSE_MOUNTS__NPM__ENABLED=true \
   -e ECLUSE_SERVER__PUBLIC_URL=http://127.0.0.1:8080 \
   -e ECLUSE_OBSERVABILITY__LOG_LEVEL=debug \
-  ghcr.io/alexadewit/ecluse:0.4.0 proxy
+  ghcr.io/alexadewit/ecluse:0.5.0 proxy
 ```
 
 Leave this terminal open. At the `debug` level it shows the metadata reads behind each request. The proxy listens only on your machine. It does not write to a package registry.
