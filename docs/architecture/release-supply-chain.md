@@ -79,7 +79,7 @@ published image is wrong. What shows where an image came from is its
 gate still fails when a build fails, or when the comparison cannot read an archive.
 
 The comparison can fail the gate on a difference again once Écluse builds with a GHC that has
-[`-fobject-determinism`](https://downloads.haskell.org/ghc/latest/docs/users_guide/using-optimisation.html#ghc-flag--fobject-determinism)
+[`-fobject-determinism`](https://downloads.haskell.org/ghc/latest/docs/users_guide/using-optimisation.html#ghc-flag-fobject-determinism)
 and the builds match. GHC 9.12 added that flag as an experiment that does not cover every kind of
 build, and the 9.14 user guide says that it guarantees deterministic objects.
 

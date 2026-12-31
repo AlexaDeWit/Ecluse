@@ -16,9 +16,9 @@ and run the roles your deployment needs.
 The image is built for `linux/amd64` and `linux/arm64`.
 
 Every release is built from pinned inputs and carries a signed attestation of the commit and the
-workflow that built it. Before you deploy, [verify that attestation](https://github.com/AlexaDeWit/Ecluse#verifying-the-image)
-and not a matching hash. A rebuild from the same inputs may not be identical, because GHC 9.10 does
-not guarantee deterministic output.
+workflow that built it. Before you deploy, [verify that attestation](https://github.com/AlexaDeWit/Ecluse#verifying-the-image).
+A rebuild from the same inputs may not be identical, because GHC 9.10 does not guarantee
+deterministic output, so do not expect its hash to match the release's.
 
 | Command | What it does | How to run it |
 |---|---|---|
