@@ -528,7 +528,7 @@ mounts:
         type: DenyExternalDependencies
         appliesTo: [admission]
       # Disable either here with <name>: { enabled: false }, not under shared rules.
-      # Or add an AllowByIdentity pin here with explicit precedence above 300.
+      # Or add an AllowByIdentity pin here with explicit precedence 300 or above.
       # Restate appliesTo: [admission, revocation] here to include Dredger deletion.
       # Optional deprecation deny, disabled unless added. No parameters. Default precedence: 300.
       # It also refuses deprecated whole packages and release lines. Empty notices are not deprecations.
@@ -648,7 +648,7 @@ mounts:
         type: DenyExternalDependencies
         appliesTo: [admission]
       # Disable it here with deny-external-dependencies: { enabled: false }, not under shared rules.
-      # Or add an AllowByIdentity pin here with explicit precedence above 300.
+      # Or add an AllowByIdentity pin here with explicit precedence 300 or above.
       # Optional yank deny, disabled unless added. No parameters. Default precedence: 300.
       # It refuses a version whose index row is yanked. Requires an explicit appliesTo.
       # [admission, revocation] also has the Dredger delete a stored version the public index now

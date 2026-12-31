@@ -2780,7 +2780,7 @@ threats:
       category: elevation-of-privilege
     severity: medium
     status: mitigated
-    description: Container-role token minting must reach the instance-metadata endpoint (169.254.169.254) and STS. An SSRF that reached metadata could mint the worker's CodeArtifact credential.
+    description: Token minting reaches a credential endpoint, which is STS with IRSA, 169.254.170.2 with an ECS task role, or the instance-metadata endpoint (169.254.169.254) with an instance profile. An SSRF that reached metadata could mint the worker's CodeArtifact credential.
     elements:
       - 0ec10e5e-0000-4000-8000-000000000020
       - 0ec10e5e-0000-4000-8000-000000000021

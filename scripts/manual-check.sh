@@ -8,7 +8,7 @@ bad=0
 
 # Every table row that is not a heading must parse, so a mistyped one cannot escape the check.
 row='^| `[^|]*` | [^|]* | [^|]* |$'
-unread="$(grep '^|' "$messages" | grep -v -e '^| The line contains |' -e '^| --- |' -e "$row")" || true
+unread="$(grep '^ *|' "$messages" | grep -v -e '^| The line contains |' -e '^| --- |' -e "$row")" || true
 if [[ -n "$unread" ]]; then
   printf '%s: this row does not start with a quoted message and hold three cells: %s\n' "$messages" "$unread" >&2
   bad=1
@@ -29,6 +29,6 @@ while IFS= read -r tag; do
   [[ "${tag##*:}" == "$version" ]] && continue
   echo "$tag: this image tag is not version $version from ecluse.cabal" >&2
   bad=1
-done < <(grep -rnoE 'alexadewit/ecluse:[A-Za-z0-9._-]+' web/content)
+done < <(grep -rnoE 'alexadewit/ecluse:[A-Za-z0-9._-]*[A-Za-z0-9]' web/content)
 
 exit "$bad"

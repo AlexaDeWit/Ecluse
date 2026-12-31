@@ -182,7 +182,7 @@ unreadable, or too old, so an outage also holds back old versions until the data
 npm mount also denies, by default, install scripts and dependencies fetched from outside the registry,
 and the Cargo mount denies dependencies from a registry other than crates.io.
 Disable `deny-scripts` or `deny-external-dependencies` under `mounts.npm.rules` or
-`mounts.cargo.rules`, or add an `AllowByIdentity` pin with precedence above 300.
+`mounts.cargo.rules`, or add an `AllowByIdentity` pin with precedence 300 or above.
 The off rules opt in by name, and
 [Rule policy](@/docs/configuration.md#rule-policy) has their knobs.
 

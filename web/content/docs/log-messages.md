@@ -32,7 +32,7 @@ Two kinds of message are not listed. A process that refuses to start prints the 
 | `current policy denies ` | Your rules now refuse this version, so it is not copied. | Nothing, if you meant the rule. |
 | `the mirror target holds another release of ` | The mirror already has this version with different contents. | Treat it as a possible compromise. Compare the two copies. |
 | `mirror target identity conflicts: ` | A file in the mirror has another digest than the public file. | The same as the row above. |
-| `artifact integrity mismatch, refusing to publish: ` | The downloaded bytes do not match the published digest. Nothing was written. | Look for an egress proxy that rewrites files. If there is none, treat it as a possible compromise. |
+| `artifact integrity mismatch, refusing to publish: ` | The downloaded bytes do not match the published digest. That file was not written, but other files of the release may already be in the mirror. | Look for an egress proxy that rewrites files. If there is none, treat it as a possible compromise. |
 | `refusing to mirror without the source version object: ` | The public registry's metadata for this version is missing or inconsistent. The job is deleted. | Compare the reason with the version's page on the public registry. |
 | `dead-lettering unmirrorable mirror job` | The file cannot be copied with these settings. It is most often larger than `limits.maxArtifactBytes`. | [Raise the limit](@/docs/operations.md#mirror-file-limit), then redrive the dead-letter queue. |
 | `discarding a mirror job after ` | The job used all its deliveries, and no dead-letter queue caught it. | Read the job's earlier lines for the reason. [Attach a dead-letter queue](@/docs/operations.md#poison-mirror-jobs). |
@@ -60,7 +60,7 @@ The proxy, the worker and the Dredger write these lines. Most of them start with
 | --- | --- | --- |
 | `no advisory artifact has ever been published to ` | Pilot has not published for this ecosystem. | Run `ecluse pilot`, and check that both roles use the same `advisories.url`. |
 | `no advisory database could be fetched from ` | The first download has not succeeded. | Check `s3:GetObject`, the bucket name and egress. |
-| `sync fetch failed: ` | A check or a download failed, which can be the first one. A database that is already loaded stays in use. | The same checks. `the object passed its` means `limits.maxAdvisoryDatabaseBytes` is too small. |
+| `sync fetch failed: ` or `sync fetch still failing: ` | A check or a download failed, which can be the first one. A database that is already loaded stays in use. | The same checks. `the object passed its` means `limits.maxAdvisoryDatabaseBytes` is too small. |
 | `downloaded artifact refused (keeping last good): ` | The new database failed its checks. | Run the same version of Pilot and the proxy, then let Pilot publish again. |
 | `the object store reported no publication time` | The store sends no `Last-Modified`, so the age is unknown. | Use a store that sends it, or fix the gateway in front of the store. |
 | `the advisory push age has passed half its maximum` | Pilot has not published for a long time. | Fix Pilot before the age reaches `advisories.maxAgeSeconds`. After that, the advisory rules refuse public versions. |
@@ -83,7 +83,7 @@ The proxy, the worker and the Dredger write these lines. Most of them start with
 
 ## Serving requests {#serving}
 
-The fields named here are under `data`. Most lines carry `data.package`. A refused read or a failed connection also carries the registry's host, in `data.upstream` or `data.origin`. A line about a document over a limit, a document that did not decode or an unexpected file names no registry, so check both the public and the private one.
+The fields named here are under `data`. Most lines carry `data.package`. A refused read or a failed connection also carries the registry's host, in `data.upstream` or `data.origin`. A line about a document over a limit, or one that did not decode, names no registry, so check both the public and the private one.
 
 | The line contains | What it means | What to do |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ The fields named here are under `data`. Most lines carry `data.package`. A refus
 | `refused an upstream metadata document: it exceeded the ` | The metadata is larger than a limit allows. | `metadata-body-size` is `limits.maxResponseBytes`, `version-count` is `limits.maxVersionCount` and `nesting-depth` is `limits.maxNestingDepth`. Raise it only if you trust the package. |
 | `refused an upstream metadata document: it did not decode` | The registry sent something other than package metadata, often a proxy's HTML page. | Fetch the address yourself and look. |
 | `cross-upstream integrity divergence: ` | The private and public copies of a version have different digests. The private copy is served. | Treat it as a possible compromise. Compare the files. |
-| `that does not look like the admitted artifact` | A registry or an egress proxy sent a page in place of a file. | Fetch the address yourself and look. |
+| `that does not look like the admitted artifact` | The public registry or an egress proxy sent a page in place of a file. | Fetch the address yourself and look. |
 | `a file read could not reach the upstream` | A connection failed or took too long. | As for metadata. |
 | `redirected a file read to a host that is not its known file store` | The private registry redirects downloads. Écluse follows a redirect only to CodeArtifact's own bucket. | Use a registry that serves the file itself. |
 | `public upstream entered cooldown` | A public registry asked Écluse to slow down. New public reads wait. | If it repeats, mirror more or send fewer requests. `data.upstream_host` names the registry. |
@@ -131,7 +131,7 @@ The fields named here are under `data`. Most lines carry `data.package`. A refus
 | `refills itself, so a delete changes nothing: ` | The repository has an external connection or an upstream repository. | Remove the one that the line names. |
 | `the mirror sweep is halted and runs no cycle: ` | A cycle reached the deletion cap. | Check what it deleted and why, then restart it. [The deletion cap](@/docs/dredger.md#the-deletion-cap). |
 | `no advisory database generation is loaded for the ` | The advisory rules delete nothing in this cycle. | Read the `cve-sync` lines. |
-| `the backend refused the delete, ` | The version is still in the store. | Check `codeartifact:DeletePackageVersions`. |
-| `deletion outcome is uncertain: ` | Écluse cannot tell whether the version is gone. A later cycle checks again. | Look in the store if you need to know now. |
+| `the backend refused the delete, ` | The store refused this one version, which is still there. `REASSESSED` means that Écluse withdrew the delete because the evidence changed. | Read the code and the message after it. |
+| `deletion outcome is uncertain: ` | The delete call failed, so Écluse cannot tell whether the version is gone. | If the line holds `403`, grant `codeartifact:DeletePackageVersions`. Otherwise a later cycle checks again. |
 | `cleanup remains incomplete for versions ` | These versions are still in a store after the deletes. | A later cycle tries again. For a compromised package, [remove them by hand](@/docs/remove.md). |
 | `the sweep cannot finish inside the target cycle window of ` | Cycles take longer than you planned. | See [the request budget](@/docs/dredger.md#the-request-budget). |

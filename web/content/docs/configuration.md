@@ -386,7 +386,7 @@ alphabetical order of their types:
 | `DenyInstallTimeExecution` | npm only | `deny-scripts` denies npm install scripts at admission. Stored copies stay. | None |
 | `DenyExternalDependencies` | npm and Cargo | `deny-external-dependencies` denies a public npm version whose `dependencies`, `optionalDependencies` or `peerDependencies` name a git source, a remote tarball URL or an unsupported scheme such as `jsr:`, at admission. On Cargo it denies a public crate whose normal or build dependency names a registry other than crates.io. Stored copies stay. | None |
 | `DenyIfKnownMalicious` | With `advisories.url` | Denies affected versions named by an active primary `MAL-` advisory. Named `deny-known-malicious`, precedence 300, both phases. | `onUnavailable` |
-| `AllowByIdentity` | No | Admits a package or `package@version`, and a bare name matches every version. It overrides scored advisory denies. Override MAL denial with precedence above 300. | `identity` |
+| `AllowByIdentity` | No | Admits a package or `package@version`, and a bare name matches every version. It overrides scored advisory denies. Override MAL denial with precedence 300 or above. | `identity` |
 | `DenyIfCve` | No | Denies a version that a synced advisory marks as affected at or above a CVSS threshold. | `minCvss` (0-10), `onUnavailable` |
 | `DenyIfEpss` | No | Denies a version that a synced advisory marks as affected when its EPSS score meets a threshold. Ties with `DenyIfCve`. | `minEpss` (0-1), `onUnavailable` |
 | `AllowScope` | No | Admits every version under an npm scope you trust, past the quarantine, after any higher-precedence advisory rule. | `scope`, without the leading `@` |
@@ -469,7 +469,7 @@ every development dependency pass. crates.io refuses such crates at upload, so t
 names Écluse's own index by URL is denied too.
 
 Disable a default under its mount's rules, `mounts.npm.rules` or `mounts.cargo.rules`, or admit a
-named package with an `AllowByIdentity` pin whose explicit `precedence` is above 300:
+named package with an `AllowByIdentity` pin whose explicit `precedence` is 300 or above:
 
 ```yaml
 mounts:
