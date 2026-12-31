@@ -1,0 +1,42 @@
+name: Branch cleanup
+
+# GitHub deletes a branch when its pull request merges. This sweeps up what that misses:
+# throwaway experiments, and merged branches that came back. scripts/prune-branches.sh owns
+# the rules and names every branch it leaves for the owner.
+#
+# A run only lists what it would delete until the repository variable is set:
+#   gh variable set DELETE_FINISHED_BRANCHES --body true
+# Deleting the variable returns it to listing.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays, 05:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prune:
+    name: Prune finished branches
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: write # delete branches
+      pull-requests: read # find each branch's pull requests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete or list finished branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DELETE_FINISHED_BRANCHES: ${{ vars.DELETE_FINISHED_BRANCHES }}
+        run: bash scripts/prune-branches.sh

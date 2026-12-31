@@ -270,6 +270,10 @@ against the wave's merged PRs and close any whose fix shipped. An issue left ope
 (partly addressed, or a follow-on tracked separately) keeps a note on what remains. The pass
 never holds a file-disjoint dispatch back. Record each pass in the milestone sequence.
 
+[`branch-cleanup.yml`](../.github/workflows/branch-cleanup.yml) prunes finished remote branches
+weekly, once the variable it names is set. [`prune-branches.sh`](../scripts/prune-branches.sh) holds
+the rules. Name a throwaway branch `experiment/`, `probe/` or `check/`, and one to spare `keep/`.
+
 ## Verification: fast local, CI gates build and test
 
 CI is the gate for build and test verification. An agent does not call its work ready until it is
