@@ -180,8 +180,11 @@
             amazonka-s3 = fromMonorepo "amazonka-s3" "lib/services/amazonka-s3";
           };
 
-        # Fixes for HSEC-2026-0007 (JSON decoding DoS) and HSEC-2026-0008 (X.509 Name Constraints).
-        # tls 2.4.18 needs hpke 0.4, x509-store 1.10, and crypton 2.1.9 or later.
+        # Fixes for HSEC-2026-0007 (JSON decoding DoS), HSEC-2026-0008 (X.509 Name Constraints),
+        # HSEC-2026-0011 (scientific encoding DoS), HSEC-2026-0018 (unordered-containers fromList
+        # leak) and HSEC-2026-0019 (X.509 signed-byte malleability).
+        # tls 2.4.18 needs hpke 0.4, x509-store 1.10, and crypton 2.1.9 or later. crypton-x509 1.11
+        # needs the 1.11 validation and the x509-store and -system releases that admit it.
         advisoryOverlay = hself: hsuper:
           let fromHackage = hackageNoCheck hself;
           in {
@@ -192,14 +195,18 @@
             # 0.8.11 admits aeson 2.3.
             aeson-pretty = fromHackage "aeson-pretty" "0.8.11"
               "sha256-SmMKRymEU239HsYJL5oVh5eJpFqHoQdKTcw/jyWLeAU=";
-            crypton-x509 = fromHackage "crypton-x509" "1.10.3"
-              "sha256-fgbpNqjalvmaeueSz9GUmga1A8KxS6Mts1NqieEulwE=";
-            crypton-x509-store = fromHackage "crypton-x509-store" "1.10.1"
-              "sha256-Oo7I3gwtCyw+RFdyvi94ypSRmxMoE41fo1b97QQXgpk=";
-            crypton-x509-system = fromHackage "crypton-x509-system" "1.10.1"
-              "sha256-cLbT4UavafT9EIxlJrSvd68OcSm0W7/YvY1ql8ArNBw=";
-            crypton-x509-validation = fromHackage "crypton-x509-validation" "1.10.3"
-              "sha256-iEFN1IT7SMI5Hc+0y41ovDe7Vt9rf32ENarkH4z1fpw=";
+            scientific = fromHackage "scientific" "0.3.9.0"
+              "sha256-u0ynfuTzFwmWCnkneSx81jo1zSkU2Or5gIpC7V5lv1Q=";
+            unordered-containers = fromHackage "unordered-containers" "0.2.21.1"
+              "sha256-Ra7HD9CCpZZddKoLzIXKILbiGCXKJEBOfK2JYUDd6Bw=";
+            crypton-x509 = fromHackage "crypton-x509" "1.11.1"
+              "sha256-Fg6WVsp5+CTUrMt337UxCMUK621Rpaj/IrZparPGhig=";
+            crypton-x509-store = fromHackage "crypton-x509-store" "1.10.2"
+              "sha256-v1F4GgPVIAbJwxBv7ZKIKEHHdkMFTgupg3z/LD7pOYY=";
+            crypton-x509-system = fromHackage "crypton-x509-system" "1.10.2"
+              "sha256-vdR15y6cFDSKjFImpE7hJU61M5Clqyv74Wa3ylXE9gA=";
+            crypton-x509-validation = fromHackage "crypton-x509-validation" "1.11.0"
+              "sha256-9MmEoy6R1B/HcnTR+/e/G3BIGbkyEjWE0GYgG1rtXg8=";
             tls = fromHackage "tls" "2.4.18"
               "sha256-o6Zcp7F3chNmMWzzQVYp0utHHZm6eh7MJ7a62mHfzjU=";
             # callHackageDirect builds the original cabal file, which caps x509-store and
@@ -232,34 +239,79 @@
         # noUpstreamSuites fails evaluation when one is missing.
         upstreamSuitesOverlay = _hself: hsuper:
           pkgs.lib.genAttrs [
+            "adjunctions"
+            "async"
+            "atomic-counter"
+            "attoparsec"
             "attoparsec-aeson"
+            "auto-update"
             "autodocodec"
             "autodocodec-openapi3"
             "binary-conduit"
             "bitvec"
+            "bsb-http-chunked"
             "bzlib-conduit"
+            "cache"
             "cborg"
+            "concurrent-output"
             "conduit"
             "conduit-extra"
             "crypton-socks"
+            "directory-ospath-streaming"
+            "either"
+            "fast-logger"
+            "free"
+            "hedgehog"
+            "hspec-hedgehog"
             "hspec-wai"
+            "http-date"
+            "http-types"
             "http2"
+            "indexed-traversable-instances"
+            "ini"
             "insert-ordered-containers"
+            "invariant"
             "iproute"
+            "kan-extensions"
             "katip"
+            "keys"
+            "lens"
             "libyaml"
+            "megaparsec"
             "microlens-aeson"
+            "microlens-platform"
+            "microlens-pro"
             "mono-traversable"
             "network-bsd"
             "openapi3"
+            "optics-extra"
+            "pointed"
+            "quickcheck-instances"
+            "rebase"
             "regression-simple"
+            "relude"
+            "rerebase"
+            "retry"
+            "semialign"
+            "semigroupoids"
             "simple-sendfile"
+            "sqlite-simple"
             "streaming-commons"
+            "string-conv"
             "tasty-bench-fit"
+            "typed-process"
+            "unliftio"
+            "validation-selective"
+            "validity-scientific"
+            "vault"
             "vector-algorithms"
+            "vector-builder"
+            "vector-instances"
+            "versions"
             "wai-extra"
             "wai-logger"
             "warp"
+            "witherable"
             "xml-conduit"
             "yaml"
             "zip-stream"
