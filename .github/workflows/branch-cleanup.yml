@@ -2,7 +2,7 @@ name: Branch cleanup
 
 # GitHub deletes a branch when its pull request merges. This sweeps up what that misses:
 # throwaway experiments, and merged branches that came back. scripts/prune-branches.sh owns
-# the rules and names every branch it leaves for the owner.
+# the rules and names every branch it leaves for a maintainer.
 #
 # A run only lists what it would delete until the repository variable is set:
 #   gh variable set DELETE_FINISHED_BRANCHES --body true

@@ -20,11 +20,11 @@ contract (the request, issue, or PR). Route by the table in `AGENTS.md` and read
 next decision needs. Verify the live state that matters (branch, working tree, relevant PRs and
 issues), then report the working picture before acting.
 
-For a team-lead seat after compaction or restart: treat the checkpoint as provisional. Verify the
-branches, worktrees, open PRs, and check states it names against git and GitHub, restart the CI
-watches, and retrieve only the sections the next orchestration action needs.
+After compaction or a restart: treat the checkpoint as provisional. Verify the branches, worktrees,
+open PRs, and check states it names against git and GitHub, and retrieve only the sections the next
+action needs.
 
-In either mode, do not read `AGENTS.md` again in a session: the harness injects it at startup. Do
+In either mode, do not read `AGENTS.md` again in a session if the harness injected it at startup. Do
 not read `CONTRIBUTING.md`, all of `docs/style.md`, every architecture document, or every memory
 file just because it exists.
 
@@ -35,8 +35,7 @@ file just because it exists.
 | Plan | Task contract, relevant architecture sections, unresolved design questions |
 | Implement | Acceptance criteria, target modules, applicable style/Haddock sections, current diagnostics |
 | Review | Diff, acceptance criteria, affected invariants, focused verification evidence |
-| Gate and hand-off | Checks run, CI/PR state, known limitations, commit and PR requirements |
-| Orchestrate | Active issues, agents/worktrees, decisions, blockers, PR state, next dispatchable work |
+| Ready for review | Checks run, CI/PR state, known limitations, commit and PR requirements |
 
 Start a fresh thread when the objective or phase changes enough that most accumulated evidence no
 longer applies. Do not use a permanent implementation thread as project memory.
@@ -46,7 +45,7 @@ longer applies. Do not use a permanent implementation thread as project memory.
 - Prefer `rg` and targeted semantic navigation over recursive file dumps. Bound git logs, issue
   lists, test output, and generated artefacts to the portion you need.
 - For a noisy command, write its log to disk and read the error summary. A successful full log has
-  no decision value. Ask workers for conclusions, evidence locations, and blockers, not transcripts.
+  no decision value. Ask subagents for conclusions, evidence locations, and blockers, not transcripts.
 
 ## Compaction contract
 

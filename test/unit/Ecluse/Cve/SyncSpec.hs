@@ -308,7 +308,7 @@ spec = do
         it "keeps npm routable while the PyPI artifact is missing, then reports the recovery" $ do
             (plan, (npmHandle, pypiHandle)) <- twoMountPlan
             landed npmHandle
-            -- The isolation the owner ruled on: npm stays routable and PyPI is named as awaiting.
+            -- One ecosystem's missing artifact must not stop the other: npm stays routable and PyPI is named as awaiting.
             cveSyncReadiness plan `shouldReturn` Routable (Map.fromList [(Npm, MountReady), (PyPI, MountAwaitingFirstSync)])
             landed pypiHandle
             cveSyncReadiness plan `shouldReturn` Routable (bothAt MountReady)

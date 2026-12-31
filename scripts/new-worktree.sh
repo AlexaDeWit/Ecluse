@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 #
-# Create a git worktree for one agent slice and warm its HLS index in the
-# background. The implementer's first agent-lsp navigation call then lands on a
-# hot index instead of paying a cold full-project typecheck mid-session. See
-# AGENTS.md -> "Build & Tooling" and .agents/orchestration-strategy.md ->
-# "Subagents and isolation".
+# Create a git worktree for one branch and warm its HLS index in the background.
+# The first agent-lsp navigation call then lands on a hot index instead of paying
+# a cold full-project typecheck mid-session. See docs/getting-started.md ->
+# "Worktrees".
 #
 # Why warm at creation, not on first call: each worktree is a separate HLS
 # workspace with its own (git-ignored) dist-newstyle / .hie. Dependencies already
 # come warm from the shared Nix store, so the only per-worktree cost is
 # typechecking this project's own modules. `task build` (== cabal build all
 # --enable-tests) populates dist-newstyle with the interface files HLS reuses. The
-# heavy load then sits on disk by the time the agent's MCP boots HLS. We delegate
+# heavy load then sits on disk by the time the editor or the MCP bridge boots HLS. We delegate
 # to `task build` rather than re-spell the build, so the warm-up can never drift
 # from the canonical one.
 #
@@ -20,9 +19,8 @@
 # file there. A build failure, such as a base that does not yet compile, warms
 # what it can and never blocks creation.
 #
-# One worktree per agent is a hard rule. Concurrency is capped at 2-3 and HLS is
-# memory-hungry (~1-3 GB per load), so stagger creations rather than fire several
-# cold builds at once.
+# HLS is memory-hungry (~1-3 GB per load), so stagger creations rather than fire
+# several cold builds at once.
 #
 # Usage: scripts/new-worktree.sh <branch> [base-ref] [dir]
 #   <branch>    new branch to create for the worktree
@@ -49,7 +47,7 @@ echo "new-worktree: created '$dir' on '$branch' (from '$base')"
 
 # Warm HLS's on-disk caches in the background. `env -u IN_NIX_SHELL nix develop`
 # re-enters the dev shell from the worktree's own on-disk flake rather than
-# trusting a (possibly stale) ambient agent shell, the same rule agents follow.
+# trusting a (possibly stale) ambient shell.
 log="${TMPDIR:-/tmp}/ecluse-hls-warm-${slug}.log"
 (
   cd "$dir"

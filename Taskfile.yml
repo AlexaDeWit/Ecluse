@@ -301,13 +301,13 @@ tasks:
     cmds:
       - bash scripts/gen-bench-corpus.sh
   new-worktree:
-    desc: Create an agent worktree on BRANCH and warm its HLS index
+    desc: Create a worktree on BRANCH and warm its HLS index
     requires:
       vars: [BRANCH]
     cmds:
       - bash scripts/new-worktree.sh "{{.BRANCH}}" "{{.BASE}}" "{{.DIR}}"
   rm-worktree:
-    desc: Retire BRANCH's agent worktree and reap its HLS cache, keeping the branch (FORCE=1 discards local changes)
+    desc: Retire BRANCH's worktree and reap its HLS cache, keeping the branch (FORCE=1 discards local changes)
     requires:
       vars: [BRANCH]
     cmds:

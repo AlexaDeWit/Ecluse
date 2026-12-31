@@ -999,7 +999,7 @@ jobs:
     name: CI gate
     # Add a gating job to `needs` and scripts/ci-gate-verdict.sh. smoke, grype and
     # release-dry-run-install never gate. It always runs, so it rejects jobs a cancelled run
-    # skipped. Required contexts: .agents/orchestration-strategy.md.
+    # skipped. Required contexts: docs/testing.md.
     needs:
       - changes
       - build

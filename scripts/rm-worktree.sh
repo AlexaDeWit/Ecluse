@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# Retire one agent worktree: remove the checkout, then reap the HLS cache it warmed.
-# The counterpart to scripts/new-worktree.sh. See AGENTS.md -> "Build and tooling".
+# Retire one worktree: remove the checkout, then reap the HLS cache it warmed. The
+# counterpart to scripts/new-worktree.sh. See docs/getting-started.md -> "Worktrees".
 #
 # `new-worktree` creates a checkout AND warms a ~1 GB HLS index outside it (under the
 # hie-bios cache). A bare `git worktree remove` reclaims only the first of those, so
-# retiring a slice by hand leaves the gigabyte behind. Removing both together keeps the
-# two sides symmetric, and is why retiring a slice should go through here.
+# retiring one by hand leaves the gigabyte behind. Removing both together keeps the
+# two sides symmetric, and is why retiring one should go through here.
 #
 # This script deliberately keeps the branch. Retiring a worktree is a disk-space
 # decision, not a decision to discard work. The commits stay reachable through the
-# branch ref, and `task new-worktree` checks the slice out again. Delete the branch
+# branch ref, and `task new-worktree` checks it out again. Delete the branch
 # separately once its PR has merged.
 #
 # Reaping delegates to scripts/reap-hls-caches.sh rather than re-spell the rule, so the

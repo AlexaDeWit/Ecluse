@@ -164,8 +164,10 @@ any host but the declared store's own refuses the read.
 
 CodeArtifact is documented to answer a file download with a redirect to Amazon S3 for every format
 but Python and Swift, and small files have been recorded coming from the endpoint itself. Both are
-ordinary answers. The maintainer ruled on 24 December 2026 that Écluse follows that one redirect,
-only to CodeArtifact's own S3 bucket and without the login. Nothing wider was approved.
+ordinary answers, so Écluse follows that one redirect. Without it, a file that the mirror holds could
+not be read through Écluse. It goes only to CodeArtifact's own S3 bucket and without the login. Every
+other redirect is refused, because a hop could move a credential, escape the egress allowlist or
+downgrade the scheme.
 
 `Ecluse.Core.Registry.FileStore` holds the rule. The backend tag supplies the hosts, from the
 bucket AWS documents for the endpoint's region

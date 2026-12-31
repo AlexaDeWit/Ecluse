@@ -150,8 +150,8 @@ must before the next tag.
 Until December 2026 the job pushed with its own `GITHUB_TOKEN`. That left no secret to leak, but the
 package had to accept a push from every workflow here. Anyone with write access could publish an
 image under the project's name, unsigned or with a real attestation from another workflow, and could
-delete a released one. The owner chose to prevent that instead of finding and removing such images
-afterwards (#2005).
+delete a released one. A check that finds and removes such images afterwards would leave them to be
+pulled in the meantime, so the settings prevent the push instead.
 
 `publish.yml` checks both halves with [`registry-access.sh`](../../scripts/registry-access.sh), which
 asks GHCR to start an upload and cancels it, so nothing is published:
@@ -167,7 +167,7 @@ before it creates the Release.
 The token has a cost. GHCR takes no personal token but the classic kind, and that covers every
 package of the account, from anywhere. The maintainer keeps one in the environment, with
 `write:packages` alone, and renews it every 90 days. One token per release would leave less time to
-misuse it, but it adds a manual step that can go wrong at every release, so the owner chose the expiry.
+misuse it, but it adds a manual step that can go wrong at every release, so the token expires instead.
 Until a leaked token expires or is deleted, its holder can push images to the account's packages. An
 Écluse image pushed that way still fails the verify command.
 

@@ -12,8 +12,8 @@
   extends: [
     "config:recommended",
     // Keep every GitHub Action pinned to a full-length commit SHA with the
-    // version in a trailing comment — the repo's supply-chain rule (AGENTS.md
-    // → "CI & Security"). Renovate updates both the digest and the comment and
+    // version in a trailing comment — the repo's supply-chain rule (CONTRIBUTING.md
+    // → "Repository requirements"). Renovate updates both the digest and the comment and
     // never unpins.
     "helpers:pinGitHubActionDigests",
   ],

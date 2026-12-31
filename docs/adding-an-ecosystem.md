@@ -13,34 +13,35 @@ The [Cargo integration map](cargo-readiness.md) links its native contract and im
 | Configuration keys and defaults | [config/default.yaml](../config/default.yaml) |
 | Supported operator behaviour | [Operator manual](../web/content/docs/) |
 
-## Rulings every ecosystem follows
+## Rules every ecosystem follows
 
-The audit of Cargo (#1884) and RubyGems (#1890) found choices that the owner later corrected.
-Each ruling below binds the next ecosystem too. Raise a conflict with the owner before writing code that departs from one.
+These hold for the shipped ecosystems and bind the next one, because Écluse should behave the same on
+every ecosystem wherever the protocol allows it. Raise a conflict on the issue before you write code
+that departs from one.
 
-1. **Écluse is the consumer's only source.** Each ecosystem has one merged view. A native rule that says a merge is "not allowed" is an owner decision, never a reason to split endpoints. Consumers never fetch from the public registry directly. (#1895)
-2. **Pulls read `privateUpstream` with the caller's credential.** The mirror target is write-only under Écluse's token. The publication target is never a read source. (#1895)
-3. **The serve path never inspects archives.** A rule whose fact is not in registry metadata refuses boot for that ecosystem through `adapterRuleBlocks`. It does not fetch artifacts on the serve path. (#1892)
-4. **A rule means the same on every ecosystem.** Make a rule act where it can, and rely on upstream where upstream already enforces it. Block a rule only when its fact cannot exist anywhere. (#1897)
-5. **Fault handling follows the merged-listing design.** One upstream's outage leaves the other's content available. A malformed entry is dropped on its own and logged. An input bound breach answers `502`. When nothing resolves, the answer is an error, never an empty `200`. (#1899, building on #23, #258 and #353)
-6. **Observability matches the other ecosystems.** Native reads go through the shared fetch recording (`recordedFetch`), cache metrics, spans, serve decisions and failure logs. No read path is silent. (#1899)
-7. **An archive read that authorises an action agrees with the client's and the target's reader.** Refuse an ambiguous archive, such as one with extended tar headers or a prefixed member name, rather than adding a reading dialect. (#1893)
-8. **A client upload is read under the byte gate before it takes a serve CPU slot.** (#1894)
-9. **The threat model stays complete.** Extend every ecosystem list the change touches. An accepted residual that gains an ecosystem is the owner's call. (#1896)
-10. **A configuration key has one meaning on every ecosystem.** A registry-wide bound is a fixed, documented structural ceiling, never a reuse of a per-package limit. (#1902)
-11. **Refusal statuses match across ecosystems.** An exception needs a protocol reason, such as Cargo's credential-provider retry on `401`. (#1904)
-12. **`url` reads and `uploadUrl` writes, on every target.** `uploadUrl` is required exactly where the protocol separates the read and write endpoints, and refused where the write address derives from `url`. (#1905)
-13. **A configured private upstream that fails stops serving.** It never falls back to public-only content, because a public namesake can silently replace a private package. First-party declarations cannot be relied on to close that gap. (#1906)
-14. **A count limit exists only where no byte, memory or deadline bound covers the work.** It refuses mid-stream. Prefer charging memory per entry to adding a count. (#1903)
-15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Mirror read data, first-party grammar and rule blocks come from the adapter, never from a closed sum over ecosystems in shared code. (#1909, #1925)
-16. **No package may make a client fetch from outside Écluse.** First-party publication refuses dependency sources that point outside the registry. A default-active rule denies public versions that carry them. (#1895, #1910)
+1. **Écluse is the consumer's only source.** Each ecosystem has one merged view, and consumers never fetch from the public registry directly, because a fetch that goes around Écluse escapes its policy. A native rule that says a merge is "not allowed" is a question for the issue, never a reason to split endpoints.
+2. **Pulls read `privateUpstream` with the caller's credential.** The caller's own access then decides what it sees. The mirror target is write-only under Écluse's token, so no caller's credential reaches it, and the publication target is never a read source.
+3. **The serve path never inspects archives.** Downloading and unpacking an archive for each version costs too much there. A rule whose fact is not in registry metadata refuses boot for that ecosystem through `adapterRuleBlocks`.
+4. **A rule means the same on every ecosystem.** Make a rule act where it can, and rely on upstream where upstream already enforces it. Block a rule only when its fact cannot exist anywhere, because a rule that boots and can never deny misleads its operator.
+5. **Fault handling follows the merged-listing design.** A public outage leaves the private content available. A malformed entry is dropped on its own and logged. An input bound breach answers `502`. When nothing resolves, the answer is an error, never an empty `200`.
+6. **Observability matches the other ecosystems.** Native reads go through the shared fetch recording (`recordedFetch`), cache metrics, spans, serve decisions and failure logs. No read path is silent.
+7. **An archive read that authorises an action agrees with the client's and the target's reader.** Otherwise a crafted archive shows Écluse one name and the target another. Refuse an ambiguous archive, such as one with extended tar headers or a prefixed member name, rather than adding a reading dialect.
+8. **A client upload is read under the byte gate before it takes a serve CPU slot.** A client that trickles its body then holds bytes, never the slots that serving needs.
+9. **The threat model stays complete.** Extend every ecosystem list the change touches. Extending an accepted residual to another ecosystem accepts a new risk, so agree it on the issue first.
+10. **A configuration key has one meaning on every ecosystem.** A registry-wide bound is a fixed, documented structural ceiling, never a reuse of a per-package limit, because an operator who lowers that limit for one ecosystem would break another.
+11. **Refusal statuses match across ecosystems.** An exception needs a protocol reason, such as Cargo's credential-provider retry on `401`.
+12. **`url` reads and `uploadUrl` writes, on every target.** `uploadUrl` is required exactly where the protocol separates the read and write endpoints, and refused where the write address derives from `url`, so no upload silently goes to the wrong place.
+13. **A configured private upstream that fails stops serving.** It never falls back to public-only content, because a public namesake can silently replace a private package. First-party declarations cannot be relied on to close that gap, because most registries give no way to list every first-party name.
+14. **A count limit exists only where no byte, memory or deadline bound covers the work.** On realistic documents the other bounds act long before a count does. A count refuses mid-stream, before the full parse is paid for. Prefer charging memory per entry to adding a count.
+15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Mirror read data, first-party grammar and rule blocks come from the adapter, never from a closed sum over ecosystems in shared code. A new ecosystem then adds a declaration and patches no shared branch.
+16. **No package may make a client fetch from outside Écluse.** This is rule 1 applied to dependencies. First-party publication refuses dependency sources that point outside the registry. A default-active rule denies public versions that carry them.
 
 Cargo's and RubyGems' yank, ownership and search routes answer a documented `501` rather than the `404` of an unrouted path, as npm's search and dist-tag routes do.
 npm's owner and unpublish writes under `/-rev/` are not routed yet and still answer `404`.
 Every name in a queue message or a store listing goes through the ecosystem's own name grammar before Écluse acts on it.
 The SQS mirror job reader and the CodeArtifact listing reader each switch on the ecosystem, so a new ecosystem adds an arm to each.
 The SQS reader's refusal keeps the parse error, and the CodeArtifact reader's names the ecosystem.
-Beside a private `404`, a name is served from the public registry, or answers `404` when that lacks it too, and `503` during a public outage. (#1939)
+Beside a private `404`, a name is served from the public registry, or answers `404` when that lacks it too, and `503` during a public outage.
 
 A native publish codec also says which file of a version a client builds from (`pcBuildsFromSource`), so the worker copies it last.
 
@@ -48,10 +49,10 @@ A native publish codec also says which file of a version a client builds from (`
 
 Read the registry and client specifications before choosing an existing adapter to copy.
 Record the supported client versions, index protocol, registry operations, and backend capabilities in the implementation issue.
-Follow relevant predecessor decisions before raising a design question.
+Read how the shipped ecosystems settled the same question before raising a design question.
 
-Before writing adapter code, agree each rule's support and default with the repository owner.
-Record its native meaning, evidence source, acquisition cost, and behaviour when evidence is unavailable in the implementation issue.
+Before writing adapter code, agree each rule's support and default on the implementation issue.
+Record its native meaning, evidence source, acquisition cost, and behaviour when evidence is unavailable in the issue's description.
 Choose whether to enable the rule by default, offer it as opt-in, or block it through `adapterRuleBlocks`.
 
 Check whether the rule rejects routine ecosystem behaviour, such as source builds that execute code during installation.
@@ -209,8 +210,7 @@ A request for one file triggers the complete version, not that client's file sub
 A target version name, successful upload, conflict response, or one present file does not prove completion.
 List a half copy in full while the public registry can be read, and list what the mirror holds while it cannot.
 Completion must survive restart and permit completed private reads during public-source outage.
-These settled requirements come from [#1133](https://github.com/AlexaDeWit/Ecluse/issues/1133) and [#1639](https://github.com/AlexaDeWit/Ecluse/issues/1639), as later ruled there.
-They do not promise atomic visibility to consumers that bypass Écluse.
+None of this promises atomic visibility to consumers that bypass Écluse.
 
 npm is the one-tarball instance. PyPI includes every wheel and sdist of the version.
 Cargo pairs one verified archive with its index row.
@@ -307,7 +307,7 @@ Completion requires the lower-tier obligations and actual execution reports as w
 Use the fixed ecosystem E2E tasks, plans, and audits described in [Testing](testing.md#shared-behaviour-contracts).
 Cross-target installation checks prove file selection and installed contents, not execution of foreign architecture code.
 
-Before handoff, reconcile the supported capability matrix, default configuration, operator manual, threat model, and CI evidence.
+Before you ask for review, reconcile the supported capability matrix, default configuration, operator manual, threat model, and CI evidence.
 Document native limits and any backend combinations that refuse a role.
 Show the contributor which shared paths the new adapter inherits and which native work remains.
 Keep unmeasured performance effects explicit. Green CI proves its declared checks, not a separate throughput claim.

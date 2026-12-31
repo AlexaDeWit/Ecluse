@@ -1,7 +1,8 @@
 # Contributing
 
 How we work on Écluse (package `ecluse`): the contribution process and the repository's
-requirements. This file is policy. The practical guides live alongside it:
+requirements. This file is policy, and it is the same for everyone who contributes and for any
+agent that works for them. The practical guides live alongside it:
 
 - **Set up and build**: [Getting Started](docs/getting-started.md).
 - **Testing and CI**: [Testing Strategy](docs/testing.md) covers the tiers, what gates, and
@@ -19,6 +20,46 @@ Write issues and discussion in **English**, so the next person with the same pro
 them. Rough English is welcome, and so is your own language run through a translator. If English
 is a real barrier, I also read **French** and **Swedish**. Source code, identifiers, comments, and
 commit messages stay in English.
+
+## Issues
+
+An issue describes a problem, and a pull request ships the work that remedies it. An issue's state
+is the status of its work, a milestone groups issues, and a `Depends on #N` line in the body orders
+them.
+
+**Agree the approach before you build.** For anything larger than a small or already-scoped fix,
+write the approach on the issue (strategy, files, notable trade-offs) and get a maintainer's
+agreement before you write code. That costs less than reworking a finished change.
+
+**Ask, don't guess.** When a requirement is ambiguous, missing or contradictory, ask on the issue. An
+open question that blocks the work can be an issue of its own, under the `needs-decision` label.
+
+Work too large for one pull request becomes several issues:
+
+- Each issue covers one coherent capability, sized for a pull request that a reviewer can read in
+  one sitting. It carries acceptance criteria that name the architecture sections they rest on, the
+  test tiers it owes, its file scope, and its dependencies.
+- Build the thinnest end-to-end path first, then layer capabilities onto it.
+- Define a [handle](docs/getting-started.md#codebase-layout) before its consumers, so that later
+  work builds against an interface.
+- Where several changes feed one consumer, specify the types that cross that boundary first.
+  Otherwise the consumer has to fit whatever each producer happens to emit. The
+  [decision and served surfaces](docs/architecture/registry-model.md#decision-surface-vs-served-surface)
+  are such a boundary.
+
+## Recording decisions
+
+State what holds and why, so that nobody needs the conversation behind it. This applies to
+documents, code comments, test names, issues and pull requests.
+
+- Give a decision on its own merits: the rule, the reason, and the cost it accepts. Leave out who
+  decided, when, and which of several options it was. "Écluse follows this one redirect, because
+  CodeArtifact answers a file download with it" can be checked and argued with. "Option B was
+  approved in December" cannot.
+- Record it where its reader looks: in the document that owns the subject, or in the issue's
+  description while the work is open. Edit the description when a decision changes, so that it never
+  carries a question already answered. A comment thread is discussion, never the record.
+- A measurement keeps its date and its source, because both limit what it proves.
 
 ## Automation scripting
 
@@ -75,8 +116,8 @@ Signed-off-by: Your Name <you@example.com>
   to contribute. Use both: `git commit -S -s`.
 - **We squash-merge, and the squash commit's message is the PR title and description**, so write
   the description for main's history. Sign off every branch commit all the same: the DCO check
-  verifies each one, and GitHub adds the merger's `Signed-off-by` to the squash commit. Editing the
-  PR description does not sign your commits.
+  verifies each one, and the squash commit carries the sign-offs that its branch commits have.
+  Merging adds none, and editing the PR description does not sign your commits.
 - **Let `-s` write the trailer.** It derives the name and email from your git identity, and the
   DCO check compares the trailer against the commit author. A hand-written line drifts.
 - **Forgot one?** `git commit --amend -s --no-edit` fixes the last commit.
@@ -87,7 +128,18 @@ Signed-off-by: Your Name <you@example.com>
 
 ## Pull requests
 
-Open as a draft while work or review is moving, and mark it ready when it is not. The template is
+Every change lands through a pull request, and a maintainer reviews and merges it.
+
+- **Keep it small.** One concern, which a reviewer can read in one sitting. Changes stay within the
+  issue's file scope, and touching another file needs a reason in the description. Prefer
+  independent pull requests to a stack.
+- **Look for overlap first.** Check the open pull requests for one on the same issue before you
+  start. When an overlapping change merges, rebase and remove every hunk that both carried.
+- **Open as a draft while work or review is moving.** Mark it ready when the
+  [definition of done](#definition-of-done) holds on its head commit.
+- **Put each review fix in its own commit**, so that a reviewer can read it alone.
+
+The template is
 [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): three headings, **What**
 (the goal), **Why** (the motivation), and **Consequences** (operator-visible changes, deviations,
 trade-offs, one sentence each; the section goes when there are none), plus a one-line
@@ -104,7 +156,9 @@ them so someone who has not opened the diff understands the change on its own. T
 sentences between them: what changed and why, in words a sharp colleague on another team follows.
 For a security or behaviour change, say who could do what before and what holds now. Name a
 deliberate trade-off in one sentence under **Consequences** if there was one. End with
-`Closes #NNN` when the PR completes its issue.
+`Closes #NNN` when the PR completes its issue. The keyword is a cross-reference here, because
+closing by keyword is off: a maintainer closes the issue after the merge, once its acceptance
+criteria are met.
 
 Rules for the body:
 
@@ -149,6 +203,45 @@ The second is shorter, but that is a side effect. It is better because a reviewe
 first sentence knowing what was wrong, and finishes the second knowing what to check in the diff.
 The first tells them which functions changed, which the diff already shows.
 
+### Definition of done
+
+A pull request is ready for review when all of this holds on its head commit:
+
+- Every acceptance criterion of the issue is met, and a deterministic, gating test (unit or
+  integration) backs each one. [A smoke test never stands in for one](docs/testing.md#what-gates-and-what-doesnt).
+- The `CI gate` check is green ([what it covers](docs/testing.md#gating-jobs-and-required-contexts)).
+- Tests cover the branches you can foresee, by intent.
+- Nothing is left half done or hidden: no `TODO`, `undefined` or stub, no test weakened or skipped
+  to reach green, and every known limitation stated.
+- Comments follow [`docs/haddock.md`](docs/haddock.md), its length caps included.
+- The documentation is updated in the same pull request, as the
+  [documentation policy](AGENTS.md#documentation-policy) asks.
+- The [repository requirements](#repository-requirements) are met, and generated files come from
+  their tool, never from a hand edit.
+- A change to npm serving or fetching (the serve path or the worker's back-fill) comes with the
+  [performance evidence](docs/testing.md#performance-evidence-for-a-serving-change), and a change to
+  dependencies or the image with a [vulnerability scan](docs/testing.md#jobs-that-do-not-gate).
+
+### What review checks
+
+A green gate proves that the change builds and passes its tests. It says nothing about whether the
+change meets its issue, reads well or is safe, so every pull request is also reviewed for that. The
+reviewer works from the issue, the diff and these documents, and goes by evidence, not by the
+author's account.
+
+- **Requirements:** each acceptance criterion and its test, nothing dropped from the issue's scope,
+  and nothing beyond it without a reason.
+- **Code:** idiomatic and total, per [`docs/style.md`](docs/style.md).
+- **Security:** input parsing, the deny-by-default invariants, and injection-free workflows. Parsers,
+  identifier canonicalisation, the credential path, rule precedence and egress get the closest look,
+  because a regression there costs the most.
+- **Tests:** the required properties are present, such as deny precedence in the rules engine, and no
+  assertion is a tautology.
+- **Comments:** the contract and the why, never project or issue narration. Length is counted against
+  the caps in [`docs/haddock.md`](docs/haddock.md#3-how-much-to-document-and-what-to-skip).
+
+A critical finding blocks the merge.
+
 ## Repository requirements
 
 - **Use [Conventional Commits](https://www.conventionalcommits.org/)**. Subjects are
@@ -163,7 +256,7 @@ The first tells them which functions changed, which the diff already shows.
   whose branch is what image verification checks.
 - **Keep workflows injection-free**. Never interpolate untrusted `${{ github.event.* }}` or
   `${{ github.head_ref }}` into `run:` blocks. Pass them through `env:` or intermediate files.
-- **Semgrep and Stan ignores require the repo owner's approval**. Do not add `.semgrepignore`
+- **Semgrep and Stan ignores require a maintainer's approval**. Do not add `.semgrepignore`
   entries, `nosemgrep` comments, or Stan `[[ignore]]` entries on your own.
 - **Reuse the system diagrams from the threat model.** The site build generates the SVGs.
   Run `task diagrams` in the flake to render them locally. Do not commit generated images.

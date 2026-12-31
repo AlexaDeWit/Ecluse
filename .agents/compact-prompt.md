@@ -16,7 +16,6 @@ Do not copy AGENTS.md, architecture prose, style rules, successful command logs,
 hypotheses, or old status. Repository files stay authoritative and you can retrieve them on demand.
 Mark every volatile git, GitHub, CI, or issue status as needing live verification on resume.
 
-For a team-lead orchestration thread, also keep the active issues, the assigned worktrees or
-agents, the review state, and the next dispatchable work. End that checkpoint with: "Resume per
-the startup procedure in .agents/context-management.md: verify volatile state against git and
-GitHub and restart the CI watches before acting."
+When subagents are still running, also keep each one's task, worktree and state. End the checkpoint
+with: "Resume per the startup procedure in .agents/context-management.md: verify volatile state
+against git and GitHub before acting."
