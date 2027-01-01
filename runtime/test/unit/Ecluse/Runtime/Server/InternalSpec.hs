@@ -15,15 +15,15 @@ import Data.List (lookup)
 import Network.HPACK qualified as HPACK
 import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Semantics (tokenFoldedKey)
-import Network.HTTP.Types (HeaderName, Method, ResponseHeaders, hContentLength, methodGet, methodHead, status200)
+import Network.HTTP.Types (HeaderName, Method, ResponseHeaders, hContentLength, methodGet, methodHead, status200, status500)
 import Network.HTTP2.Client qualified as H2
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
-import Network.Wai (Application, defaultRequest, rawPathInfo, remoteHost, responseLBS, responseStream)
+import Network.Wai (Application, defaultRequest, getRequestBodyChunk, rawPathInfo, remoteHost, responseLBS, responseStream)
 import Test.Hspec
 import UnliftIO (timeout)
 import UnliftIO.Async (link, withAsync)
-import UnliftIO.Exception (bracket, throwIO)
+import UnliftIO.Exception (bracket, throwIO, tryAny)
 
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), boundedRead)
 import Ecluse.Core.Server.Admission (newServeAdmissionTuned, withOverflow, withServeAdmission)
@@ -89,6 +89,22 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
     it "processes the second ordinary request on the same connection" $ do
         wire <- pipelined "HTTP/1.1" methodGet (\_ respond -> respond (responseLBS status200 [] "ok"))
         countResponses wire `shouldBe` 2
+
+    it "closes the connection after a malformed chunked body, and never reads the rest as a request" $ do
+        paths <- newIORef []
+        -- A handler fault is answered by Écluse's own perimeter, so warp does not see it escape.
+        let app request respond = do
+                atomicModifyIORef'_ paths (rawPathInfo request :)
+                outcome <- tryAny (boundedRead (MetadataBodyLimit 1024) (getRequestBodyChunk request))
+                respond (responseLBS (either (const status500) (const status200) outcome) [] "")
+        wire <- withRealWarp app $ \port ->
+            withLoopbackSocket port $ \client -> do
+                sendAll client "PUT /first HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n0\r\n\r\nGET /second HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                receiveAll client
+        readIORef paths `shouldReturn` ["/first"]
+        wire `shouldSatisfy` BS.isPrefixOf "HTTP/1.1 500 "
+        B8.map toLower wire `shouldSatisfy` BS.isInfixOf "\r\nconnection: close\r\n"
+        countResponses wire `shouldBe` 1
 
     describe "response headers and client address" $ do
         it "sends no Server header over HTTP/1.1, so a response does not name the warp version" $ do

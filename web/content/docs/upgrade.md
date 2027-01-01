@@ -23,6 +23,14 @@ docker run --rm --env-file ecluse.env \
 
 Mount your secret files too when you use the `_FILE` settings, and pass the memory and CPU limits of your deployment. It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
 
+## After 0.5.0 {#after-0-5-0}
+
+These changes are on `main` and ship with the next release.
+
+**What changes**
+
+- Écluse closes the connection after it refuses a malformed request body. It used to read what followed that body as the next request.
+
 ## 0.5.0 {#v0-5-0}
 
 **Before you roll**

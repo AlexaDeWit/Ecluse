@@ -133,8 +133,10 @@
         transportOverlay = hself: _hsuper:
           let fromHackage = hackageNoCheck hself;
           in {
-            warp = fromHackage "warp" "3.4.22"
-              "sha256-nra+JksA+joLcN7XEeG4OfOBHPFK/ZqhsqM11uAEcs0=";
+            # At least 3.4.23. Earlier releases read what follows a malformed chunked body
+            # as the next request on the connection.
+            warp = fromHackage "warp" "3.4.23"
+              "sha256-DU2KOch/nKGIj0/JLpKfC5v2SlRkQutQwGkzzzZUhwg=";
             wai = fromHackage "wai" "3.2.5"
               "17ay74pj72jhzvs60xqmhx50qrc0779mac3a1f4vfnfmp57z8s1y";
             http2 = fromHackage "http2" "5.4.14"

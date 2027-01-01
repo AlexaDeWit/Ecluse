@@ -16,7 +16,7 @@ source-repository-package
 
 -- Keep this index recent enough for the versions task freeze takes from Nix.
 -- See docs/getting-started.md, Dependency locking, for task bump-index-state.
-index-state: 2026-12-16T01:31:07Z
+index-state: 2027-01-01T18:23:42Z
 
 -- Bare cabal test does not enable tests during solving. Keep every command
 -- on the same tests-inclusive plan to avoid Cabal-7043.
