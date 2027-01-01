@@ -1,22 +1,8 @@
 packages: . vendor/lzma-managed
 
--- Hackage amazonka 2.0 excludes GHC 9.10 and containers 0.7. Pin the upstream
--- revision with flake.nix amazonkaRev. checks.amazonka-lockstep enforces equality.
-source-repository-package
-  type:     git
-  location: https://github.com/brendanhay/amazonka.git
-  tag:      b562aa3f24845e34b95748daae671860017426be
-  subdir:   lib/amazonka
-            lib/amazonka-core
-            lib/services/amazonka-sso
-            lib/services/amazonka-sts
-            lib/services/amazonka-codeartifact
-            lib/services/amazonka-sqs
-            lib/services/amazonka-s3
-
 -- Keep this index recent enough for the versions task freeze takes from Nix.
 -- See docs/getting-started.md, Dependency locking, for task bump-index-state.
-index-state: 2026-12-16T01:31:07Z
+index-state: 2027-01-01T18:23:42Z
 
 -- Bare cabal test does not enable tests during solving. Keep every command
 -- on the same tests-inclusive plan to avoid Cabal-7043.
@@ -26,13 +12,10 @@ tests: True
 -- component in the plan to avoid Cabal-7043.
 benchmarks: True
 
--- Match the Nix overlays until upstream widens. regression-simple caps base, aeson 2.3 fixes
--- HSEC-2026-0007, amazonka-core caps crypton.
+-- Match the Nix overlay until upstream widens. aeson 2.3 fixes HSEC-2026-0007, and openapi3
+-- compiles against it.
 allow-newer:
-  regression-simple:base,
-  insert-ordered-containers:aeson,
-  openapi3:aeson,
-  amazonka-core:crypton
+  openapi3:aeson
 
 -- Keep warnings fatal only for this package. A local override can use -Wwarn
 -- in cabal.project.local. Compiler flags are documented in docs/style.md.

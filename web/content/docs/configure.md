@@ -96,4 +96,4 @@ Review enabled mounts, rule order, advisory requirements, and warnings for the r
 
 An exit status of `0` confirms shared configuration validity. Role-specific refusals can appear as warnings. This check does not test cloud permissions or reachability.
 
-{{ next(path="@/docs/connect.md", title="Connect your package managers") }}
+{{ <next path="@/docs/connect.md" title="Connect your package managers" /> }}

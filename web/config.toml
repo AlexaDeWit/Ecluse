@@ -14,10 +14,12 @@ build_search_index = false
 insert_anchor_links = "right"
 
 # Class-based highlighting, coloured by sass/_syntax.scss from the page's own
-# tokens. Zola demands a theme name, and the stylesheet it writes goes unused.
+# tokens. The theme only numbers the classes: its colours are placeholders, and
+# the stylesheet Zola writes from it goes unused.
 [markdown.highlighting]
 style = "class"
-theme = "catppuccin-latte"
+theme = "ecluse"
+extra_themes = ["highlighting/ecluse.json"]
 
 [link_checker]
 # A broken internal link or anchor fails the build. External links are checked

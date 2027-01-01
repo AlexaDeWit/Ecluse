@@ -59,10 +59,10 @@ A refused version answers `403`, and the body names the deciding rule. For PyPI,
 
 Set `server.helpMessage` to tell callers how to contact your team.
 
-{{ task_link(path="@/docs/log-messages.md", title="Look up a log message", description="What a line in the proxy, worker, Pilot or Dredger log asks you to do.") }}
+{{ <task_link path="@/docs/log-messages.md" title="Look up a log message" description="What a line in the proxy, worker, Pilot or Dredger log asks you to do." /> }}
 
-{{ task_link(path="@/docs/policy.md", title="Understand the policy decision", description="Defaults, precedence, and integrity checks.") }}
+{{ <task_link path="@/docs/policy.md" title="Understand the policy decision" description="Defaults, precedence, and integrity checks." /> }}
 
-{{ task_link(path="@/docs/exceptions.md", title="Review a package exception", description="Allow one identity without disabling the policy globally.") }}
+{{ <task_link path="@/docs/exceptions.md" title="Review a package exception" description="Allow one identity without disabling the policy globally." /> }}
 
-{{ task_link(path="@/docs/advisory-behaviour.md", title="Investigate unavailable advisory evidence", description="Missing generations, stale data, and feed failures.") }}
+{{ <task_link path="@/docs/advisory-behaviour.md" title="Investigate unavailable advisory evidence" description="Missing generations, stale data, and feed failures." /> }}

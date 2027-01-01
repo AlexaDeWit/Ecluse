@@ -225,6 +225,6 @@ These series move for ordinary reasons. Chart them, and use the entries above fo
 | `ecluse.credential.token.ttl.seconds` at zero | Écluse renews on demand, so an [idle token expires](@/docs/operations.md#credential-expiry) without a fault. |
 | `ecluse.rule.breaker.state` and the cache gauges | They keep their last value, so a stale reading can outlast the condition. |
 
-{{ task_link(path="@/docs/operations.md", title="Operations reference", description="Probes, exit codes, log fields, metrics, and memory sizing.") }}
+{{ <task_link path="@/docs/operations.md" title="Operations reference" description="Probes, exit codes, log fields, metrics, and memory sizing." /> }}
 
-{{ task_link(path="@/docs/install-failed.md", title="Investigate a failed install", description="Start from a developer's report instead of a signal.") }}
+{{ <task_link path="@/docs/install-failed.md" title="Investigate a failed install" description="Start from a developer's report instead of a signal." /> }}

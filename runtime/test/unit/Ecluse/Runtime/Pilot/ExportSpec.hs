@@ -11,7 +11,6 @@ import Data.CaseInsensitive qualified as CI
 import Data.List (lookup)
 import Data.Text qualified as T
 import Network.HTTP.Types
-import Network.HTTP.Types.Header (hETag, hIfMatch, hIfNoneMatch)
 import Network.Wai (Application, Request, queryString, requestHeaders, requestMethod, responseLBS, strictRequestBody)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec

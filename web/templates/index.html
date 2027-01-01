@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ section.title }}: {{ section.extra.tagline | trim_end_matches(pat='.') }}{% endblock title %}
+{% block title %}{{ section.title }}: {{ section.extra.tagline | trim_end(pat='.') }}{% endblock title %}
 {% block description %}{{ section.description }}{% endblock description %}
 
 {% block head %}
@@ -8,7 +8,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Écluse" />
     <meta property="og:url" content="{{ section.permalink | safe }}" />
-    <meta property="og:title" content="{{ section.title }}: {{ section.extra.tagline | trim_end_matches(pat='.') }}" />
+    <meta property="og:title" content="{{ section.title }}: {{ section.extra.tagline | trim_end(pat='.') }}" />
     <meta property="og:description" content="{{ section.description }}" />
     <meta property="og:image" content="{{ get_url(path=social_image) }}" />
     <meta property="og:image:width" content="1200" />

@@ -32,10 +32,12 @@ Content-Type only for an upload with these parts:
 | `name` | One or more, which all name the same project. |
 | `version` | Exactly one, a PEP 440 version. |
 | `content` | Exactly one file part, whose file name parses as a wheel or source distribution of that project at that version. |
+| `requires_dist` | Any number, each a name with an optional version requirement and marker. One that names a URL is refused, because a client would fetch it from outside Écluse. |
 
 An upload that breaks any other rule in the table answers `400`. The guard compares versions under
 PEP 440 and wheel project names under PEP 503, so `Acme.Widget-1.0-py3-none-any.whl` matches
-`acme-widget` at `1.0.0`. It reads the `content` part's file name, never the file data. An upload
+`acme-widget` at `1.0.0`. It reads the `content` part's file name, never the file data, so
+a URL dependency that only the archive's own metadata names still passes. An upload
 also answers `400` when its file name:
 
 - holds a character other than an ASCII letter or digit, `-`, `_`, `.`, `!` or `+`
@@ -80,7 +82,7 @@ The package client, such as pip, verifies advertised companion digests on ordina
 Distribution bytes stay unchanged. The proxy hashes the complete upstream index for response
 validators, including fields omitted from the served response.
 
-{{ generated(name="openapi") }}
+{{ <generated name="openapi" /> }}
 
 The raw OpenAPI document is published at [/api/openapi.json](/api/openapi.json).
 

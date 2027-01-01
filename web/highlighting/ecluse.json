@@ -1,0 +1,13 @@
+{
+  "name": "ecluse",
+  "type": "light",
+  "colors": { "editor.foreground": "#000000", "editor.background": "#FFFFFF" },
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#000001" } },
+    { "scope": ["punctuation", "meta.separator"], "settings": { "foreground": "#000002" } },
+    { "scope": ["string", "punctuation.definition.string"], "settings": { "foreground": "#000003" } },
+    { "scope": ["keyword", "storage"], "settings": { "foreground": "#000004" } },
+    { "scope": ["constant"], "settings": { "foreground": "#000005" } },
+    { "scope": ["entity", "support"], "settings": { "foreground": "#000006" } }
+  ]
+}

@@ -21,7 +21,7 @@ Cargo reads private crates through `privateUpstream` like every other ecosystem.
 
 Changing a public admission rule does not immediately block an existing private copy. See [Admission, revocation, and retained copies](@/docs/revocation.md).
 
-{{ diagram(name="metadata-admission", alt="Version discovery and admission, from the shared threat model.") }}
+{{ <diagram name="metadata-admission" alt="Version discovery and admission, from the shared threat model." /> }}
 
 ## The caller and worker have different authority {#credentials}
 

@@ -1,0 +1,87 @@
+{# Components for the templates and the Markdown pages. Zola renders a page's template syntax before its Markdown, so a component a page calls must not hold a blank line. #}
+
+{% component sidebar(@config, current, group) %}
+<nav id="docs-nav" class="sidebar" aria-label="Documentation" data-pagefind-ignore>
+  <a class="sidebar-heading" href="{{ get_url(path='@/docs/_index.md') }}">Operator manual</a>
+  {% for entry in config.extra.docs_navigation %}
+  <details class="sidebar-group"{% if entry.title == group %} open{% endif %}>
+    <summary>{{ entry.title }}</summary>
+    {% for slug in entry.pages %}
+    {% set target = get_page(path="docs/" ~ slug ~ ".md") %}
+    <a href="{{ target.permalink | safe }}"{% if current == target.permalink %} aria-current="page"{% endif %}>{{ target.extra.nav_title | default(value=target.title) }}</a>
+    {% endfor %}
+  </details>
+  {% endfor %}
+  <div class="sidebar-group"><a href="{{ get_url(path='@/docs/threat-model.md') }}">Threat model</a><a href="{{ get_url(path='@/api/_index.md') }}">API reference</a></div>
+</nav>
+{% endcomponent sidebar %}
+
+{% component outline_links(headings) %}
+{% for heading in headings %}
+{% if heading.level == 2 %}<a href="#{{ heading.id }}">{{ heading.title | safe }}</a>{% endif %}
+{% endfor %}
+{% endcomponent outline_links %}
+
+{% component inline_outline(headings) %}
+{% if headings | length > 0 %}
+<details class="inline-outline" data-pagefind-ignore>
+  <summary>On this page</summary>
+  <nav aria-label="On this page">{{ <outline_links headings={headings} /> }}</nav>
+</details>
+{% endif %}
+{% endcomponent inline_outline %}
+
+{% component outline(headings) %}
+<aside class="page-outline" aria-label="On this page" data-pagefind-ignore>
+  {% if headings | length > 0 %}<p>On this page</p>{% endif %}
+  {{ <outline_links headings={headings} /> }}
+  <div class="outline-extra"><a href="{{ get_url(path='@/docs/install-failed.md') }}">Investigate a failed install</a><a href="{{ get_url(path='@/docs/threat-model.md') }}">Threat model</a></div>
+</aside>
+{% endcomponent outline %}
+
+{% component progress(current) %}
+{% set steps = ["plan-deployment", "configure", "connect", "verify"] %}
+{% set labels = ["1. Deployment", "2. Configuration", "3. Clients", "4. Verification"] %}
+<nav class="step-nav" aria-label="Setup progress" data-pagefind-ignore>
+{% for slug in steps %}
+{% set target = get_page(path="docs/" ~ slug ~ ".md") %}
+<a href="{{ target.permalink | safe }}"{% if current == target.permalink %} aria-current="page"{% endif %}>{{ labels[loop.index0] }}</a>
+{% endfor %}
+</nav>
+{% endcomponent progress %}
+
+{% component task_link(path: string, title: string, description: string) -%}
+<a class="task-link" href="{{ get_url(path=path) }}">
+<span><strong>{{ title }}</strong><small>{{ description }}</small></span><span aria-hidden="true">&rarr;</span></a>
+{%- endcomponent task_link %}
+
+{% component next(path: string, title: string) -%}
+<a class="next-link" href="{{ get_url(path=path) }}">
+<small>Next</small><strong>{{ title }} <span aria-hidden="true">&rarr;</span></strong></a>
+{%- endcomponent next %}
+
+{% component note(title: string, warning=false) -%}
+<aside class="callout{% if warning %} warning{% endif %}"><strong>{{ title }}</strong>{{ body | markdown | safe }}</aside>
+{%- endcomponent note %}
+
+{# Keep missing generated diagrams as build errors. #}
+{% component diagram(name: string, alt: string, caption="") -%}
+{%- set diagram_contents = load_data(path="static/diagrams/" ~ name ~ ".svg", format="plain") -%}
+{%- set asset = get_url(path="diagrams/" ~ name ~ ".svg") -%}
+<figure class="diagram">
+  <a href="{{ asset }}" aria-label="Open full-size diagram: {{ alt }}">
+    <img src="{{ asset }}" alt="{{ alt }}" loading="lazy" />
+  </a>
+  <figcaption>{% if caption %}{{ caption }} {% endif %}<a href="{{ asset }}">Open full-size diagram</a></figcaption>
+</figure>
+{%- endcomponent diagram %}
+
+{% component generated(name: string) -%}
+{{ load_data(path="generated/" ~ name ~ ".md", format="plain") | safe }}
+{%- endcomponent generated %}
+
+{% component config_reference() -%}
+```yaml
+{{ load_data(path="generated/default.yaml", format="plain") | safe }}
+```
+{%- endcomponent config_reference %}

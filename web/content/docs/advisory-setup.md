@@ -72,4 +72,4 @@ The default remediation rule needs EPSS data. If that feed fails, the publisher 
 
 Trusted private copies remain readable until eligible removal. Advisory outages do not authorise deletion.
 
-{{ next(path="@/docs/advisory-behaviour.md", title="Understand advisory freshness and failures") }}
+{{ <next path="@/docs/advisory-behaviour.md" title="Understand advisory freshness and failures" /> }}

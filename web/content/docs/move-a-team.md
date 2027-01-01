@@ -165,4 +165,4 @@ Revert the commit that set the address, and remove any user-level address. Where
 - **uv and Bundler:** run `uv lock` or `bundle lock`.
 - **Poetry:** delete each `[package.source]` block that names `ecluse` from `poetry.lock`, then run `poetry lock`. Otherwise Poetry stops with `Repository "ecluse" does not exist`.
 
-{{ next(path="@/docs/operate.md", title="Operate and upgrade Écluse") }}
+{{ <next path="@/docs/operate.md" title="Operate and upgrade Écluse" /> }}

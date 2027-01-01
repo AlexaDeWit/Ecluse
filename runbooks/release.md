@@ -54,6 +54,11 @@ Take the fix first when a `flake.lock` refresh carries it. When a finding does n
 it in the Security tab with the reason, and later releases stop asking about that version. Your `gh` login
 needs to read code scanning alerts, and `task init-release` refuses when it cannot.
 
+Read the Hackage entries on Renovate's
+[Dependency Dashboard](https://github.com/AlexaDeWit/Ecluse/issues/55) as well. They are newer releases
+of libraries that `flake.nix` pins by hand. An upstream security release without an advisory shows only
+there, so read the changelog of each release within a pinned series, and take a security fix first.
+
 Give the [upgrade notes](../web/content/docs/upgrade.md) a section for this version: rename "After
 X.Y.Z" to the new version, and keep its steps in the order an operator does them. Without a section,
 an operator cannot tell a release that needs nothing from one whose notes are missing.

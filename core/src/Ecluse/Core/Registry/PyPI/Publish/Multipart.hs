@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT
 {-# LANGUAGE TupleSections #-}
 
--- | Bounded reading of the name, version, @:action@ and file name claims in the unchanged PyPI publication relay body.
+-- | Bounded reading of the name, version, @:action@, dependency and file name claims in the unchanged PyPI publication relay body.
 module Ecluse.Core.Registry.PyPI.Publish.Multipart (uploadClaims, pypiFileUploadOnly, pypiSdistNameForm, pypiVersionForm) where
 
 import Data.ByteString qualified as BS
@@ -17,18 +17,21 @@ import UnliftIO.Exception (tryAny)
 import Ecluse.Core.Package (PackageName)
 import Ecluse.Core.Registry (ParseError (..), PublishBodyFault (PublishMalformed, PublishUnsupported), parseRefusal)
 import Ecluse.Core.Registry.PyPI.Project (builtFileCoordinate, canonicalName, fcVersionKey, projectName)
+import Ecluse.Core.Registry.PyPI.Publish.Requirement (checkRequirement, unreadableRequirement)
 import Ecluse.Core.Security.Limits (Limits (..))
 import Ecluse.Core.Server.Path (Filename, mkFilename, unFilename)
 import Ecluse.Core.Text (isAsciiAlphaNum)
 import Ecluse.Core.Version (canonicalPep440, renderVersion)
 
--- | The agreed project name of one @file_upload@ whose file name names that project at the declared version.
+{- | The agreed project name of one @file_upload@ whose file name names that project at the declared version.
+A form dependency that names a URL refuses the upload. The archive's own metadata goes unread.
+-}
 uploadClaims :: Limits -> Maybe ByteString -> ByteString -> IO (Either PublishBodyFault [Text])
 uploadClaims limits contentType body = case checkedFields limits contentType body of
     Left fault -> pure (Left (PublishMalformed fault))
     Right claims -> case first PublishMalformed (formValues ActionField claims) >>= uploadAction of
         Left fault -> pure (Left fault)
-        Right () -> first PublishMalformed . (>>= releaseFile claims) <$> agreedName limits claims
+        Right () -> first PublishMalformed . (>>= \name -> releaseFile claims name <* registryDependencies claims) <$> agreedName limits claims
 
 -- | The @501@ reason for any other @:action@, such as @remove_pkg@ or @doc_upload@.
 pypiFileUploadOnly :: Text
@@ -114,6 +117,9 @@ releaseFile claims name = do
     utf8 = rightToMaybe . TE.decodeUtf8'
     declaredVersion = canonicalPep440 <=< utf8
 
+registryDependencies :: [Claim] -> Either ParseError ()
+registryDependencies claims = formValues DependencyField claims >>= traverse_ (either (const (parseRefusal (unreadableRequirement Nothing))) checkRequirement . TE.decodeUtf8')
+
 -- Wheel and sdist names hold only these characters, so the gate also refuses whitespace and percent signs.
 distributionFilename :: Text -> Maybe Filename
 distributionFilename raw = do
@@ -126,12 +132,12 @@ formValues field claims = traverse plainValue [(file, value) | FormClaim found f
   where
     plainValue = \case
         (Nothing, value) -> Right value
-        (Just _, _) -> parseRefusal "multipart name, version, or :action is a file part"
+        (Just _, _) -> parseRefusal "multipart name, version, :action, or requires_dist is a file part"
 
 -- The parts the guard reads: a form field with any file name it carries, and the content part's file name, never its data.
 data Claim = FormClaim FormField (Maybe ByteString) ByteString | ContentClaim (Maybe ByteString)
 
-data FormField = NameField | ActionField | VersionField
+data FormField = NameField | ActionField | VersionField | DependencyField
     deriving stock (Eq)
 
 checkedFields :: Limits -> Maybe ByteString -> ByteString -> Either ParseError [Claim]
@@ -209,4 +215,5 @@ partClaim name filename = case name of
     "name" -> Just (FormClaim NameField filename)
     ":action" -> Just (FormClaim ActionField filename)
     "version" -> Just (FormClaim VersionField filename)
+    "requires_dist" -> Just (FormClaim DependencyField filename)
     _ -> Nothing

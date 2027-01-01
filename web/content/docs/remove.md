@@ -11,9 +11,9 @@ kind = "Guide"
 reference = "/docs/dredger/"
 +++
 
-{% note(title="Deletion can remove the only surviving copy", warning=true) %}
+{% <note title="Deletion can remove the only surviving copy" warning={true}> %}
 An upstream registry may no longer hold the version. Review the exact package, version, and target repositories before enabling deletion.
-{% end %}
+{% </note> %}
 
 ## Prepare the policy and targets {#prepare}
 
@@ -59,6 +59,6 @@ Reaching the cap halts cleanup for the process's lifetime. Liveness stays health
 
 Investigate the policy and advisory generation before restarting or increasing the cap. An automatic restart would reset the deletion budget.
 
-{{ task_link(path="@/docs/revocation.md", title="Read the revocation rules", description="Decisive denies, protected names, retained copies, and rollout order.") }}
+{{ <task_link path="@/docs/revocation.md" title="Read the revocation rules" description="Decisive denies, protected names, retained copies, and rollout order." /> }}
 
-{{ task_link(path="@/docs/dredger.md", title="Read the complete cleanup reference", description="Cycle budgets, full walks, consent, backend limits, and recovery.") }}
+{{ <task_link path="@/docs/dredger.md" title="Read the complete cleanup reference" description="Cycle budgets, full walks, consent, backend limits, and recovery." /> }}

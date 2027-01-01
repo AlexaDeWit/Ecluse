@@ -23,16 +23,32 @@ docker run --rm --env-file ecluse.env \
 
 Mount your secret files too when you use the `_FILE` settings, and pass the memory and CPU limits of your deployment. It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
 
+## After 0.5.0 {#after-0-5-0}
+
+These changes are on `main` and ship with the next release.
+
+**Before you roll**
+
+- Check who issued the TLS certificates of your own registries and endpoints. The image follows Mozilla's list of certificate authorities, which dropped five roots: Buypass Class 2 Root CA, Buypass Class 3 Root CA, Certigna Root CA, QuoVadis Root CA 1 G3 and QuoVadis Root CA 3 G3. A store whose certificate comes from one of them needs [your own CA bundle](@/docs/deployment.md#trusted-certificate-authorities).
+- Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`. Publish the helper to your registry and depend on its version.
+
+**What changes**
+
+- Écluse closes the connection after it refuses a malformed request body. It used to read what followed that body as the next request.
+- The image's C libraries come from NixOS 26.11, because 26.05 gets no more security fixes.
+
 ## 0.5.0 {#v0-5-0}
 
 **Before you roll**
 
 - Merge any key that your YAML document writes twice. The last one used to win in silence. The boot now refuses the document and names each repeated key.
 - Check that no secret is empty or holds a line break. The boot now refuses one, and drops a Windows line ending from a `_FILE` secret.
-- Read your `DenyByIdentity` and `AllowByIdentity` rules again. A Python or Cargo name now matches in any spelling, such as `PyYAML` and `pyyaml`, and a Python version does too, such as `1.0.0` and `1`. A deny that never matched starts to match, so new requests are refused and the Dredger deletes the copies it names. Preview that with [`ecluse dredger --dry-run`](@/docs/remove.md). An allow that never matched starts to admit versions past the minimum age.
+- Read your `DenyByIdentity` and `AllowByIdentity` rules again. A Python or Cargo name now matches in any spelling, such as `PyYAML` and `pyyaml`, and a Python version does too, such as `1.0.0` and `1`. A deny that never matched starts to match, so new requests are refused and the Dredger deletes the copies it names. Preview that with [`ecluse dredger --dry-run`](@/docs/remove.md). An allow that never matched starts to admit the versions it names at once, without the minimum age and past `DenyIfCve` and `DenyIfEpss` at their default precedence. Remove any allow you no longer want.
 - Correct any `identity` or `scope` that no package can carry, such as an empty one or `pyyaml==6.0`. The boot now refuses it.
 - Let the proxy reach its region's [CodeArtifact file bucket](@/docs/private-reads.md#file-bucket) when it reads files from CodeArtifact.
 - Raise the response timeout of your load balancer. A file download can now run for 300 seconds, up from 60 ([What the edge provides](@/docs/deployment.md#edge-and-listener)).
+- Run the new version's [`ecluse dredger --dry-run`](@/docs/remove.md) before you let it delete. It now deletes a denied version that CodeArtifact lists as `Unlisted`, from the mirror and the private cache. 0.4.0 tried to and could not. An npm client whose lockfile already names such a version can still download it, from CodeArtifact or through Écluse. This follows AWS's documentation and has not been run against a real CodeArtifact.
+- Raise the termination grace period by 5 seconds when telemetry is on, for the last export ([Graceful shutdown](@/docs/operations.md#graceful-shutdown-and-pod-drain)).
 - Look for an EKS Pod Identity association on the service accounts that Écluse runs under. Écluse used to ignore it, and could run as the node's role without a message. It now takes the associated role, so give that role its [grants](@/docs/deployment.md#role-identities-and-least-privilege) and let the pod reach the [Pod Identity agent](@/docs/deployment.md#network-egress) first. Check a service account that also has an IRSA annotation, because EKS then gives the pod the associated role alone.
 - Verify the image against its new signer, `publish.yml` on `main`. The [README](https://github.com/AlexaDeWit/Ecluse#verifying-the-image) has the command for each version.
 
@@ -44,7 +60,9 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 
 - Écluse keeps no record beside the mirror repository, and `mirrorState.url` is no longer read. A config that still sets it loads. No copy needs migrating. A half-finished copy is finished by the next download of a missing file.
 - A mirrored PyPI, Cargo or RubyGems release is described by the public registry's rows while that registry can be read. A later yank shows, and so does a file published after the copy. During a public outage the listing shows the files, yank marks and publication times that the private registry holds ([Mirror completion and recovery](@/docs/mirror-behaviour.md#partial)).
-- A private release that shares no file with its public namesake gains none of that release's files.
+- A PyPI, Cargo or RubyGems release of your own that shares no file with its public namesake gains none of that release's files. For PyPI and RubyGems, a direct download of one of those public files used to work, and now answers `404`.
+- An npm package that no public version is admitted for now keeps the `latest` tag that the private registry gives it. Écluse used to name the highest stable version. Check that tag on your own packages, because a plain `npm install` follows it.
+- A failed refresh of AWS credentials no longer ends the process. It logs a `warn` line that starts `AWS credential refresh failed` and tries again within about a minute. The held credentials stay in use until they expire.
 - Monitors move. A missing package or version now has the value `not_found`, where it had `unavailable` or `upstream_status`. A metadata read answered `408`, `429` or `5xx` logs at `warn`, not `error`. `ecluse.upstream.fetch.errors` also counts failed file reads, and names a timeout `timeout`, where it had `connection`. [What to alert on](@/docs/alerting.md) has the current queries.
 - A RubyGems release keeps its supported files when rubygems.org also lists one that Écluse does not serve, such as a [content-addressed gem](@/docs/protocol-support.md#gem-rows). The whole release used to disappear, so your rules now judge releases that clients could not see before. `DenyIfYanked` can now confirm a yank for these gems.
 - The mirror worker now copies gems that RubyGems releases before 3 built, and wheels that carry Core Metadata 2.0. It used to refuse them, so expect new copies of older releases as they are downloaded. `gem install` works for those gems too, where it answered `502`. Publishing through Écluse accepts such gems as well. Whether CodeArtifact takes a gem without checksums, or a wheel with Core Metadata 2.0, is untested.
@@ -52,15 +70,18 @@ Update every proxy before any worker. An older proxy hides the missing files of 
 - A role on EKS can use EKS Pod Identity in place of IRSA, with no setting in Écluse. Nobody has tried this on a real EKS cluster yet. When the Pod Identity agent fails or refuses the pod, Écluse now has no AWS identity. Before, it could run as the node's role. The deployment guide says [what each role does then](@/docs/deployment.md#role-identities-and-least-privilege).
 - A listing whose every version is refused logs one `info` line for each request.
 - A Dredger with a `quotaOverrides` entry that its store never uses now sweeps at the default pace, where it had no limit.
-- The Dredger now deletes a denied version that CodeArtifact lists as `Unlisted`, which clients can still install by its exact version. It used to require `Published`, a condition such a version fails. This follows AWS's API reference and has not been run against a real CodeArtifact. [`ecluse dredger --dry-run`](@/docs/remove.md) lists what it would delete.
 - `/livez` on a process that runs the mirror worker fails after 660 to 960 seconds without progress, where it was 660.
-- A shutdown can take 5 seconds longer when telemetry is on, for the last export.
 - `ecluse dredger --once` exits with `1` when it is stopped early.
 - Clients fetch each npm, PyPI and Cargo listing again once, because every `ETag` changes.
 
 **To go back to 0.4.0**
 
-Stop the new workers. Finish or delete every half copy made since the upgrade, because 0.4.0 would hide its missing files for good. Set `mirrorState.url` again where 0.4.0 needs it, and write each identity rule in [the spelling that 0.4.0 matches](@/docs/configuration.md#rule-policy), because it ignores the others without a message. Where a pod uses EKS Pod Identity, bind the role with IRSA and then delete the association, because 0.4.0 ignores Pod Identity and can run as the node's role. Start the older proxies, then the older workers. So keep the old state bucket and its grants until you are sure that you will not go back.
+1. While the new workers still run, let the queue empty, so that they finish the copies they started. Their logs name a version they could not finish in a line that starts `mirror file not copied` or `mirror files left for a later delivery`. Delete each one that is still incomplete from the mirror, because 0.4.0 would hide its missing files for good.
+2. Stop the new workers. A proxy with an embedded worker stops with it.
+3. Set `mirrorState.url` again if a PyPI, Cargo or RubyGems mount has a `mirrorTarget`. 0.4.0 refuses to boot without it. Keep the old state bucket and its grants until you are sure that you will not go back.
+4. Write each identity rule in [the spelling that 0.4.0 matches](@/docs/configuration.md#rule-policy), because it ignores the others without a message.
+5. Where a pod uses EKS Pod Identity, bind the role with IRSA and then delete the association, because 0.4.0 ignores Pod Identity and can run as the node's role.
+6. Start the older proxies, then the older workers.
 
 ## 0.4.0 {#v0-4-0}
 

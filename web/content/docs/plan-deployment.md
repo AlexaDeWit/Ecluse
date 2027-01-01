@@ -81,4 +81,4 @@ Use EKS Pod Identity or IRSA on EKS, or an ECS task role on ECS, for service cre
 
 The [permission reference](@/docs/permissions.md) lists what each role needs. Creating the resources and attaching those permissions follows your normal platform process.
 
-{{ next(path="@/docs/configure.md", title="Package your configuration") }}
+{{ <next path="@/docs/configure.md" title="Package your configuration" /> }}

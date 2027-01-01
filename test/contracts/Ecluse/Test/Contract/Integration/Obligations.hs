@@ -525,6 +525,7 @@ integrationObligations =
         , "integration/publication/native-pypi-014"
         , "integration/publication/native-pypi-015"
         , "integration/publication/native-pypi-016"
+        , "integration/publication/native-pypi-017"
         , "integration/publication/rubygems-001"
         , "integration/publication/rubygems-002"
         , "integration/publication/rubygems-003"

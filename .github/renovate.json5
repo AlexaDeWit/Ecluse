@@ -4,11 +4,11 @@
   // One bot for the ecosystems this repo automates: Nix flake inputs, GitHub
   // Actions, and (the reason we left Dependabot) Haskell/Hackage cabal
   // dependencies, which Dependabot has no manager for. Runs as the hosted Mend
-  // "Renovate Community Cloud" app (free for public repos). Deliberately out of
-  // scope: the version pins inside flake.nix (callHackageDirect, fetchFromGitHub,
-  // fetchurl); each is a hash-pinned, hand-audited choice a bot cannot bump
-  // without also recomputing the hash, and the Haskell ones still reach the
-  // osv-scanner scan in security.yml through the generated freeze.
+  // "Renovate Community Cloud" app (free for public repos). It cannot bump the
+  // version pins inside flake.nix, because each carries a hash that a bot would
+  // have to recompute. For the Hackage ones it lists the newer releases on the
+  // Dependency Dashboard instead (customManagers below). The other fetches in
+  // flake.nix stay out of scope.
   extends: [
     "config:recommended",
     // Keep every GitHub Action pinned to a full-length commit SHA with the
@@ -26,6 +26,9 @@
   // release yanked shortly after it ships is never proposed here. This cannot
   // cover the flake.lock refresh below: a lock refresh carries no publication
   // dates to age out, and branch inputs move on the weekly schedule alone.
+  // Renovate holds an update for good when it cannot read its release date, and
+  // its Hackage and git datasources give none. The `timestamp-optional` rules
+  // in packageRules let those through.
   minimumReleaseAge: "7 days",
 
   // Withhold an update still inside its quarantine entirely, rather than
@@ -72,12 +75,12 @@
 
   // OSV-based vulnerability alerting stays OFF. Renovate writes an OSV
   // advisory's fix as an `allowedVersions` constraint of the form `>= X`, or
-  // `> X` for a last-affected version. The pvp versioning of the freeze's
-  // regex manager below accepts a range only as a lower and upper bound pair
-  // (`>=X && <Y`), and Renovate's npm semver fallback rejects a version of
-  // four or more parts. So an HSEC advisory that affects a freeze pin and names
-  // such a fix version, as many Hackage versions are, makes the resolved config
-  // invalid, and Renovate then stops raising PRs for the whole repository. The
+  // `> X` for a last-affected version. The pvp versioning of Hackage bounds
+  // accepts a range only as a lower and upper bound pair (`>=X && <Y`), and
+  // Renovate's npm semver fallback rejects a version of four or more parts. So
+  // an HSEC advisory that affects a Hackage dependency and names such a fix
+  // version, as many Hackage versions are, makes the resolved config invalid,
+  // and Renovate then stops raising PRs for the whole repository. The
   // Haskell detection arm of record is the scheduled osv-scanner scan in
   // security.yml (`task scan-osv`), and it is unaffected.
   // Re-enable only once Renovate's pvp versioning accepts the `>= X` and `> X`
@@ -90,80 +93,72 @@
     minimumReleaseAge: null,
   },
 
-  // Refresh flake.lock weekly. The inputs track *branches* (nixos-26.05), which
-  // carry no version for Renovate to bump; a lock refresh is how the whole
-  // closure moves forward, C libraries and Haskell package set alike. This is
-  // the single dependency-update lever now that the freeze is derived from the set. If
-  // a refresh moves Haskell versions, checks.freeze-sync reds the PR and one
+  // Refresh flake.lock weekly. The inputs track *branches* (nixos-26.11), which
+  // only change name twice a year; a lock refresh is how the whole
+  // closure moves forward, C libraries and Haskell package set alike, apart
+  // from the releases that flake.nix pins itself (customManagers below). If a
+  // refresh moves Haskell versions, checks.freeze-sync reds the PR and one
   // `task freeze` commit completes it (docs/getting-started.md → "Dependency locking").
   lockFileMaintenance: {
     enabled: true,
     schedule: ["before 9am on monday"],
   },
 
-  // Renovate has no manager for `cabal.project.freeze` (its sole Haskell
-  // manager, `haskell-cabal`, matches only `*.cabal` files and parses only the
-  // explicit `>= && <` bound form: today the two tls bounds and
-  // optparse-applicative, missing every caret-bounded declaration and the whole
-  // transitive tree). The freeze is machine-generated (flake.nix `cabal-freeze`,
-  // copied by `task freeze`), so its format is dead-uniform and this one-line
-  // regex extracts the full resolved closure at exact versions, feeding the
-  // Dependency Dashboard inventory.
-  // Caveat: the amazonka entries name the Hackage 2.0 release, while the real
-  // source is the git rev pinned in flake.nix and cabal.project.
+  // The Hackage releases that flake.nix pins ahead of nixpkgs (`fromHackage`).
+  // A flake.lock refresh never moves them, and an upstream security release
+  // without an HSEC advisory never reaches osv-scanner, so this list on the
+  // Dependency Dashboard is what shows that a pin is behind. The freeze is not
+  // read here. It is generated from the package set, and the Hackage
+  // versioning (pvp) accepts only ranges, so its entries never showed an update.
   customManagers: [
     {
       customType: "regex",
-      managerFilePatterns: ["/(^|/)cabal\\.project\\.freeze$/"],
+      managerFilePatterns: ["/^flake\\.nix$/"],
       matchStrings: [
-        "any\\.(?<depName>[a-zA-Z0-9][a-zA-Z0-9-]*) ==(?<currentValue>[0-9][0-9.]*)",
+        'fromHackage "(?<depName>[a-zA-Z0-9-]+)" "(?<currentValue>[0-9.]+)"',
       ],
       datasourceTemplate: "hackage",
-      versioningTemplate: "pvp",
+      versioningTemplate: "loose",
     },
-  ],
-
-  // Some freeze entries have no Hackage release, so their lookup can only fail
-  // ("Failed to look up hackage package ghc-platform: no-result"). rts and
-  // system-cxx-std-lib are GHC's wired-in and virtual packages, ghc-platform
-  // and ghc-toolchain are boot libraries built from the GHC source tree and
-  // never published, and ecluse-lzma-managed is the in-repo package under
-  // vendor/lzma-managed. Everything else in the freeze, GHC-bundled or not,
-  // stays visible on the Dependency Dashboard. This list binds only Renovate:
-  // the osv-scanner scan in security.yml still reads every freeze entry.
-  ignoreDeps: [
-    "rts",
-    "system-cxx-std-lib",
-    "ghc-platform",
-    "ghc-toolchain",
-    "ecluse-lzma-managed",
   ],
 
   packageRules: [
-    // Flake inputs + the flake.lock refresh → build(deps).
+    // Flake inputs + the flake.lock refresh → build(deps). A new nixpkgs
+    // release branch is proposed as a PR, because the old one stops getting
+    // security fixes a month after it appears.
     {
       matchManagers: ["nix"],
       semanticCommitType: "build",
+      minimumReleaseAgeBehaviour: "timestamp-optional",
     },
 
-    // Haskell library bounds in ecluse.cabal → build(deps). "widen" only raises
-    // UPPER bounds, so a new Hackage release is *allowed* without forcing a
-    // lower bound the nixpkgs set (the version authority) cannot satisfy.
+    // Saerskriven is pinned to the commit that packages a release, not to the
+    // newest one, so its updates wait on the Dependency Dashboard.
+    {
+      matchManagers: ["nix"],
+      matchDepNames: ["saerskriven"],
+      dependencyDashboardApproval: true,
+    },
+
+    // Hackage releases are listed on the Dependency Dashboard and never become a
+    // PR by themselves. The Nix package set is the version authority: a bound
+    // alone changes nothing that ships, and a flake.nix pin needs its new hash.
+    // An in-series release is listed apart from a newer series, because that is
+    // where upstream backports its security fixes.
+    {
+      matchDatasources: ["hackage"],
+      semanticCommitType: "build",
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+      dependencyDashboardApproval: true,
+      separateMinorPatch: true,
+    },
+
+    // Haskell library bounds in ecluse.cabal. "widen" only raises UPPER bounds,
+    // so a new Hackage release is *allowed* without forcing a lower bound the
+    // nixpkgs set cannot satisfy.
     {
       matchManagers: ["haskell-cabal"],
-      semanticCommitType: "build",
       rangeStrategy: "widen",
-    },
-
-    // The freeze is a *generated* projection of the Nix package set; hand-edits
-    // to single lines fight the generator and fail checks.freeze-sync. So
-    // freeze deps surface on the Dependency Dashboard for visibility but never
-    // as routine update PRs. An HSEC advisory reaches the repo through the
-    // osv-scanner scan in security.yml instead, and its fix is flake-side.
-    {
-      matchFileNames: ["cabal.project.freeze"],
-      semanticCommitType: "build",
-      dependencyDashboardApproval: true,
     },
 
     // GitHub Actions → ci(deps).

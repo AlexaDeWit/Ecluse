@@ -43,8 +43,8 @@ Your platform controls who can reach Écluse and which network destinations buil
 
 Écluse does not scan package code for malware or host package archives. It cannot remove a package already installed or cached on a client.
 
-{{ task_link(path="@/docs/setup.md", title="Set up Écluse", description="Choose the capabilities you need and configure a deployment.") }}
+{{ <task_link path="@/docs/setup.md" title="Set up Écluse" description="Choose the capabilities you need and configure a deployment." /> }}
 
-{{ task_link(path="@/docs/security.md", title="Review the security model", description="Trust assumptions, enforcement limits, and the rendered threat model.") }}
+{{ <task_link path="@/docs/security.md" title="Review the security model" description="Trust assumptions, enforcement limits, and the rendered threat model." /> }}
 
-{{ task_link(path="@/docs/behaviour.md", title="Read the detailed behaviour", description="Admission, private reads, advisory failures, and revocation.") }}
+{{ <task_link path="@/docs/behaviour.md" title="Read the detailed behaviour" description="Admission, private reads, advisory failures, and revocation." /> }}

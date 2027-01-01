@@ -121,7 +121,8 @@ other than `file_upload`. It returns `400` for an upload without exactly one `ve
 one `content` file part. It also returns `400` when the `content` file name does not name the
 declared project and `version` as a build tool spells them. A source distribution must be named
 `{normalised_name}-{version}.tar.gz`, as PEP 625 defines. A body that hides a boundary delimiter
-inside a part gets `400` too. Mirror, Pilot, and Dredger expose their health probes on
+inside a part gets `400` too, and so does a `requires_dist` field that names a URL or cannot be read
+as a version requirement. Mirror, Pilot, and Dredger expose their health probes on
 `ECLUSE_SERVER__PORT`. A separate metrics listener appears only when telemetry is on and
 `OTEL_METRICS_EXPORTER=prometheus`. Co-located Prometheus listeners need distinct ports
 ([Telemetry](@/docs/operations.md#telemetry-opt-in)).

@@ -47,12 +47,12 @@ Go back to an older version only when the warning names it. An older version can
 
 ## Operational references {#details}
 
-{{ task_link(path="@/docs/upgrade.md", title="Upgrade notes by release", description="Configuration, order, and rollback for each version.") }}
+{{ <task_link path="@/docs/upgrade.md" title="Upgrade notes by release" description="Configuration, order, and rollback for each version." /> }}
 
-{{ task_link(path="@/docs/operations.md#memory-plan-and-runtime-sizing", title="Memory and runtime sizing", description="Budgets, admission controls, capacity, and detailed arithmetic.") }}
+{{ <task_link path="@/docs/operations.md#memory-plan-and-runtime-sizing" title="Memory and runtime sizing" description="Budgets, admission controls, capacity, and detailed arithmetic." /> }}
 
-{{ task_link(path="@/docs/operations.md#advisory-publication-guard", title="Advisory publication recovery", description="Publication guards, rebaselining, and restoring artifacts.") }}
+{{ <task_link path="@/docs/operations.md#advisory-publication-guard" title="Advisory publication recovery" description="Publication guards, rebaselining, and restoring artifacts." /> }}
 
-{{ task_link(path="@/docs/operations.md#mirror-receipts-and-their-visibility", title="Mirror retries and poison jobs", description="Visibility renewal, redelivery, and retired work.") }}
+{{ <task_link path="@/docs/operations.md#mirror-receipts-and-their-visibility" title="Mirror retries and poison jobs" description="Visibility renewal, redelivery, and retired work." /> }}
 
-{{ task_link(path="@/docs/remove.md", title="Remove blocked packages", description="Preview, consent, deletion, and verification.") }}
+{{ <task_link path="@/docs/remove.md" title="Remove blocked packages" description="Preview, consent, deletion, and verification." /> }}

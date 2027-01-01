@@ -35,8 +35,8 @@ The cleanup full-walk cursor needs restricted tag-write permission. That permiss
 
 ## Exact actions and resource scopes {#references}
 
-{{ task_link(path="@/docs/deployment.md#role-identities-and-least-privilege", title="Role permissions", description="AWS actions, role separation, and identity requirements.") }}
+{{ <task_link path="@/docs/deployment.md#role-identities-and-least-privilege" title="Role permissions" description="AWS actions, role separation, and identity requirements." /> }}
 
-{{ task_link(path="@/docs/dredger.md#permissions", title="Cleanup permissions", description="Inventory, deletion, consent, and cursor scopes for each maintained target.") }}
+{{ <task_link path="@/docs/dredger.md#permissions" title="Cleanup permissions" description="Inventory, deletion, consent, and cursor scopes for each maintained target." /> }}
 
-{{ task_link(path="@/docs/pypi-setup.md#assign-credentials-and-roles", title="PyPI roles", description="Which identity reads and which uploads for a PyPI mirror.") }}
+{{ <task_link path="@/docs/pypi-setup.md#assign-credentials-and-roles" title="PyPI roles" description="Which identity reads and which uploads for a PyPI mirror." /> }}

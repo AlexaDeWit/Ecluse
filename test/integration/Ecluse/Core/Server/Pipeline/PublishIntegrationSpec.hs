@@ -620,6 +620,17 @@ pypiPublishSpec = describe "first-party PyPI publication relay" $ do
             status response `shouldBe` 400
             targetSaw target `shouldReturn` []
 
+    it (caseLabel "integration/publication/native-pypi-017" "refuses a dependency on a direct URL with 400 before any relay") $
+        withTarget 201 "accepted" $ \port target -> withSweeper $ \deadlines -> do
+            app <- pypiProxy deadlines (Just (pypiDeps port))
+            let upload dependency = postUpload ChunkedBody [("Content-Type", multipartType)] (formBody [(":action", "file_upload"), ("name", "acme-widget"), ("version", "1.0"), ("requires_dist", dependency)] (archivePart "acme_widget-1.0.tar.gz")) app
+            refused <- upload "helper @ https://example.com/helper.tar.gz"
+            status refused `shouldBe` 400
+            decodeUtf8 (LBS.toStrict (simpleBody refused)) `shouldSatisfy` T.isInfixOf "dependency 'helper' in requires_dist names a URL"
+            targetSaw target `shouldReturn` []
+            accepted <- upload "helper>=1; python_version < '3.12'"
+            status accepted `shouldBe` 201
+
 cargoPublishSpec :: Spec
 cargoPublishSpec = describe "first-party Cargo publication relay" $ do
     it (caseLabel "integration/publication/cargo-001" "relays exact native bytes after credential-scoped discovery") $ do

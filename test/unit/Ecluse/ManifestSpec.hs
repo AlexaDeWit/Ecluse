@@ -9,7 +9,7 @@ import Prelude hiding (universe)
 
 import Data.Aeson (Value (Object, String), decode)
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.HashMap.Strict.InsOrd qualified as InsOrd
+import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.HashSet.InsOrd qualified as InsOrdSet
 import Data.List (nub)
 import Data.Text qualified as T

@@ -193,6 +193,7 @@ library ecluse-core
     Ecluse.Core.Registry.PyPI.UploadMetadata
     Ecluse.Core.Registry.PyPI.Publish
     Ecluse.Core.Registry.PyPI.Publish.Multipart
+    Ecluse.Core.Registry.PyPI.Publish.Requirement
     Ecluse.Core.Breaker
     Ecluse.Core.BuildIdentity
     Ecluse.Core.Clock
@@ -504,7 +505,7 @@ library ecluse-core
     exposed-modules: Ecluse.Core.Security.Egress.DevHttp
 
   build-depends:
-    , tar ^>=0.6.4
+    , tar ^>=0.7.2
     , toml-parser ==2.0.2.0
     , bzlib-conduit ^>=0.3.0.4
     , digest ^>=0.0.2
@@ -516,7 +517,7 @@ library ecluse-core
     -- packages are already in the resolved build plan as transitive dependencies.
     , attoparsec            ^>=0.14
     , attoparsec-aeson      ^>=2.2
-    , autodocodec           ^>=0.5
+    , autodocodec           ^>=0.6
     , bytestring            ^>=0.12
     , cache                 ^>=0.1.3
     , clock                 ^>=0.8
@@ -525,7 +526,7 @@ library ecluse-core
     , libyaml               ^>=0.1.4
     , directory             ^>=1.3
     , filepath              ^>=1.4 || ^>=1.5
-    , crypton               >=2.2.1 && <2.3
+    , crypton               >=2.2.10 && <2.3
     , cvss                  ^>=0.3
     , exceptions            ^>=0.10
     , sqlite-simple         ^>=0.4
@@ -646,7 +647,7 @@ library
     , aeson                           >=2.2 && <2.4
     , bytestring                      ^>=0.12
     , containers                      ^>=0.7
-    , crypton                         >=2.2.1 && <2.3
+    , crypton                         >=2.2.10 && <2.3
     , cvss                            ^>=0.3
     , yaml                            ^>=0.11
     , libyaml                         ^>=0.1.4
@@ -756,12 +757,12 @@ library ecluse-runtime
   build-depends:
     , ecluse:ecluse-core
     , aeson                           >=2.2 && <2.4
-    , amazonka                        ^>=2.0
-    , amazonka-codeartifact           ^>=2.0
-    , amazonka-core                   ^>=2.0
-    , amazonka-s3                     ^>=2.0
-    , amazonka-sqs                    ^>=2.0
-    , amazonka-sts                    ^>=2.0
+    , amazonka                        ^>=2.1
+    , amazonka-codeartifact           ^>=2.1
+    , amazonka-core                   ^>=2.1
+    , amazonka-s3                     ^>=2.1
+    , amazonka-sqs                    ^>=2.1
+    , amazonka-sts                    ^>=2.1
     -- The batched metric cells swap by ticketed compare-and-swap. The test suites already
     -- resolve it (through unagi-chan), so this adds no new resolution.
     , atomic-primops                  ^>=0.8.8
@@ -770,7 +771,7 @@ library ecluse-runtime
     , clock                           ^>=0.8
     , conduit                         ^>=1.3
     , containers                      ^>=0.7
-    , crypton                         >=2.2.1 && <2.3
+    , crypton                         >=2.2.10 && <2.3
     , directory                       ^>=1.3
     , exceptions                      ^>=0.10
     , filepath                        ^>=1.4 || ^>=1.5
@@ -833,11 +834,11 @@ library ecluse-manifest
     , ecluse:ecluse-core
     , aeson                      >=2.2 && <2.4
     , aeson-pretty               ^>=0.8
-    , autodocodec                ^>=0.5
+    , autodocodec                ^>=0.6
     , autodocodec-openapi3       ^>=0.3
     , http-media                 ^>=0.8
     , http-types                 ^>=0.12
-    , insert-ordered-containers  ^>=0.2
+    , insert-ordered-containers  ^>=0.3
     , openapi3                   ^>=3.2
     , text                       ^>=2.1
 
@@ -872,7 +873,6 @@ library ecluse-site
   build-depends:
     , ecluse:ecluse-report-format
     , http-media                 ^>=0.8
-    , insert-ordered-containers  ^>=0.2
     , openapi3                   ^>=3.2
     , text                       ^>=2.1
 
@@ -1001,7 +1001,7 @@ library ecluse-test-support
       Ecluse.Test.Worker
 
   build-depends:
-    , tar ^>=0.6.4
+    , tar ^>=0.7.2
     , ecluse:ecluse-core
     , ecluse:ecluse-json-stream
     , aeson             >=2.2 && <2.4
@@ -1009,15 +1009,15 @@ library ecluse-test-support
     , case-insensitive  ^>=1.2
     , conduit           ^>=1.3
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , crypton-connection ^>=0.4
     -- crypton-x509 and time-hourglass build the TLS peer's certificate per server, so no private key is committed.
     , crypton-x509      ^>=1.11
     , directory         ^>=1.3
     , filepath          ^>=1.4 || ^>=1.5
-    , hedgehog          ^>=1.5
+    , hedgehog          ^>=1.7
     , hspec             ^>=2.11
-    , hspec-wai         ^>=0.11
+    , hspec-wai         ^>=0.12
     , http-client       ^>=0.7
     , http-client-tls   >=0.3.6 && <0.5
     , hs-opentelemetry-api  ^>=1.0
@@ -1115,7 +1115,7 @@ library ecluse-test-contracts
     , aeson             >=2.2 && <2.4
     , bytestring        ^>=0.12
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , directory         ^>=1.3
     , filepath          ^>=1.4 || ^>=1.5
     , hspec             ^>=2.11
@@ -1154,8 +1154,8 @@ library ecluse-runtime-test-support
     , ecluse:ecluse-runtime
     , ecluse:ecluse-test-support
     , ecluse:ecluse-test-contracts
-    , amazonka          ^>=2.0
-    , amazonka-codeartifact ^>=2.0
+    , amazonka          ^>=2.1
+    , amazonka-codeartifact ^>=2.1
     , bytestring        ^>=0.12
     , containers        ^>=0.7
     , directory         ^>=1.3
@@ -1477,7 +1477,7 @@ test-suite ecluse-core-unit
   build-tool-depends: hspec-discover:hspec-discover ^>=2.11
   build-depends:
     , ghc-heap          ^>=9.10
-    , tar ^>=0.6.4
+    , tar ^>=0.7.2
     , bzlib ^>=0.5
     , lzma ==0.0.1.1
     , ecluse:ecluse-core
@@ -1485,13 +1485,13 @@ test-suite ecluse-core-unit
     , ecluse:ecluse-test-contracts
     , ecluse:ecluse-json-stream
     , aeson             >=2.2 && <2.4
-    , amazonka          ^>=2.0
-    , autodocodec       ^>=0.5
+    , amazonka          ^>=2.1
+    , autodocodec       ^>=0.6
     , bytestring        ^>=0.12
     , clock             ^>=0.8
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
-    , hedgehog          ^>=1.5
+    , crypton           >=2.2.10 && <2.3
+    , hedgehog          ^>=1.7
     , hs-opentelemetry-api  ^>=1.0
     , hs-opentelemetry-exporter-in-memory  ^>=1.0
     , hs-opentelemetry-sdk  ^>=1.0
@@ -1612,8 +1612,8 @@ test-suite ecluse-unit
   build-tool-depends: hspec-discover:hspec-discover ^>=2.11
   build-depends:
     , zlib ^>=0.7
-    , amazonka ^>=2.0
-    , amazonka-s3 ^>=2.0
+    , amazonka ^>=2.1
+    , amazonka-s3 ^>=2.1
     , ecluse
     , optparse-applicative
     , ecluse:ecluse-core
@@ -1624,20 +1624,20 @@ test-suite ecluse-unit
     , ecluse:ecluse-test-contracts
     , ecluse:ecluse-runtime-test-support
     , aeson             >=2.2 && <2.4
-    , autodocodec       ^>=0.5
+    , autodocodec       ^>=0.6
     , bytestring        ^>=0.12
     , cache             ^>=0.1.3
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , exceptions        ^>=0.10
     , yaml              ^>=0.11
-    , hedgehog          ^>=1.5
+    , hedgehog          ^>=1.7
     , hspec             ^>=2.11
     , conduit           ^>=1.3
     , hspec-hedgehog    ^>=0.3
-    , hspec-wai         ^>=0.11
+    , hspec-wai         ^>=0.12
     , http-client       ^>=0.7
-    , insert-ordered-containers  ^>=0.2
+    , insert-ordered-containers  ^>=0.3
     , openapi3          ^>=3.2
     , http-media        ^>=0.8
     , http-types        ^>=0.12
@@ -1733,11 +1733,11 @@ test-suite ecluse-runtime-unit
     , ecluse:ecluse-test-contracts
     , ecluse:ecluse-runtime-test-support
     , aeson             >=2.2 && <2.4
-    , amazonka          ^>=2.0
-    , amazonka-s3       ^>=2.0
+    , amazonka          ^>=2.1
+    , amazonka-s3       ^>=2.1
     -- The maintenance decisions are pure functions over CodeArtifact's own response
     -- types, so the specs construct those types directly rather than stub the service.
-    , amazonka-codeartifact  ^>=2.0
+    , amazonka-codeartifact  ^>=2.1
     , bytestring        ^>=0.12
     , case-insensitive  ^>=1.2
     , conduit           ^>=1.3
@@ -1746,7 +1746,7 @@ test-suite ecluse-runtime-unit
     , filepath          ^>=1.4 || ^>=1.5
     , HUnit             ^>=1.6
     , hspec             ^>=2.11
-    , hspec-wai         ^>=0.11
+    , hspec-wai         ^>=0.12
     , microlens         ^>=0.4.13
     , network           ^>=3.2
     , universe-base     ^>=1.1
@@ -1815,9 +1815,9 @@ test-suite ecluse-integration
 
   build-depends:
     , aeson            >=2.2 && <2.4
-    , amazonka         ^>=2.0
-    , amazonka-sqs     ^>=2.0
-    , amazonka-s3      ^>=2.0
+    , amazonka         ^>=2.1
+    , amazonka-sqs     ^>=2.1
+    , amazonka-s3      ^>=2.1
     , bytestring       ^>=0.12
     , case-insensitive  ^>=1.2
     , containers       ^>=0.7
@@ -1899,7 +1899,7 @@ test-suite ecluse-residency
     , bytestring        ^>=0.12
     , case-insensitive  ^>=1.2
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , ecluse
     , ecluse:ecluse-core
     , ecluse:ecluse-json-stream
@@ -1953,7 +1953,7 @@ test-suite ecluse-smoke
     , ecluse:ecluse-runtime
     , ecluse:ecluse-test-support
     , ecluse:ecluse-test-contracts
-    , hedgehog         ^>=1.5
+    , hedgehog         ^>=1.7
     , hspec            ^>=2.11
     , hspec-hedgehog   ^>=0.3
     , http-client      ^>=0.7
@@ -2063,7 +2063,7 @@ library ecluse-e2e-test-support
     Ecluse.E2E.TelemetryE2ESpec
 
   build-depends:
-    , amazonka ^>=2.0
+    , amazonka ^>=2.1
     , ecluse:ecluse-runtime
     , wai ^>=3.2
     , wai-extra ^>=3.1
@@ -2084,7 +2084,7 @@ library ecluse-e2e-test-support
     , tls >=2.1 && <2.5
     , http-types     ^>=0.12
     , network        ^>=3.2
-    , random         ^>=1.2
+    , random         ^>=1.3
     , ram            ^>=0.22
     , sqlite-simple  ^>=0.4
     , unix           ^>=2.8
@@ -2372,7 +2372,7 @@ benchmark ecluse-bench
     , http-types       ^>=0.12
     , streaming-commons ^>=0.2.3
     , tasty            ^>=1.5
-    , tasty-bench      ^>=0.4
+    , tasty-bench      ^>=0.5
     , tasty-bench-fit  ^>=0.1
     , tasty-hunit      ^>=0.10
     , temporary        ^>=1.3
@@ -2441,7 +2441,7 @@ executable bench-load
     , zlib ^>=0.7
     , ghc-heap          ^>=9.10
     , wai-extra ^>=3.1
-    , amazonka ^>=2.0
+    , amazonka ^>=2.1
     , ecluse
     , ecluse:ecluse-bench-load
     , ecluse:ecluse-core

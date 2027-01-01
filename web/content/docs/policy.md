@@ -46,9 +46,9 @@ Files that fail these checks disappear from listings. A release disappears when 
 
 PyPI, Cargo, and RubyGems do not support the npm scope, deprecation, or install-execution rule types. PyPI and RubyGems do not support the external-dependency rule type either, npm does not support the yank rule type, and RubyGems accepts it only where it reaches revocation. An active incompatible rule prevents that mount from starting. The [rule policy](@/docs/configuration.md#rule-policy) lists each blocked type and its reason.
 
-{{ task_link(path="@/docs/exceptions.md", title="Allow a specific version", description="Choose the override deliberately and inspect its effect.") }}
+{{ <task_link path="@/docs/exceptions.md" title="Allow a specific version" description="Choose the override deliberately and inspect its effect." /> }}
 
-{{ task_link(path="@/docs/revocation.md", title="Admission and revocation", description="See when a rule can remove an existing copy.") }}
+{{ <task_link path="@/docs/revocation.md" title="Admission and revocation" description="See when a rule can remove an existing copy." /> }}
 
 ## When no npm version survives
 

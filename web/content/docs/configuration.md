@@ -91,7 +91,7 @@ Boot and `check-config` refuse this collision, naming both configuration keys an
 
 The binary embeds the defaults below, and every key appears with its default and its meaning:
 
-{{ config_reference() }}
+{{ <config_reference /> }}
 
 ## The configuration document
 
