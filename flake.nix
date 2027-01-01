@@ -181,8 +181,9 @@
           };
 
         # Fixes for HSEC-2026-0007 (JSON decoding DoS), HSEC-2026-0008 (X.509 Name Constraints),
-        # HSEC-2026-0011 (scientific encoding DoS), HSEC-2026-0018 (unordered-containers fromList
-        # leak) and HSEC-2026-0019 (X.509 signed-byte malleability).
+        # HSEC-2026-0011 (scientific encoding DoS), HSEC-2026-0012 (scientific Eq and Ord
+        # out-of-bounds read), HSEC-2026-0018 (unordered-containers fromList leak) and
+        # HSEC-2026-0019 (X.509 signed-byte malleability).
         # tls 2.4.18 needs hpke 0.4, x509-store 1.10, and crypton 2.1.9 or later. crypton-x509 1.11
         # needs the 1.11 validation and the x509-store and -system releases that admit it.
         advisoryOverlay = hself: hsuper:
@@ -195,8 +196,8 @@
             # 0.8.11 admits aeson 2.3.
             aeson-pretty = fromHackage "aeson-pretty" "0.8.11"
               "sha256-SmMKRymEU239HsYJL5oVh5eJpFqHoQdKTcw/jyWLeAU=";
-            scientific = fromHackage "scientific" "0.3.9.0"
-              "sha256-u0ynfuTzFwmWCnkneSx81jo1zSkU2Or5gIpC7V5lv1Q=";
+            scientific = fromHackage "scientific" "0.3.10.0"
+              "sha256-D8NC86EsnPP1YXcnziZy3OtkONWdXWAVQVUBpdO0LvA=";
             unordered-containers = fromHackage "unordered-containers" "0.2.21.1"
               "sha256-Ra7HD9CCpZZddKoLzIXKILbiGCXKJEBOfK2JYUDd6Bw=";
             crypton-x509 = fromHackage "crypton-x509" "1.11.1"
