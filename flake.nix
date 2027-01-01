@@ -561,7 +561,7 @@
           pkgs.fourmolu
           pkgs.hlint
           # Run the >>> examples in Haddock comments as tests (`task doctest`),
-          # via `cabal repl --with-ghc=doctest`. Must come from the same GHC 9.10
+          # on the unit file `cabal repl` writes. Must come from the same GHC 9.10
           # set as the compiler it stands in for. See docs/haddock.md → "Examples that
           # run".
           toolHpkgs.doctest

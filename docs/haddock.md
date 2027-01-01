@@ -239,7 +239,7 @@ renderDuration :: NominalDiffTime -> Text
 
 - **`task doctest`** runs every `>>>` example in the `ecluse-json-stream`, `ecluse-core`,
   `ecluse-runtime`, and `ecluse` libraries as a test, and so does the CI gate. An example that
-  disagrees with the code fails the build. It runs one `cabal repl --with-ghc=doctest` per library.
+  disagrees with the code fails the build. It loads each library from the unit file that `cabal repl` writes.
   Each repl inherits the library's build configuration, so examples see the same names the module
   does, including the `relude` prelude outside the json-stream fork.
 - **Keep examples pure, total, and deterministic**. They run in a plain GHCi session with no `IO`
