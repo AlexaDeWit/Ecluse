@@ -28,8 +28,8 @@ exact Nix-store closure (GHC and C libraries from `flake.lock`), use the Nix out
 | Build the `ecluse` binary | `task nix-build` (`nix build`) → `./result/bin/ecluse` |
 | Evaluate the flake and build its checks | `task nix-check` (`nix flake check`) |
 
-`nix flake check` builds the `docs`, `freeze-sync`, and `amazonka-lockstep`
-checks. The first builds library Haddock. The other two verify the dependency
+`nix flake check` builds the `docs` and `freeze-sync`
+checks. The first builds library Haddock. The other verifies the dependency
 locks described below. Test suites, formatting, and linting run through
 separate `task` targets. The authoritative CI tiers and their
 external-service requirements are in [Testing Strategy](testing.md#what-gates-and-what-doesnt).
@@ -53,17 +53,18 @@ therefore resolves the exact dependency closure the shipped artifact is built fr
 flake check fails CI whenever the committed freeze drifts from the set. The `index-state` in
 `cabal.project` caps the Hackage snapshot the solver may see. It only needs to contain every pinned
 version, so advance it with `task bump-index-state` only when cabal reports a pinned version as
-unknown. One source pin is held in two places. amazonka's are `amazonkaRev` in `flake.nix` and
-its `source-repository-package` tag in `cabal.project`, and the `amazonka-lockstep` flake check
-keeps them equal. The maintained json-stream fork lives under `json-stream/` and builds as a private Cabal library.
+unknown. The maintained json-stream fork lives under `json-stream/` and builds as a private Cabal library.
 Its README records the upstream origin and licence. Frozen compatibility fixtures record the
 historical implementations used to establish the parser contract.
 
 Move the pins deliberately: run `nix flake update` (or merge Renovate's weekly `flake.lock` refresh),
 then `task freeze`, and commit both together. When the weekly Renovate PR moves Haskell versions,
 `freeze-sync` reds it, and a single `task freeze` commit on that branch completes the refresh.
-Renovate widens the *bounds* in `ecluse.cabal`, only the few explicit `>= && <` ranges its manager
-can parse. Versions themselves move only through the flake.
+
+The overlay in `flake.nix` pins some Hackage releases ahead of the set, and a refresh never moves
+those. Renovate lists their newer releases on the Dependency Dashboard, with the newer bounds for
+`ecluse.cabal`, and opens no PR for either. To move a pin, change its version and hash, then run
+`task freeze`. Drop a pin once the set carries the same version or a newer one.
 
 ### Threat modelling tools
 

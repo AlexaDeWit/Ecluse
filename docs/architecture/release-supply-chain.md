@@ -284,7 +284,7 @@ severity-rated findings as `grype.sarif`, with a table in the log. `task scan-vu
 [vulnix](https://github.com/flyingcircusio/vulnix) cross-check: broader and Nix-patch-aware, but
 un-graded, so not the authority. A naive closure scan with distro-advisory matchers reports about a
 thousand mostly-irrelevant CVEs. The grype-over-SBOM view is the curated one. Both scanners come from
-the single pinned nixpkgs (26.05).
+the single pinned nixpkgs (26.11).
 
 The grype scan and the OSV/HSEC scan below are report-only and never gate a PR, because a
 `flake.lock` bump fixes the closure, not an in-PR change. The `grype` job in
@@ -316,7 +316,10 @@ A version-based update also waits seven days from its publication before Renovat
 (`minimumReleaseAge`). Renovate withholds it outright rather than raise a PR that reports itself as
 pending. A release yanked shortly after it ships therefore never reaches a branch here. A fix PR
 raised from a vulnerability alert skips that wait, because for a known-vulnerable dependency the
-delay is the greater risk.
+delay is the greater risk. Hackage and git give Renovate no release date, and it would hold such an
+update for good, so these two skip the wait as well. Renovate therefore proposes the next nixpkgs
+release as a PR. A nixpkgs release gets security fixes for only about a month after the next one appears, so
+take that PR before the old branch stops moving.
 
 Renovate cannot start a workflow here. An Actions policy on the repository allows only named actors,
 so every run it triggers ends in `startup_failure` with "Actor is not allowed to trigger Actions
@@ -329,6 +332,13 @@ committed freeze drifts. That refresh sits outside the quarantine. A lock bump c
 dates to age out, so the flake's branch inputs move on the weekly schedule alone. The gate validates
 each bump and the scan re-runs on it. Fixing a finding is usually merging the Renovate PR, plus one
 `task freeze` commit when Haskell versions moved.
+
+The refresh does not move the Hackage releases that the overlay in `flake.nix` pins ahead of the
+set: the TLS and X.509 libraries, warp and its HTTP/2 stack, and the AWS bindings, among others.
+Renovate lists their newer releases on its Dependency Dashboard, and keeps a fix within a pinned
+series apart from a newer series. Read that list before a release. These upstreams announce some
+security fixes only in a changelog, without an HSEC advisory, and then no scan reports them. TLS,
+crypton and warp stay on the 2.4, 2.2 and 3.4 series while upstream backports fixes to them.
 
 **Detection, OSV/HSEC (the Haskell-closure authority).** HSEC advisories (the Haskell Security
 Response Team database) are exported to [OSV.dev](https://osv.dev). The default GitHub Advisory
