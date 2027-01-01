@@ -6,7 +6,7 @@
 Base: b795016660d171db729bc773a9a8c495e38d3294.
 Wire blob: b3baa16dd234d7b5a6c95366687799d151d0d000.
 Project blob: fd25145e7a9f98aa2b6fcdb59dd05a4827130825.
-The frozen decoder differs from that base in one ruled way: it reads neither @license@ nor @_npmUser@, so the
+The frozen decoder differs from that base in one deliberate way: it reads neither @license@ nor @_npmUser@, so the
 parity below also proves that releasing those two moved no other refusal.
 -}
 module Ecluse.Core.Registry.Npm.VersionWriterSpec (spec) where

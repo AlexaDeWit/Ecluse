@@ -32,7 +32,7 @@ for the new ecosystem before you call its reads done.
 | A full read hands back a fully evaluated result | [Read evaluation](testing.md#read-evaluation) |
 | Retained heap per source byte stays within its regression limit | The retained-heap gate of the [residency tier](testing.md#residency-gate-ecluse-residency-gating) |
 | A read's peak and a listing's render fit what the memory gate charges | [Listing peaks](testing.md#listing-peaks) |
-| Time and allocation per request are measured before the hand-off | The work-per-request benchmarks ([Benchmarks](testing.md#benchmarks-non-gating)). Dispatch `bench.yml` on the branch |
+| Time and allocation per request are measured before review | The work-per-request benchmarks ([Benchmarks](testing.md#benchmarks-non-gating)). Dispatch `bench.yml` on the branch |
 | Each capture's measured legs stay within their allocation budgets | The [allocation gate](testing.md#allocation-budgets-perf-allocation-gating) |
 
 ## The read, end to end
@@ -418,7 +418,7 @@ Treat each result below as evidence about that change and workload, not a univer
 |---|---|---|
 | A prepared-assembly benchmark improved without establishing an HTTP throughput gain | Keep helper costs separate from complete-request claims | [Array selection experiment](https://github.com/AlexaDeWit/Ecluse/pull/1804) |
 | A cold npm improvement accompanied adverse private-workload results | Keep public, private, and merged paths visible when judging an optimisation | [Indexed merge experiment](https://github.com/AlexaDeWit/Ecluse/pull/1806) |
-| A shared refactor retained some possible localised throughput costs | State observed costs and uncertainty instead of claiming unchanged performance from green gates | [Accepted refactor evidence](https://github.com/AlexaDeWit/Ecluse/issues/1565#issuecomment-6157947432) |
+| A shared refactor retained some possible localised throughput costs | State observed costs and uncertainty instead of claiming unchanged performance from green gates | [Refactor evidence](https://github.com/AlexaDeWit/Ecluse/issues/1565#issuecomment-6157947432) |
 
 The current [runtime sizing rules](architecture/configuration.md#runtime-sizing-cores-and-heap-ceiling)
 own CPU and memory admission. Preserve their release points when extracting shared code.

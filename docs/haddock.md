@@ -266,6 +266,8 @@ it:
 - No status or roadmap: "for now", "currently", "a later slice will…".
 - No slice, PR, or issue reference: "(see S07)", "added in #42", "TODO(after the spike)". Those
   belong in git history and the issue tracker.
+- No decision history: who decided, when, or which option it was. State the reason instead
+  ([Recording decisions](../CONTRIBUTING.md#recording-decisions)).
 - No test-plumbing narration. Document a test double in the module that defines it, never in the
   production module it stands in for.
 

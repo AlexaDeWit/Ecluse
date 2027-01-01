@@ -15,8 +15,10 @@ Ordinary targets do not enter Nix for you. From an ambient shell, use
 Run `task --list` for the targets. The underlying commands live in
 [`Taskfile.yml`](../Taskfile.yml), which local development and CI both use.
 
-**Before you push,** run `task check` clean. What it runs, what `task gate` adds, and what only
-CI runs are in [Testing Strategy](testing.md).
+**Before you push,** run the tests for what you touched, then `task lint` and `task format`. CI is the
+gate. `task check` is the main local run, and
+[Checking a change locally](testing.md#checking-a-change-locally) says what it covers and when it is
+worth it.
 
 ### Pinned build and checks (Nix)
 
@@ -87,6 +89,33 @@ the new binary. To take a new release, point the input's URL at that packaging c
 new CLI against the model.
 [Saerskriven's Nix guide](https://github.com/AlexaDeWit/Saerskriven/blob/main/docs/nix.md)
 records the upstream release update process and platform execution coverage.
+
+### Worktrees
+
+Give each branch you work on at the same time its own git worktree, and each agent when several share
+a machine. HLS keys its `hiedb` database by workspace path, so two sessions in one checkout contend on
+a single database and stall each other.
+
+| Command | Effect |
+|---|---|
+| `task new-worktree BRANCH=<branch>` | Creates the worktree and starts a `task build` in the background, so that HLS finds its interface files on disk |
+| `task rm-worktree BRANCH=<branch>` | Removes the worktree and its HLS index, and keeps the branch |
+| `task worktree-clean` | Removes the indexes that hand-removed worktrees left behind |
+
+Each index is about 1 GB, and cabal keeps it outside the checkout under the hie-bios cache, so a bare
+`git worktree remove` leaves it on disk. The new branch starts from `origin/main`. In a clone of your
+fork, run `git fetch <remote>` for the remote that names this repository, then pass
+`BASE=<remote>/main`. Space out the creations, because parallel cold builds compete for the CPU, and run `task build` again after a rebase. A worktree that needs neither HLS nor a local
+build can be a plain `git worktree add`.
+
+### HLS over MCP
+
+[`.mcp.json`](../.mcp.json) starts `agent-lsp`, which gives an agent the Haskell Language Server:
+go to definition across re-exports, find references, and the type at a point. These are more precise
+than `grep` over this codebase's qualified imports. Call `start_lsp` first, with `root_dir` set to the
+worktree root. A worktree's `.git` is a file, so without `root_dir` the bridge drops to single-file
+mode and HLS reports "Could not find module ...". Some harnesses defer MCP tools, which then have to be
+loaded before the first call.
 
 ---
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
 # Reap the HLS build caches left behind by worktrees that no longer exist, and prune the
-# stale worktree registrations that point at them. See AGENTS.md -> "Build and tooling".
+# stale worktree registrations that point at them. See docs/getting-started.md -> "Worktrees".
 #
-# Why this exists: `task new-worktree` warms each agent worktree's HLS index, and cabal
+# Why this exists: `task new-worktree` warms each worktree's HLS index, and cabal
 # writes that index to its own directory under the hie-bios cache. Each one is ~1 GB,
 # because it holds a full dist-newstyle for this project. `git worktree remove` deletes
-# the checkout but knows nothing about that cache, so every retired agent slice strands
-# a gigabyte. Across a few dozen slices that silently becomes tens of gigabytes, exactly
+# the checkout but knows nothing about that cache, so every retired worktree strands
+# a gigabyte. Across a few dozen of them that silently becomes tens of gigabytes, exactly
 # the disk the *live* worktrees need to breathe.
 #
 # Every Haskell project on the machine shares the hie-bios cache. So "no live worktree
@@ -50,7 +50,7 @@ if [ ! -d "$cache_dir" ]; then
   exit 0
 fi
 
-# The main worktree is always the first entry, and is the root every agent worktree
+# The main worktree is always the first entry, and is the root every worktree
 # lives under. Scoping to it is what keeps a foreign project's cache off the table.
 repo_root="$(git worktree list --porcelain | sed -n '1s|^worktree ||p')"
 if [ -z "$repo_root" ]; then

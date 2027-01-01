@@ -66,4 +66,4 @@ version `X.Y.Z`.
 
 For the pipeline and attestation contract, see
 [Release & Supply-Chain Operations](docs/architecture/release-supply-chain.md) and the CI notes in
-[`AGENTS.md`](AGENTS.md).
+[Testing Strategy](docs/testing.md#what-gates-and-what-doesnt).
