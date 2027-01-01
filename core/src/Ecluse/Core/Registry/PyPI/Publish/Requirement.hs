@@ -5,7 +5,6 @@
 -- | The PEP 508 dependencies of an upload, read only far enough to tell a version requirement from a direct URL.
 module Ecluse.Core.Registry.PyPI.Publish.Requirement (checkRequirement, unreadableRequirement) where
 
-import Data.Char (isSpace)
 import Data.Text qualified as T
 
 import Ecluse.Core.Registry (ParseError, parseRefusal)
@@ -30,7 +29,7 @@ checkRequirement raw = do
 -- | The @400@ reason for a @requires_dist@ value that is not a PEP 508 version requirement, with its name when that could be read.
 unreadableRequirement :: Maybe Text -> Text
 unreadableRequirement name =
-    "the upload's requires_dist holds a value" <> foldMap (\known -> " for '" <> known <> "'") name <> " that is not a PEP 508 version requirement"
+    "the upload's requires_dist holds a value" <> maybe "" (\known -> " for '" <> known <> "'") name <> " that is not a PEP 508 version requirement"
 
 nameChar :: Char -> Bool
 nameChar c = isAsciiAlphaNum c || c `elem` ("-_." :: String)
@@ -41,8 +40,10 @@ afterExtras text = case T.stripPrefix "[" text of
     Nothing -> Just text
     Just list -> do
         let (extras, closed) = T.breakOn "]" list
-        guard (T.all (\c -> nameChar c || c == ',' || isSpace c) extras)
+        guard (T.null (T.strip extras) || all (isExtra . T.strip) (T.splitOn "," extras))
         T.stripStart <$> T.stripPrefix "]" closed
+  where
+    isExtra extra = not (T.null extra) && T.all nameChar extra
 
 -- Comma-separated comparisons, which older tools wrap in parentheses. Python's packaging library also reads one trailing comma.
 isVersionRequirement :: Text -> Bool
