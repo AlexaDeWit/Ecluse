@@ -25,16 +25,16 @@ Mount your secret files too when you use the `_FILE` settings, and pass the memo
 
 ## 0.5.1 {#v0-5-1}
 
-Upgrade soon if clients can publish through Écluse. 0.5.0 and older keep reading a connection after an upload whose chunked body is malformed, and answer what follows as a new request. An attacker can use that to choose the answer to another client's request (request smuggling). 0.5.1 closes the connection instead.
+Upgrade soon if any mount sets `publicationTarget`. When an upload's chunked body has a chunk size that Écluse cannot read, 0.5.0 and older keep reading the connection and answer what follows as a new request. An attacker can use that to choose the answer to another client's request (request smuggling). 0.5.1 closes the connection after such a body.
 
-- **Who is affected:** any deployment with a `publicationTarget`. A client needs only to reach Écluse, because the fault comes before your registry checks who is publishing. If you set [`ECLUSE_SERVER__AUTH_TOKEN`](@/docs/deployment.md#edge-authentication-and-client-credentials), the client needs that token too.
-- **What it takes:** a proxy or load balancer in front of Écluse that passes the malformed body on and shares one connection between clients. nginx 1.30.9, HAProxy 3.5.2, Traefik 3.8.3 and Envoy 1.40.2 refused each malformed body tried against them. AWS Application Load Balancer has not been tested, so do not count on it.
-- **If you cannot upgrade yet:** remove `publicationTarget` from every mount. Écluse then refuses an upload without reading its body.
+- **Who is affected:** any deployment with a `publicationTarget`. A client needs no credential, because the fault comes before your registry checks who is publishing. On npm it must name a package that your `firstParty` list covers, which is no secret. If you set [`ECLUSE_SERVER__AUTH_TOKEN`](@/docs/deployment.md#edge-authentication-and-client-credentials), the client needs that token.
+- **What it takes:** a proxy or load balancer in front of Écluse that passes the malformed body on and shares its connections to Écluse between clients. nginx 1.30.9, HAProxy 3.5.2, Traefik 3.8.3 and Envoy 1.40.2 refused each malformed body tried against them. AWS Application Load Balancer has not been tested, so do not count on it.
+- **If you cannot upgrade yet:** remove `publicationTarget` from every mount, and every `ECLUSE_MOUNTS__<ECOSYSTEM>__PUBLICATION_TARGET__*` variable, because one left behind can stop the boot. Écluse then answers every upload with `405` and does not read its body, so nobody can publish through it.
 
 **Before you roll**
 
 - Check who issued the TLS certificates of your own registries and endpoints. The image follows Mozilla's list of certificate authorities, which dropped five roots: Buypass Class 2 Root CA, Buypass Class 3 Root CA, Certigna Root CA, QuoVadis Root CA 1 G3 and QuoVadis Root CA 3 G3. A store whose certificate comes from one of them needs [your own CA bundle](@/docs/deployment.md#trusted-certificate-authorities).
-- Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`. Publish the helper to your registry and depend on its version.
+- Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`, and so does one with a `requires_dist` value that is not a version requirement. Publish the helper to your registry and depend on its version.
 
 **What changes**
 
