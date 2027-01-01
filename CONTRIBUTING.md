@@ -32,9 +32,10 @@ write the approach on the issue (strategy, files, notable trade-offs) and get a 
 agreement before you write code. That costs less than reworking a finished change.
 
 **Ask, don't guess.** Ask on the issue when a requirement is ambiguous, missing or contradictory, when
-it proves infeasible or much costlier than it looked, or when a design assumption turns out false.
-Give the context, two or three options, and the one you recommend. An open question that blocks the
-work can be an issue of its own, which a maintainer labels `needs-decision`.
+it proves infeasible or much costlier than it looked, when a design assumption turns out false, or
+when a security or correctness trade-off has no clear right answer. Give the context, two or three
+options, and the one you recommend. An open question that blocks the work can be an issue of its own,
+which a maintainer labels `needs-decision`.
 
 Work too large for one pull request becomes several issues:
 

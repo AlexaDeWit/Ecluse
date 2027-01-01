@@ -2388,7 +2388,7 @@ feedback, so match it to the change: the tests for what you touched, then `task 
 the least: the parsers and identifier canonicalisation, the credential path, deny-by-default rule
 precedence, and egress.
 
-`task check` is the full local run, for an otherwise idle machine. It has three tiers:
+`task check` is the main local run, for an otherwise idle machine. It has three tiers:
 
 - `cabal-checks` runs `build`, `coverage`, `test-residency`, `test-smoke-obligations`, `doctest`,
   and `cabal-check`, in that order. `coverage` runs the three unit suites and the integration

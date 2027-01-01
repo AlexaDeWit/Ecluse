@@ -541,7 +541,7 @@ tasks:
       - weeder
       - stan
   check:
-    desc: The full local run (build, tests, doctest, lint, Semgrep, dead-code, static analysis), needs Docker
+    desc: The main local run (build, tests, doctest, lint, Semgrep, dead-code, static analysis), needs Docker
     # The cabal and static tiers run concurrently first. The analysis tier follows, so
     # its ide-info build does not contend with the coverage build for CPU.
     deps:

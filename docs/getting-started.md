@@ -16,7 +16,7 @@ Run `task --list` for the targets. The underlying commands live in
 [`Taskfile.yml`](../Taskfile.yml), which local development and CI both use.
 
 **Before you push,** run the tests for what you touched, then `task lint` and `task format`. CI is the
-gate. `task check` is the full local run, and
+gate. `task check` is the main local run, and
 [Checking a change locally](testing.md#checking-a-change-locally) says what it covers and when it is
 worth it.
 

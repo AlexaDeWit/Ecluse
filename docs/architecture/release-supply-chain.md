@@ -122,16 +122,19 @@ commit inside a merged branch, and the workflow files and scripts of any run tha
 through a pull request. The rules on `main` let nobody push to it directly, and ask for an approval
 that an administrator can bypass.
 
-Four limits remain. An administrator's credential passes all of this, and can change every setting
+Three limits remain. An administrator's credential passes all of this, and can change every setting
 on this page. GitHub prefers a tag to a branch of the same name, so someone who pushes a tag named
 `main` can make the call run their own copy, without the check or the environment. If that copy
 names the environment, an approval would give it the registry token. That copy's certificate should
 name the tag and fail verification, which has not been observed. Write access can still edit the
 text of a Release, where operators read the digest to pin, and only an operator who runs the verify
-command would notice. And GitHub documents that a called job may name an environment, and that a job
-waits for the environment it names, but Écluse has not yet watched the two together. The
+command would notice.
+
+The called job does wait for the environment it names: a rehearsal and the v0.5.0 run both stopped
+there on December 31, 2026. A change to the workflow or the environment could undo that, so the
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
-that starts without waiting, and to rehearse once before the next tag.
+that starts without waiting, and to [rehearse](../../runbooks/release.md#9-rehearsal) after such a
+change.
 
 The environment holds no variables, and one secret, the registry token below.
 
@@ -139,13 +142,12 @@ The environment holds no variables, and one secret, the registry token below.
 
 Only an approved release may push the image, and two settings that the maintainer makes on GitHub
 see to it. The package must give this repository the **Read** role and must not inherit access from it.
-GHCR should then refuse a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an
-edited workflow asks for. The one credential here that can push is then `GHCR_TOKEN`, a secret of the
+GHCR then refuses a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an
+edited workflow asks for. The one credential here that can push is `GHCR_TOKEN`, a secret of the
 `release` environment, which GitHub gives to a job only after the approval.
 
-This follows GitHub's documentation. While the role is still to be set, any pushed workflow can push
-the image, and `authorize` stops every release. No run here has shown the refusal yet, and a rehearsal
-must before the next tag.
+Both runs of December 31, 2026 showed that refusal. If the role ever goes back to Write, any pushed
+workflow can push the image, and `authorize` stops every release until it is Read again.
 
 Until December 2026 the job pushed with its own `GITHUB_TOKEN`. That left no secret to leak, but the
 package had to accept a push from every workflow here. Anyone with write access could publish an

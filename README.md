@@ -140,7 +140,7 @@ Cabal, fourmolu, hlint, Semgrep) comes from the pinned dev shell.
 ```bash
 nix develop        # enter the dev shell (direnv does this automatically)
 task build         # build the library, executable, and tests
-task check         # the full local run: build, coverage, static checks, weeder, stan (needs Docker)
+task check         # the main local run: build, coverage, static checks, weeder, stan (needs Docker)
 task gate          # task check, then the integration suite and the Haddock build
 ```
 
