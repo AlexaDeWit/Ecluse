@@ -23,7 +23,7 @@ agreement before you write code that departs from one.
 1. **Écluse is the consumer's only source.** Each ecosystem has one merged view, and consumers never fetch from the public registry directly, because a fetch that goes around Écluse escapes its policy. A native rule that says a merge is "not allowed" is a question for the issue, never a reason to split endpoints.
 2. **Pulls read `privateUpstream` with the caller's credential.** The caller's own access then decides what it sees. The mirror target is write-only under Écluse's token, so no caller's credential reaches it, and the publication target is never a read source.
 3. **The serve path never inspects archives.** Downloading and unpacking an archive for each version costs too much there. A rule whose fact is not in registry metadata refuses boot for that ecosystem through `adapterRuleBlocks`.
-4. **A rule means the same on every ecosystem.** Make a rule act where it can, and rely on upstream where upstream already enforces it. Block a rule only when its fact cannot exist anywhere, because a rule that boots and can never deny misleads its operator, or when it would refuse the ecosystem's routine installs.
+4. **A rule means the same on every ecosystem.** Make a rule act where it can, and rely on upstream where upstream already enforces it. Block a rule when registry metadata lacks its fact, because a rule that boots and can never deny misleads its operator. Block it too when it would refuse the ecosystem's routine installs.
 5. **Fault handling follows the merged-listing design.** A public outage leaves the private content available. A malformed entry is dropped on its own and logged. An input bound breach answers `502`. When nothing resolves, the answer is an error, never an empty `200`.
 6. **Observability matches the other ecosystems.** Native reads go through the shared fetch recording (`recordedFetch`), cache metrics, spans, serve decisions and failure logs. No read path is silent.
 7. **An archive read that authorises an action agrees with the client's and the target's reader.** Otherwise a crafted archive shows Écluse one name and the target another. Refuse an ambiguous archive, such as one with extended tar headers or a prefixed member name, rather than adding a reading dialect.
@@ -35,7 +35,7 @@ agreement before you write code that departs from one.
 13. **A configured private upstream that fails stops serving.** It never falls back to public-only content, because a public namesake can silently replace a private package. First-party declarations cannot be relied on to close that gap, because most registries give no way to list every first-party name.
 14. **A count limit exists only where no byte, memory or deadline bound covers the work.** On realistic documents the other bounds act long before a count does. A count refuses mid-stream, before the full parse is paid for. Prefer charging memory per entry to adding a count.
 15. **Startup composition names no ecosystem.** Protocol facts are adapter declarations. A fact about one store, such as how CodeArtifact expects a token, lives in that store's backend. Mirror read data, first-party grammar and rule blocks come from the adapter, never from a closed sum over ecosystems in shared code. A new ecosystem then patches no composition branch.
-16. **No package may make a client fetch from outside Écluse.** This is rule 1 applied to dependencies. Where a dependency can name its own source, first-party publication refuses one that points outside the registry, and a default-active rule denies public versions that carry one. Rule 4 lets the public half rely on a registry that already refuses such uploads, as pypi.org does, and the threat model records that assumption.
+16. **No package may make a client fetch from outside Écluse.** This is rule 1 applied to dependencies. Where a dependency can name its own source, first-party publication refuses one that points outside the registry, and a default-active rule denies public versions that carry one. Rule 4 lets the public half rely on a registry that already refuses such uploads, as pypi.org does, and the threat model records that assumption. First-party PyPI publication does not meet this rule yet: it relays an upload whose `requires_dist` names a direct URL.
 
 Cargo's and RubyGems' yank, ownership and search routes answer a documented `501` rather than the `404` of an unrouted path, as npm's search and dist-tag routes do.
 npm's owner and unpublish writes under `/-rev/` are not routed yet and still answer `404`.
@@ -166,7 +166,7 @@ Map native observations into [PackageDetails](../core/src/Ecluse/Core/Package.hs
 An unknown value is not evidence that a package is harmless.
 Do not branch on ecosystem names inside the rule engine.
 
-Declare a typed `adapterRuleBlocks` entry when a rule has no suitable native meaning or its fact is inherently unavailable.
+Declare a typed `adapterRuleBlocks` entry when a rule has no suitable native meaning, registry metadata lacks its fact, or it would refuse routine installs.
 Give the reason. Boot rejects that rule in an active mount's resolved policy.
 Keep temporary missing evidence distinct from a permanent rule block.
 The [rule policy](../web/content/docs/configuration.md#rule-policy) owns the operator remedies.

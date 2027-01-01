@@ -130,8 +130,10 @@ name the tag and fail verification, which has not been observed. Write access ca
 text of a Release, where operators read the digest to pin, and only an operator who runs the verify
 command would notice.
 
-The called job does wait for the environment it names: a rehearsal and the v0.5.0 run both stopped
-there on December 31, 2026. A change to the workflow or the environment could undo that, so the
+The called job does wait for the environment it names. A [rehearsal](https://github.com/AlexaDeWit/Ecluse/actions/runs/53020713766)
+stopped there on December 31, 2026, and the
+[v0.5.0 run](https://github.com/AlexaDeWit/Ecluse/actions/runs/53071524712) on January 1, 2027
+(both UTC). A change to the workflow or the environment could undo that, so the
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
 that starts without waiting, and to [rehearse](../../runbooks/release.md#9-rehearsal) after such a
 change.
@@ -146,7 +148,8 @@ GHCR then refuses a push with the `GITHUB_TOKEN` of any workflow run, whatever p
 edited workflow asks for. The one credential here that can push is `GHCR_TOKEN`, a secret of the
 `release` environment, which GitHub gives to a job only after the approval.
 
-Both runs of December 31, 2026 showed that refusal. If the role ever goes back to Write, any pushed
+The same two runs showed that refusal before the approval was asked for. They tested a push, not a
+deletion, and nothing that happens before the approval tests `GHCR_TOKEN`. If the role ever goes back to Write, any pushed
 workflow can push the image, and `authorize` stops every release until it is Read again.
 
 Until December 2026 the job pushed with its own `GITHUB_TOKEN`. That left no secret to leak, but the
