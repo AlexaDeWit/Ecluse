@@ -4,7 +4,7 @@
   inputs = {
     # Packages share one pinned nixpkgs. External source and binary pins stay explicit.
     # See docs/architecture/release-supply-chain.md.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     # The v0.10.0 packaging commit, one after the tag. A release tag's Nix
     # package still installs the previous release's binary.
@@ -58,78 +58,8 @@
             + "Turn them off in flake.nix: ${pkgs.lib.concatStringsSep ", " running}");
           value;
 
-        # The base set carries OTel 0.x. Keep these 1.0 pins aligned with cabal.project
-        # and its freeze (docs/architecture/observability.md).
-        otelOverlay = hself: _hsuper:
-          let fromHackage = hackageNoCheck hself;
-          in {
-            # 0.3 parses CVSS v4 and fixes v2 scoring. The base set's 0.2.0.1 rejects
-            # the v4 vectors that about a third of scored npm OSV advisories carry.
-            cvss = fromHackage "cvss" "0.3.0.0"
-              "sha256-fRdZv2yVIAgBz9R36+V69GHc5h91/4lPXU4RU5Q2Q4Q=";
-            hs-opentelemetry-api-types =
-              fromHackage "hs-opentelemetry-api-types" "1.0.0.0"
-                "sha256-9ByP41wlV45TMCqbyyVpwejQDi5fsG0+j8bMk8ORLw8=";
-            hs-opentelemetry-api =
-              fromHackage "hs-opentelemetry-api" "1.0.0.0"
-                "sha256-COhj9Ms1eu1Gt9wTC21oQ37k6vJ9mxlJvYpHtvXff6A=";
-            hs-opentelemetry-otlp =
-              fromHackage "hs-opentelemetry-otlp" "1.0.0.0"
-                "sha256-kVuKKi6qRx+oBQclTpUnx20Eqw+CRQk8pT4tkcxt1xo=";
-            hs-opentelemetry-semantic-conventions =
-              fromHackage "hs-opentelemetry-semantic-conventions" "1.40.0.0"
-                "sha256-7cIC9dTrd5bJjAsiEyyupi1xSZyc17FpjbACnm0p5ik=";
-            # The SDK 1.0 re-exports these, so they stay on its line. W3C TraceContext
-            # is the default. B3, Jaeger, X-Ray, and Datadog are alternates to select.
-            hs-opentelemetry-propagator-b3 =
-              fromHackage "hs-opentelemetry-propagator-b3" "1.0.0.0"
-                "sha256-gsNe818CprXM9l61mLUsdnePxIQChfml9kegmCDoAmw=";
-            hs-opentelemetry-propagator-datadog =
-              fromHackage "hs-opentelemetry-propagator-datadog" "1.0.0.0"
-                "sha256-nTXEtira3bktvycZkjDmPZewyMJ1IEEDygLT9OiIFYo=";
-            hs-opentelemetry-propagator-jaeger =
-              fromHackage "hs-opentelemetry-propagator-jaeger" "1.0.0.0"
-                "sha256-VL+3YwKbqe0elfZQ0EN7icNS0+pxmtlxlKauPHRqhb8=";
-            hs-opentelemetry-propagator-w3c =
-              fromHackage "hs-opentelemetry-propagator-w3c" "1.0.0.0"
-                "sha256-p8d2Tx8bCVRk6hps8k0qAg/L2gdBVoYuLYJbTzTbI3s=";
-            hs-opentelemetry-propagator-xray =
-              fromHackage "hs-opentelemetry-propagator-xray" "1.0.0.0"
-                "sha256-Tg7TrCMb8GA+jm+ohMAqMW7othRm/HLEyr9SifGa6qI=";
-            hs-opentelemetry-exporter-handle =
-              fromHackage "hs-opentelemetry-exporter-handle" "1.0.0.0"
-                "sha256-DCoVG0Y2aaMjinOP2GWmew0WmjN96j3/UUzEWxN7Ajs=";
-            # The unit suites use the in-memory exporter. The 0.x build fails against
-            # the 1.0 api, where a SpanProcessor field changed type, so it moves to 1.0.
-            hs-opentelemetry-exporter-in-memory =
-              fromHackage "hs-opentelemetry-exporter-in-memory" "1.0.0.0"
-                "sha256-bJjUHBNMRKhmkqRRnUrAQIDLWpUrox7F418r2QbVQ6o=";
-            hs-opentelemetry-sdk =
-              fromHackage "hs-opentelemetry-sdk" "1.0.0.0"
-                "sha256-kG8gmP8Lr9mPCnJjukCduFI/tADgKCfuelxcQZcXyA8=";
-            # HTTP/protobuf only. The gRPC flag stays off, as on the cabal path,
-            # because gRPC pulls in grapesy.
-            hs-opentelemetry-exporter-otlp =
-              fromHackage "hs-opentelemetry-exporter-otlp" "1.0.0.0"
-                "sha256-rHgsisH2d45CI9woEDb/j0WnTzllxaE2Mkx5/OmWn0c=";
-            # The pinned SDK maps OTEL_METRICS_EXPORTER=prometheus to a no-op push
-            # exporter, so the pull endpoint's renderPrometheusText comes from here.
-            hs-opentelemetry-exporter-prometheus =
-              fromHackage "hs-opentelemetry-exporter-prometheus" "1.0.0.0"
-                "sha256-6yCjTQ/1hriFD2n3zprJDHKBsjLAD5jzlSfOuN/3ej0=";
-            # The WAI server span and the http-client child spans. The http-client one
-            # needs the conduit one at 1.0, so the three move together.
-            hs-opentelemetry-instrumentation-wai =
-              fromHackage "hs-opentelemetry-instrumentation-wai" "1.0.0.0"
-                "sha256-gPU9k2H1MpMEGh0F1Oi5ri8gdsZMCvQBRTnXgDhVAa0=";
-            hs-opentelemetry-instrumentation-conduit =
-              fromHackage "hs-opentelemetry-instrumentation-conduit" "1.0.0.0"
-                "sha256-J4iv0uTsnmntoXOb6tf8CBnKa0KsspomwLN/mJ2ypTA=";
-            hs-opentelemetry-instrumentation-http-client =
-              fromHackage "hs-opentelemetry-instrumentation-http-client" "1.0.0.0"
-                "sha256-/+XwCJzMYtmBoHBuDGkmHR8ETKkxpMMtWNNWpbAGPYQ=";
-          };
-
+        # warp's HTTP stack, ahead of the base set for upstream's transport fixes. These stay on
+        # the release lines that warp 3.4 admits.
         transportOverlay = hself: _hsuper:
           let fromHackage = hackageNoCheck hself;
           in {
@@ -137,55 +67,42 @@
             # as the next request on the connection.
             warp = fromHackage "warp" "3.4.23"
               "sha256-DU2KOch/nKGIj0/JLpKfC5v2SlRkQutQwGkzzzZUhwg=";
-            wai = fromHackage "wai" "3.2.5"
-              "17ay74pj72jhzvs60xqmhx50qrc0779mac3a1f4vfnfmp57z8s1y";
             http2 = fromHackage "http2" "5.4.14"
               "sha256-4LuEwCjPiyM04KCE+daaVHCg2Cq7eBVq82b0Jk/B9wM=";
             http-semantics = fromHackage "http-semantics" "0.4.2"
               "sha256-S/14+gi+H4KTZEAKrx8TJgZgZHgsnFvDbYLG97J1xXs=";
-            time-manager = fromHackage "time-manager" "0.5.3"
-              "sha256-NMn1K/9xR/hDXfzeRx1qf+numbLTT3Qj0abKGcJd6YU=";
-            network = fromHackage "network" "3.2.17.0"
-              "sha256-09/VkJnqmnrYL5aRGZNtAybBh6CaVxxD5MESgT+GHVc=";
+            time-manager = fromHackage "time-manager" "0.5.4"
+              "sha256-sRtHxl6P2ixjuHwR/i8+268xbtnKZmFFTqmKnelejYE=";
+            network = fromHackage "network" "3.2.18.0"
+              "sha256-Y7xV0SsmsgRYLE6A966YwIZidYVzNP7fjlT19j4v7JA=";
             recv = fromHackage "recv" "0.1.3"
               "sha256-Vu7uYcxXE9Yu7vT6l1xwyIjj2/fC/phFjL0gFoLjomk=";
           };
 
-        # The rev cabal.project pins, not nixpkgs' (Hackage's amazonka stops at GHC 9.6).
-        # checks.amazonka-lockstep keeps the two equal: bump both, then run `task freeze`.
-        amazonkaRev = "b562aa3f24845e34b95748daae671860017426be";
-        amazonkaSrc = pkgs.fetchFromGitHub {
-          owner = "brendanhay";
-          repo = "amazonka";
-          rev = amazonkaRev;
-          hash = "sha256-zeA69byUJv59avBMfstNuHzeG8V09o87Fp9N98aioII=";
-        };
-
-        # The subdirectories cabal.project vendors: the umbrella package, its dependencies,
-        # and the services we call. `dontCheck` for the reason hackageNoCheck gives.
+        # The base set builds a development snapshot of amazonka. These are the 2.1 release:
+        # the umbrella package, its dependencies, and the services Écluse calls.
         amazonkaOverlay = hself: _hsuper:
-          let
-            fromMonorepo = name: subdir:
-              hlib.dontCheck
-                (hself.callCabal2nix name "${amazonkaSrc}/${subdir}" { });
+          let fromHackage = hackageNoCheck hself;
           in {
-            amazonka = fromMonorepo "amazonka" "lib/amazonka";
-            # amazonka-core at this rev caps crypton below 1.2 and compiles against
-            # 2.2. Drop the jailbreak when a rev admits crypton 2.2.
-            amazonka-core =
-              hlib.doJailbreak (fromMonorepo "amazonka-core" "lib/amazonka-core");
-            amazonka-sso = fromMonorepo "amazonka-sso" "lib/services/amazonka-sso";
-            amazonka-sts = fromMonorepo "amazonka-sts" "lib/services/amazonka-sts";
-            amazonka-codeartifact =
-              fromMonorepo "amazonka-codeartifact" "lib/services/amazonka-codeartifact";
-            amazonka-sqs = fromMonorepo "amazonka-sqs" "lib/services/amazonka-sqs";
-            amazonka-s3 = fromMonorepo "amazonka-s3" "lib/services/amazonka-s3";
+            amazonka = fromHackage "amazonka" "2.1"
+              "sha256-/vnAkls2ogYxLSCNJvorJfKmc2KTxV4rz7ujW0K7J/w=";
+            amazonka-core = fromHackage "amazonka-core" "2.1"
+              "sha256-8kv8hMNubCakrGaaAh5NGWnhtF5ECcX6fRucrvypVx8=";
+            amazonka-sso = fromHackage "amazonka-sso" "2.1"
+              "sha256-beWrIVybemL/VarreYFt4Z0emH7AcwuoOvZbPAvrSYU=";
+            amazonka-sts = fromHackage "amazonka-sts" "2.1"
+              "sha256-A7zJg6Nfz+VVeltZx6r2vOsrNdXmH8EHyukZgramPrU=";
+            amazonka-codeartifact = fromHackage "amazonka-codeartifact" "2.1"
+              "sha256-JAI5m0lAD2vNTMHE8dGXAqaTAvgehaSyzgnCOjN7Xfs=";
+            amazonka-sqs = fromHackage "amazonka-sqs" "2.1"
+              "sha256-a2fqFCga/ft2vY7Tui8oO/JkpBHMrW+/OEm7HdyvzvI=";
+            amazonka-s3 = fromHackage "amazonka-s3" "2.1"
+              "sha256-oXa1U/QAxdMb6KDAhaoVsoUyYJDcjK3tWOAUyZCcyx0=";
           };
 
         # Fixes for HSEC-2026-0007 (JSON decoding DoS), HSEC-2026-0008 (X.509 Name Constraints),
         # HSEC-2026-0011 (scientific encoding DoS), HSEC-2026-0012 (scientific Eq and Ord
-        # out-of-bounds read), HSEC-2026-0018 (unordered-containers fromList leak) and
-        # HSEC-2026-0019 (X.509 signed-byte malleability).
+        # out-of-bounds read) and HSEC-2026-0019 (X.509 signed-byte malleability).
         # tls 2.4.18 needs hpke 0.4, x509-store 1.10, and crypton 2.1.9 or later. crypton-x509 1.11
         # needs the 1.11 validation and the x509-store and -system releases that admit it.
         advisoryOverlay = hself: hsuper:
@@ -195,47 +112,43 @@
               "sha256-AZsuUXlWYNkbwpIPhe8ogLKDZy3dUmJiFg90XBtnZLQ=";
             text-iso8601 = fromHackage "text-iso8601" "0.2.0.0"
               "sha256-EGwbQnjRumL2ztwXman6uEEvB0oRspEUB1tl0NyjAGI=";
-            # 0.8.11 admits aeson 2.3.
-            aeson-pretty = fromHackage "aeson-pretty" "0.8.11"
-              "sha256-SmMKRymEU239HsYJL5oVh5eJpFqHoQdKTcw/jyWLeAU=";
             scientific = fromHackage "scientific" "0.3.10.0"
               "sha256-D8NC86EsnPP1YXcnziZy3OtkONWdXWAVQVUBpdO0LvA=";
-            unordered-containers = fromHackage "unordered-containers" "0.2.21.1"
-              "sha256-Ra7HD9CCpZZddKoLzIXKILbiGCXKJEBOfK2JYUDd6Bw=";
             crypton-x509 = fromHackage "crypton-x509" "1.11.1"
               "sha256-Fg6WVsp5+CTUrMt337UxCMUK621Rpaj/IrZparPGhig=";
             crypton-x509-store = fromHackage "crypton-x509-store" "1.10.2"
               "sha256-v1F4GgPVIAbJwxBv7ZKIKEHHdkMFTgupg3z/LD7pOYY=";
-            crypton-x509-system = fromHackage "crypton-x509-system" "1.10.2"
-              "sha256-vdR15y6cFDSKjFImpE7hJU61M5Clqyv74Wa3ylXE9gA=";
+            crypton-x509-system = fromHackage "crypton-x509-system" "1.10.3"
+              "sha256-UbzeLDrQqDEC+bzmR73swUWs4rvCSDihrespTkxDoSY=";
             crypton-x509-validation = fromHackage "crypton-x509-validation" "1.11.0"
               "sha256-9MmEoy6R1B/HcnTR+/e/G3BIGbkyEjWE0GYgG1rtXg8=";
+            # The tls 2.4 and crypton 2.2 series still get upstream's backports.
             tls = fromHackage "tls" "2.4.18"
               "sha256-o6Zcp7F3chNmMWzzQVYp0utHHZm6eh7MJ7a62mHfzjU=";
-            # callHackageDirect builds the original cabal file, which caps x509-store and
-            # -system below 1.10 and tls below 2.4. Hackage's revisions lift both caps, so
-            # drop the jailbreak when a release carries them.
-            crypton-connection = hlib.doJailbreak
-              (fromHackage "crypton-connection" "0.4.6"
-                "sha256-B+fGwEBaChFx9mrrG5JbIjTnCSfiwuPetOOoua5FMGA=");
-            # At least 2.2.1. From 2.1.8 to 2.2.0, crypton compiles all of its C with
-            # AVX2 and BMI2 on x86-64, so the binary fails on older processors.
-            crypton = fromHackage "crypton" "2.2.9"
-              "sha256-r7LB9K9NYowRHLd+dXELNDrJCpbsJjvBtt/eYx1x/fY=";
+            # At least 2.2.10, for upstream's AES and EdDSA security fixes.
+            crypton = fromHackage "crypton" "2.2.11"
+              "sha256-Rml41uwv308Oeq/x0lmF+pJz98jQtgfAhhcDpbbFk04=";
             hpke = fromHackage "hpke" "0.4.0"
               "sha256-jIYXGVaSSM4DCiG3Sdu7U6x8+0JsoAcIff0A08FJb7U=";
-            http-client-tls = fromHackage "http-client-tls" "0.4.0"
-              "sha256-OvQMk+ewLWN+zMrWc6hphID9DQ32FnasXNeMG/+A/OE=";
-            # attoparsec-aeson 2.2.2.0 revision 1 is Hackage's own widening to
-            # aeson <2.4. The set builds the tarball's original <2.3 file.
-            attoparsec-aeson = hlib.overrideCabal hsuper.attoparsec-aeson (_drv: {
-              revision = "1";
-              editedCabalFile = "sha256-CJSPRbiSxXWNLELiL+L71BpPbcOV+wpDwr9Fih8pVzY=";
+            # Hackage's later revisions admit x509-store and -system 1.10. The set builds revision 1.
+            crypton-connection = hlib.overrideCabal hsuper.crypton-connection (_drv: {
+              revision = "5";
+              editedCabalFile = "sha256-U4Cs61Rsd195e541bUmy9fiIW63Kcj9BVXz2AFlTBvw=";
             });
-            # No insert-ordered-containers or openapi3 release or revision admits aeson
-            # 2.3 yet. Both compile against it, so strip the stale caps until upstream widens.
-            insert-ordered-containers = hlib.doJailbreak hsuper.insert-ordered-containers;
+            # Revision 1 of 0.3.0.1 is the first to admit aeson 2.3. The set builds 0.3.0.
+            insert-ordered-containers = hlib.overrideCabal
+              (fromHackage "insert-ordered-containers" "0.3.0.1"
+                "sha256-qAtWqjQ2VYLN7m7+0QwMx5RT4iIDhbja1G95jXmOaUs=")
+              (_drv: {
+                revision = "2";
+                editedCabalFile = "sha256-zsFJkZEtKvirE9D/X+OxGC6+JZCnQSNRVF+N6smzqoM=";
+              });
+            # No openapi3 release or revision admits aeson 2.3 yet. It compiles against it,
+            # so strip the stale cap until upstream widens.
             openapi3 = hlib.doJailbreak hsuper.openapi3;
+            # The set's 0.3.0.2 does not build against insert-ordered-containers 0.3.
+            autodocodec-openapi3 = fromHackage "autodocodec-openapi3" "0.3.0.3"
+              "sha256-YEisxkGAkr5MipjVxya0K7DGD60quAXU2vYQ5tZYW1s=";
           };
 
         # Upstream suites are not ours to run. CI builds these from source, and
@@ -243,6 +156,7 @@
         upstreamSuitesOverlay = _hself: hsuper:
           pkgs.lib.genAttrs [
             "adjunctions"
+            "aeson-pretty"
             "async"
             "atomic-counter"
             "attoparsec"
@@ -259,12 +173,28 @@
             "concurrent-output"
             "conduit"
             "conduit-extra"
+            "crypton-connection"
             "crypton-socks"
             "directory-ospath-streaming"
             "either"
             "fast-logger"
             "free"
             "hedgehog"
+            "hs-opentelemetry-api"
+            "hs-opentelemetry-exporter-handle"
+            "hs-opentelemetry-exporter-in-memory"
+            "hs-opentelemetry-exporter-otlp"
+            "hs-opentelemetry-exporter-prometheus"
+            "hs-opentelemetry-instrumentation-conduit"
+            "hs-opentelemetry-instrumentation-http-client"
+            "hs-opentelemetry-instrumentation-wai"
+            "hs-opentelemetry-propagator-b3"
+            "hs-opentelemetry-propagator-datadog"
+            "hs-opentelemetry-propagator-jaeger"
+            "hs-opentelemetry-propagator-w3c"
+            "hs-opentelemetry-propagator-xray"
+            "hs-opentelemetry-sdk"
+            "hs-opentelemetry-semantic-conventions"
             "hspec-hedgehog"
             "hspec-wai"
             "http-date"
@@ -273,6 +203,7 @@
             "indexed-traversable-instances"
             "ini"
             "insert-ordered-containers"
+            "integer-logarithms"
             "invariant"
             "iproute"
             "kan-extensions"
@@ -311,6 +242,7 @@
             "vector-builder"
             "vector-instances"
             "versions"
+            "wai"
             "wai-extra"
             "wai-logger"
             "warp"
@@ -351,7 +283,6 @@
 
         hpkgs = pkgs.haskell.packages.ghc910.override {
           overrides = pkgs.lib.composeManyExtensions [
-            otelOverlay
             transportOverlay
             amazonkaOverlay
             advisoryOverlay
@@ -726,8 +657,7 @@
         # Benchmarking and profiling: `task bench`, `task bench-load`, and the
         # cost-centre flame graph from `task bench-profile`. ghc-prof-flamegraph
         # comes from the same pinned ghc910 set as every other Haskell tool. The
-        # 26.05 default set happens to be 9.10 too, so this is set-consistency
-        # insurance rather than a closure change.
+        # default set is on a later GHC, so the tools must name this one.
         benchInputs = [
           (hlib.justStaticExecutables (hlib.dontCheck toolHpkgs.ghc-prof-flamegraph))
           pkgs.flamegraph
@@ -816,27 +746,14 @@
         # doHaddock forces documentation generation. dontCheck skips tests.
         checks.docs = sequentialHaddock (hlib.doHaddock ecluse);
 
-      # The two checks below clear the same bar in a different way. Each compares
-      # the Nix and cabal views of one pin, which only Nix evaluation can see side
-      # by side.
+      # This check compares the Nix and cabal views of one pin, which only Nix evaluation
+      # can see side by side.
 
       # The committed freeze must equal the one derived from the package set.
       checks.freeze-sync = pkgs.runCommand "freeze-sync" { } ''
         if ! diff -u ${./cabal.project.freeze} ${cabalFreeze}; then
           echo "cabal.project.freeze does not match the Nix package set." >&2
           echo "Regenerate with 'task freeze' and commit the result." >&2
-          exit 1
-        fi
-        touch $out
-      '';
-
-      # cabal.project's amazonka source-repository-package tag must equal the
-      # rev this flake builds amazonka from.
-      checks.amazonka-lockstep = pkgs.runCommand "amazonka-lockstep" { } ''
-        if ! grep -Eq '^[[:space:]]*tag:[[:space:]]*${amazonkaRev}[[:space:]]*$' \
-            ${./cabal.project}; then
-          echo "cabal.project's amazonka tag differs from flake.nix amazonkaRev." >&2
-          echo "Bump both in the same commit, then run 'task freeze'." >&2
           exit 1
         fi
         touch $out

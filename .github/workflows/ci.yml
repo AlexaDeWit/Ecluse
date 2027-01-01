@@ -721,7 +721,6 @@ jobs:
           bash scripts/ci-build-diagnostics.sh nix build --out-link "$RUNNER_TEMP/flake-check" --print-build-logs
           ".#checks.$NIX_SYSTEM.docs"
           ".#checks.$NIX_SYSTEM.freeze-sync"
-          ".#checks.$NIX_SYSTEM.amazonka-lockstep"
 
   analysis:
     name: Dead-code and static analysis (weeder, stan)

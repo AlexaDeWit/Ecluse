@@ -27,9 +27,14 @@ Mount your secret files too when you use the `_FILE` settings, and pass the memo
 
 These changes are on `main` and ship with the next release.
 
+**Before you roll**
+
+- Check who issued the TLS certificates of your own registries and endpoints. The image follows Mozilla's list of certificate authorities, which dropped Buypass Class 2 and Class 3, Certum EC-384 and QuoVadis Root CA 2. A store whose certificate comes from one of them needs [your own CA bundle](@/docs/deployment.md#trusted-certificate-authorities).
+
 **What changes**
 
 - Écluse closes the connection after it refuses a malformed request body. It used to read what followed that body as the next request.
+- The image's C libraries come from NixOS 26.11, because 26.05 gets no more security fixes.
 
 ## 0.5.0 {#v0-5-0}
 

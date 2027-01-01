@@ -3,7 +3,7 @@
 # This file sets every value explicitly for two reasons. The rules stay legible
 # without a trip to fourmolu's docs, and the layout cannot drift when the tool
 # changes a default. The dev shell pins fourmolu itself via flake.lock, currently
-# 0.19.x on the nixos-26.05 base.
+# 0.19.x on the nixos-26.11 base.
 #
 # 0.19 reads `haddock-style: multi-line` more strictly than 0.14 did. It reflows a
 # wrapped, multi-line `-- |` or `-- ^` Haddock into a `{- | … -}` block, and leaves
