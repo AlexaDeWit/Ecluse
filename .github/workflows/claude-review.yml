@@ -27,17 +27,17 @@ jobs:
     permissions:
       contents: read
     environment:
-      name: claude-review # holds CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`
+      name: claude-review # holds CLAUDE_CODE_AUTH_TOKEN, from `claude setup-token`
       deployment: false
     steps:
       - name: Look for the token
         id: token
         env:
-          PRESENT: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          PRESENT: ${{ secrets.CLAUDE_CODE_AUTH_TOKEN != '' }}
         run: |
           echo "present=$PRESENT" >>"$GITHUB_OUTPUT"
           if [ "$PRESENT" != "true" ]; then
-            echo "::notice title=Claude review::Not reviewed: the claude-review environment has no CLAUDE_CODE_OAUTH_TOKEN."
+            echo "::notice title=Claude review::Not reviewed: the claude-review environment has no CLAUDE_CODE_AUTH_TOKEN."
           fi
 
       - name: Checkout
@@ -65,7 +65,7 @@ jobs:
       - name: Review the change
         if: steps.token.outputs.present == 'true'
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_AUTH_TOKEN }} # the name Claude Code reads
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
           PROMPT: |
             Review the pull request whose diff is in pr.diff, in the added directory. The
