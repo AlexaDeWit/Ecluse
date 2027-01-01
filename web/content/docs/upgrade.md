@@ -18,14 +18,18 @@ To check a new version against your settings before you roll it out, run its ima
 ```bash
 docker run --rm --env-file ecluse.env \
   -v "$PWD/config.yaml:/etc/ecluse/config.yaml:ro" \
-  ghcr.io/alexadewit/ecluse:0.5.0 check-config
+  ghcr.io/alexadewit/ecluse:0.5.1 check-config
 ```
 
 Mount your secret files too when you use the `_FILE` settings, and pass the memory and CPU limits of your deployment. It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
 
-## After 0.5.0 {#after-0-5-0}
+## 0.5.1 {#v0-5-1}
 
-These changes are on `main` and ship with the next release.
+Upgrade soon if clients can publish through Écluse. 0.5.0 and older keep reading a connection after an upload whose chunked body is malformed, and answer what follows as a new request. An attacker can use that to choose the answer to another client's request (request smuggling). 0.5.1 closes the connection instead.
+
+- **Who is affected:** any deployment with a `publicationTarget`. A client needs only to reach Écluse, because the fault comes before your registry checks who is publishing. If you set [`ECLUSE_SERVER__AUTH_TOKEN`](@/docs/deployment.md#edge-authentication-and-client-credentials), the client needs that token too.
+- **What it takes:** a proxy or load balancer in front of Écluse that passes the malformed body on and shares one connection between clients. nginx 1.30.9, HAProxy 3.5.2, Traefik 3.8.3 and Envoy 1.40.2 refused each malformed body tried against them. AWS Application Load Balancer has not been tested, so do not count on it.
+- **If you cannot upgrade yet:** remove `publicationTarget` from every mount. Écluse then refuses an upload without reading its body.
 
 **Before you roll**
 
@@ -34,8 +38,11 @@ These changes are on `main` and ship with the next release.
 
 **What changes**
 
-- Écluse closes the connection after it refuses a malformed request body. It used to read what followed that body as the next request.
 - The image's C libraries come from NixOS 26.11, because 26.05 gets no more security fixes.
+
+**To go back to 0.5.0**
+
+Start the older image with the same settings. The request smuggling fault comes back with it.
 
 ## 0.5.0 {#v0-5-0}
 
