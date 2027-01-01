@@ -143,7 +143,7 @@ actionSpec = describe "uploadClaims :action" $ do
 
 dependencySpec :: Spec
 dependencySpec = describe "uploadClaims requires_dist" $ do
-    for_ ["requests", "requests>=2", "requests >= 2, <3", "requests (>=2.0,<3)", "requests[socks,use_chardet_on_py3]~=2.0 ; python_version < '3.12'", "b; extra == 'test'", "a==1.*", "a===1.0+local", "zope.interface!=5!1.0", "a; platform_release == 'x @ y'"] $ \requirement ->
+    for_ ["requests", "requests>=2", "requests >= 2, <3", "requests (>=2.0,<3)", "requests[socks,use_chardet_on_py3]~=2.0 ; python_version < '3.12'", "b; extra == 'test'", "a==1.*", "a===1.0+local", "a>=1,", "a ()", "zope.interface!=5!1.0", "a; platform_release == 'x @ y'"] $ \requirement ->
         it ("relays " <> show requirement) $
             withDependencies [part "requires_dist" "first", part "requires_dist" requirement] `shouldReturn` Right ["allowed"]
     for_ ["helper @ https://example.com/helper.tar.gz", "helper@https://example.com/helper.tar.gz", "helper[extra] @ git+https://example.com/helper.git", "helper @ file:///tmp/helper.whl ; python_version < '3.12'", " helper\t@ https://example.com/a,b"] $ \requirement ->
@@ -151,14 +151,18 @@ dependencySpec = describe "uploadClaims requires_dist" $ do
             refusal <- withDependencies [part "requires_dist" "first", part "requires_dist" requirement]
             refusal `shouldSatisfy` isMalformedBody
             show refusal `shouldContain` "dependency 'helper' in requires_dist names a URL"
-    for_ ["", "https://example.com/helper.tar.gz", "git+https://example.com/helper.git", "helper https://example.com/helper.tar.gz", "helper[extra @ https://example.com/a", "helper[a@b]", "helper >=", "helper >=1 @ https://example.com/a", "helper (>=1", "helper >=1\nother @ https://example.com/a", "h\255lper"] $ \requirement ->
-        it ("refuses a requirement it cannot read: " <> show requirement) $
-            withDependencies [part "requires_dist" requirement] `shouldReturn` Left (PublishMalformed (ParseError unreadableRequirement))
+    for_ ["", "h\255lper", "@ https://example.com/a"] $ \requirement ->
+        it ("refuses a requirement whose name it cannot read: " <> show requirement) $
+            withDependencies [part "requires_dist" requirement] `shouldReturn` unreadable Nothing
+    for_ [("https", "https://example.com/helper.tar.gz"), ("git", "git+https://example.com/helper.git"), ("helper", "helper https://example.com/helper.tar.gz"), ("helper", "helper[extra @ https://example.com/a"), ("helper", "helper[a@b]"), ("helper", "helper >="), ("helper", "helper >=1 @ https://example.com/a"), ("helper", "helper (>=1"), ("helper", "helper >=1\nother @ https://example.com/a"), ("helper", "helper; extra == 'x'\nother @ https://example.com/a")] $ \(name, requirement) ->
+        it ("names what it read when it cannot read the rest: " <> show requirement) $
+            withDependencies [part "requires_dist" requirement] `shouldReturn` unreadable (Just name)
     it "refuses a dependency sent as a file part" $
         withDependencies ["--boundary\r\nContent-Disposition: form-data; name=\"requires_dist\"; filename=\"a\"\r\n\r\nrequests\r\n"] >>= (`shouldSatisfy` isMalformedBody)
     it "reads a dependency after the file" $
         uploadClaims defaultLimits contentType (fileUpload <> part "name" "allowed" <> part "version" "1.0" <> filePart <> part "requires_dist" "helper @ https://example.com/a" <> end) >>= (`shouldSatisfy` isMalformedBody)
   where
+    unreadable = Left . PublishMalformed . ParseError . unreadableRequirement
     withDependencies parts = uploadClaims defaultLimits contentType (fileUpload <> part "name" "allowed" <> part "version" "1.0" <> mconcat parts <> filePart <> end)
 
 damagedSpec :: Spec

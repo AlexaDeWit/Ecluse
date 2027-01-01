@@ -118,7 +118,7 @@ releaseFile claims name = do
     declaredVersion = canonicalPep440 <=< utf8
 
 registryDependencies :: [Claim] -> Either ParseError ()
-registryDependencies claims = formValues DependencyField claims >>= traverse_ (either (const (parseRefusal unreadableRequirement)) checkRequirement . TE.decodeUtf8')
+registryDependencies claims = formValues DependencyField claims >>= traverse_ (either (const (parseRefusal (unreadableRequirement Nothing))) checkRequirement . TE.decodeUtf8')
 
 -- Wheel and sdist names hold only these characters, so the gate also refuses whitespace and percent signs.
 distributionFilename :: Text -> Maybe Filename

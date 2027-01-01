@@ -14,22 +14,23 @@ import Ecluse.Core.Text (isAsciiAlphaNum)
 
 {- | Refuse a @requires_dist@ value that names a URL, which a client would fetch from outside this proxy.
 Anything that is not plainly a name with a version requirement is refused too. A marker names no source, so it
-passes unread.
+passes unread, apart from a line break that could start another field in a store's metadata file.
 -}
 checkRequirement :: Text -> Either ParseError ()
 checkRequirement raw = do
     let (name, afterName) = T.span nameChar (T.strip raw)
-    whenLeft_ (projectName name) (const unreadable)
+    whenLeft_ (projectName name) (const (parseRefusal (unreadableRequirement Nothing)))
+    let unreadable = parseRefusal (unreadableRequirement (Just name))
+    when (T.any (`elem` ("\r\n" :: String)) afterName) unreadable
     requirement <- maybe unreadable Right (afterExtras (T.stripStart afterName))
     if "@" `T.isPrefixOf` requirement
         then parseRefusal ("the upload's dependency '" <> name <> "' in requires_dist names a URL, which a client would fetch from outside this proxy: depend on a version this proxy serves")
         else unless (isVersionRequirement (T.strip (T.takeWhile (/= ';') requirement))) unreadable
-  where
-    unreadable = parseRefusal unreadableRequirement
 
--- | The @400@ reason for a @requires_dist@ value that is not a PEP 508 version requirement.
-unreadableRequirement :: Text
-unreadableRequirement = "the upload's requires_dist holds a value that is not a PEP 508 version requirement"
+-- | The @400@ reason for a @requires_dist@ value that is not a PEP 508 version requirement, with its name when that could be read.
+unreadableRequirement :: Maybe Text -> Text
+unreadableRequirement name =
+    "the upload's requires_dist holds a value" <> foldMap (\known -> " for '" <> known <> "'") name <> " that is not a PEP 508 version requirement"
 
 nameChar :: Char -> Bool
 nameChar c = isAsciiAlphaNum c || c `elem` ("-_." :: String)
@@ -43,9 +44,9 @@ afterExtras text = case T.stripPrefix "[" text of
         guard (T.all (\c -> nameChar c || c == ',' || isSpace c) extras)
         T.stripStart <$> T.stripPrefix "]" closed
 
--- No requirement, or comma-separated comparisons that older tools wrap in parentheses.
+-- Comma-separated comparisons, which older tools wrap in parentheses. Python's packaging library allows none, and a trailing comma.
 isVersionRequirement :: Text -> Bool
-isVersionRequirement text = T.null text || all (isComparison . T.strip) (T.splitOn "," bare)
+isVersionRequirement text = all isComparison (filter (not . T.null) (map T.strip (T.splitOn "," bare)))
   where
     bare = fromMaybe text (T.stripSuffix ")" =<< T.stripPrefix "(" text)
 
