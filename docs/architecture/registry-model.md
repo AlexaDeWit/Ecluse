@@ -105,7 +105,9 @@ Content-Type, including its boundary. It does not rebuild the client's distribut
   directly, past the quarantine, the advisories and the mirror. An unknown scheme fails closed, so
   one a client adds later is refused too. The publish refusal and the public-version rule share one
   classifier, so a spec a first-party release cannot carry is also one a public version cannot
-  carry. Cargo refuses a dependency on another registry for the same reason.
+  carry. Cargo refuses a dependency on another registry for the same reason, and PyPI refuses an upload
+  form whose `requires_dist` names a URL or cannot be read as a PEP 508 version requirement. The PyPI
+  check never opens the archive, so metadata that the form leaves out passes unseen.
 
 - **Credential.** See [Credential flow and authority](#credential-flow-and-authority).
 - **No read-back role.** Write-only from the proxy's view. Published packages read back through

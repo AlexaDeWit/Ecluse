@@ -13,6 +13,7 @@ import Test.Hspec.Hedgehog (hedgehog, modifyMaxShrinks)
 
 import Ecluse.Core.Registry (ParseError (..), PublishBodyFault (PublishMalformed, PublishUnsupported))
 import Ecluse.Core.Registry.PyPI.Publish.Multipart (pypiFileUploadOnly, pypiSdistNameForm, pypiVersionForm, uploadClaims)
+import Ecluse.Core.Registry.PyPI.Publish.Requirement (unreadableRequirement)
 import Ecluse.Core.Security.Limits (Limits (..), defaultLimits)
 import Ecluse.Test.Mutation (damageShrinks, survivesDamage)
 import Ecluse.Test.Registry.Publish (isMalformedBody)
@@ -23,6 +24,7 @@ spec = do
     delimiterSpec
     releaseSpec
     actionSpec
+    dependencySpec
     damagedSpec
 
 namesSpec :: Spec
@@ -138,6 +140,26 @@ actionSpec = describe "uploadClaims :action" $ do
             `shouldReturn` Left (PublishUnsupported pypiFileUploadOnly)
   where
     withAction actions = uploadClaims defaultLimits contentType (mconcat actions <> part "name" "allowed" <> part "version" "1.0" <> filePart <> end)
+
+dependencySpec :: Spec
+dependencySpec = describe "uploadClaims requires_dist" $ do
+    for_ ["requests", "requests>=2", "requests >= 2, <3", "requests (>=2.0,<3)", "requests[socks,use_chardet_on_py3]~=2.0 ; python_version < '3.12'", "b; extra == 'test'", "a==1.*", "a===1.0+local", "zope.interface!=5!1.0", "a; platform_release == 'x @ y'"] $ \requirement ->
+        it ("relays " <> show requirement) $
+            withDependencies [part "requires_dist" "first", part "requires_dist" requirement] `shouldReturn` Right ["allowed"]
+    for_ ["helper @ https://example.com/helper.tar.gz", "helper@https://example.com/helper.tar.gz", "helper[extra] @ git+https://example.com/helper.git", "helper @ file:///tmp/helper.whl ; python_version < '3.12'", " helper\t@ https://example.com/a,b"] $ \requirement ->
+        it ("names the dependency when it refuses " <> show requirement) $ do
+            refusal <- withDependencies [part "requires_dist" "first", part "requires_dist" requirement]
+            refusal `shouldSatisfy` isMalformedBody
+            show refusal `shouldContain` "dependency 'helper' in requires_dist names a URL"
+    for_ ["", "https://example.com/helper.tar.gz", "git+https://example.com/helper.git", "helper https://example.com/helper.tar.gz", "helper[extra @ https://example.com/a", "helper[a@b]", "helper >=", "helper >=1 @ https://example.com/a", "helper (>=1", "helper >=1\nother @ https://example.com/a", "h\255lper"] $ \requirement ->
+        it ("refuses a requirement it cannot read: " <> show requirement) $
+            withDependencies [part "requires_dist" requirement] `shouldReturn` Left (PublishMalformed (ParseError unreadableRequirement))
+    it "refuses a dependency sent as a file part" $
+        withDependencies ["--boundary\r\nContent-Disposition: form-data; name=\"requires_dist\"; filename=\"a\"\r\n\r\nrequests\r\n"] >>= (`shouldSatisfy` isMalformedBody)
+    it "reads a dependency after the file" $
+        uploadClaims defaultLimits contentType (fileUpload <> part "name" "allowed" <> part "version" "1.0" <> filePart <> part "requires_dist" "helper @ https://example.com/a" <> end) >>= (`shouldSatisfy` isMalformedBody)
+  where
+    withDependencies parts = uploadClaims defaultLimits contentType (fileUpload <> part "name" "allowed" <> part "version" "1.0" <> mconcat parts <> filePart <> end)
 
 damagedSpec :: Spec
 damagedSpec =

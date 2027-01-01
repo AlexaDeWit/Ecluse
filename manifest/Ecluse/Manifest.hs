@@ -27,7 +27,7 @@ module Ecluse.Manifest (
 ) where
 
 import Data.Aeson.Encode.Pretty qualified as Pretty
-import Data.HashMap.Strict.InsOrd qualified as InsOrd
+import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.HashSet.InsOrd qualified as InsOrdSet
 import Data.Text qualified as T
 

@@ -26,9 +26,9 @@
   // release yanked shortly after it ships is never proposed here. This cannot
   // cover the flake.lock refresh below: a lock refresh carries no publication
   // dates to age out, and branch inputs move on the weekly schedule alone.
-  // Renovate holds an update whose release date it cannot read for good, and
-  // its Hackage and git datasources give none. The first two packageRules let
-  // those through.
+  // Renovate holds an update for good when it cannot read its release date, and
+  // its Hackage and git datasources give none. The `timestamp-optional` rules
+  // in packageRules let those through.
   minimumReleaseAge: "7 days",
 
   // Withhold an update still inside its quarantine entirely, rather than
@@ -75,12 +75,12 @@
 
   // OSV-based vulnerability alerting stays OFF. Renovate writes an OSV
   // advisory's fix as an `allowedVersions` constraint of the form `>= X`, or
-  // `> X` for a last-affected version. The pvp versioning of the freeze's
-  // regex manager below accepts a range only as a lower and upper bound pair
-  // (`>=X && <Y`), and Renovate's npm semver fallback rejects a version of
-  // four or more parts. So an HSEC advisory that affects a freeze pin and names
-  // such a fix version, as many Hackage versions are, makes the resolved config
-  // invalid, and Renovate then stops raising PRs for the whole repository. The
+  // `> X` for a last-affected version. The pvp versioning of Hackage bounds
+  // accepts a range only as a lower and upper bound pair (`>=X && <Y`), and
+  // Renovate's npm semver fallback rejects a version of four or more parts. So
+  // an HSEC advisory that affects a Hackage dependency and names such a fix
+  // version, as many Hackage versions are, makes the resolved config invalid,
+  // and Renovate then stops raising PRs for the whole repository. The
   // Haskell detection arm of record is the scheduled osv-scanner scan in
   // security.yml (`task scan-osv`), and it is unaffected.
   // Re-enable only once Renovate's pvp versioning accepts the `>= X` and `> X`
@@ -95,9 +95,9 @@
 
   // Refresh flake.lock weekly. The inputs track *branches* (nixos-26.11), which
   // only change name twice a year; a lock refresh is how the whole
-  // closure moves forward, C libraries and Haskell package set alike. This is
-  // the single dependency-update lever now that the freeze is derived from the set. If
-  // a refresh moves Haskell versions, checks.freeze-sync reds the PR and one
+  // closure moves forward, C libraries and Haskell package set alike, apart
+  // from the releases that flake.nix pins itself (customManagers below). If a
+  // refresh moves Haskell versions, checks.freeze-sync reds the PR and one
   // `task freeze` commit completes it (docs/getting-started.md → "Dependency locking").
   lockFileMaintenance: {
     enabled: true,

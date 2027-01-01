@@ -38,7 +38,7 @@ Verify both inventories and authorised reads. An access error is not evidence th
 
 Installed files and client caches remain outside registry revocation.
 
-{{ diagram(name="revocation-cleanup", alt="Removal from the mirror and private cache, from the shared threat model.") }}
+{{ <diagram name="revocation-cleanup" alt="Removal from the mirror and private cache, from the shared threat model." /> }}
 
 ## Policy changes take time to converge {#rollout}
 
@@ -48,4 +48,4 @@ When tightening policy, update admission and writer roles before cleanup. When r
 
 When adding an EPSS-dependent rule, prepare the advisory publisher first. Verify every role's intended policy and let older writes settle before concluding that removal is complete.
 
-{{ next(path="@/docs/remove.md", title="Remove blocked packages") }}
+{{ <next path="@/docs/remove.md" title="Remove blocked packages" /> }}

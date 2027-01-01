@@ -72,4 +72,4 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the first terminal to stop and remove th
 
 This trial changes no global client setting. A team deployment also needs restricted network access, a stable HTTPS address, and operational checks.
 
-{{ next(path="@/docs/plan-deployment.md", title="Choose your deployment") }}
+{{ <next path="@/docs/plan-deployment.md" title="Choose your deployment" /> }}

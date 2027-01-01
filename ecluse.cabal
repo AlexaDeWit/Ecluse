@@ -193,6 +193,7 @@ library ecluse-core
     Ecluse.Core.Registry.PyPI.UploadMetadata
     Ecluse.Core.Registry.PyPI.Publish
     Ecluse.Core.Registry.PyPI.Publish.Multipart
+    Ecluse.Core.Registry.PyPI.Publish.Requirement
     Ecluse.Core.Breaker
     Ecluse.Core.BuildIdentity
     Ecluse.Core.Clock
@@ -525,7 +526,7 @@ library ecluse-core
     , libyaml               ^>=0.1.4
     , directory             ^>=1.3
     , filepath              ^>=1.4 || ^>=1.5
-    , crypton               >=2.2.1 && <2.3
+    , crypton               >=2.2.10 && <2.3
     , cvss                  ^>=0.3
     , exceptions            ^>=0.10
     , sqlite-simple         ^>=0.4
@@ -646,7 +647,7 @@ library
     , aeson                           >=2.2 && <2.4
     , bytestring                      ^>=0.12
     , containers                      ^>=0.7
-    , crypton                         >=2.2.1 && <2.3
+    , crypton                         >=2.2.10 && <2.3
     , cvss                            ^>=0.3
     , yaml                            ^>=0.11
     , libyaml                         ^>=0.1.4
@@ -770,7 +771,7 @@ library ecluse-runtime
     , clock                           ^>=0.8
     , conduit                         ^>=1.3
     , containers                      ^>=0.7
-    , crypton                         >=2.2.1 && <2.3
+    , crypton                         >=2.2.10 && <2.3
     , directory                       ^>=1.3
     , exceptions                      ^>=0.10
     , filepath                        ^>=1.4 || ^>=1.5
@@ -872,7 +873,6 @@ library ecluse-site
   build-depends:
     , ecluse:ecluse-report-format
     , http-media                 ^>=0.8
-    , insert-ordered-containers  ^>=0.3
     , openapi3                   ^>=3.2
     , text                       ^>=2.1
 
@@ -1009,7 +1009,7 @@ library ecluse-test-support
     , case-insensitive  ^>=1.2
     , conduit           ^>=1.3
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , crypton-connection ^>=0.4
     -- crypton-x509 and time-hourglass build the TLS peer's certificate per server, so no private key is committed.
     , crypton-x509      ^>=1.11
@@ -1115,7 +1115,7 @@ library ecluse-test-contracts
     , aeson             >=2.2 && <2.4
     , bytestring        ^>=0.12
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , directory         ^>=1.3
     , filepath          ^>=1.4 || ^>=1.5
     , hspec             ^>=2.11
@@ -1490,7 +1490,7 @@ test-suite ecluse-core-unit
     , bytestring        ^>=0.12
     , clock             ^>=0.8
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , hedgehog          ^>=1.7
     , hs-opentelemetry-api  ^>=1.0
     , hs-opentelemetry-exporter-in-memory  ^>=1.0
@@ -1628,7 +1628,7 @@ test-suite ecluse-unit
     , bytestring        ^>=0.12
     , cache             ^>=0.1.3
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , exceptions        ^>=0.10
     , yaml              ^>=0.11
     , hedgehog          ^>=1.7
@@ -1899,7 +1899,7 @@ test-suite ecluse-residency
     , bytestring        ^>=0.12
     , case-insensitive  ^>=1.2
     , containers        ^>=0.7
-    , crypton           >=2.2.1 && <2.3
+    , crypton           >=2.2.10 && <2.3
     , ecluse
     , ecluse:ecluse-core
     , ecluse:ecluse-json-stream

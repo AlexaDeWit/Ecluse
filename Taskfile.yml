@@ -600,7 +600,7 @@ tasks:
       - rm -rf {{.DOCS_BUILDDIR}}/haddock-site
       - cabal haddock lib:ecluse lib:ecluse-core lib:ecluse-runtime --builddir={{.DOCS_BUILDDIR}} {{.HADDOCK_FLAGS}} --haddock-html-location='https://hackage.haskell.org/package/$pkg-$version/docs' --haddock-output-dir={{.DOCS_BUILDDIR}}/haddock-site
       - cabal run -v0 --builddir={{.DOCS_BUILDDIR}} openapi-gen -- {{.DOCS_BUILDDIR}}/haddock-site/openapi.json
-  # The fragments the Zola shortcodes load.
+  # The fragments the Zola components load.
   site:generated:
     internal: true
     cmds:

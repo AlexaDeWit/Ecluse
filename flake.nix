@@ -75,6 +75,7 @@
               "sha256-sRtHxl6P2ixjuHwR/i8+268xbtnKZmFFTqmKnelejYE=";
             network = fromHackage "network" "3.2.18.0"
               "sha256-Y7xV0SsmsgRYLE6A966YwIZidYVzNP7fjlT19j4v7JA=";
+            # 0.1.4 changes how the GC counts receive buffers, so take it with a load test.
             recv = fromHackage "recv" "0.1.3"
               "sha256-Vu7uYcxXE9Yu7vT6l1xwyIjj2/fC/phFjL0gFoLjomk=";
           };

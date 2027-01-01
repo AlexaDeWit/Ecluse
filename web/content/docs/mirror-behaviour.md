@@ -46,7 +46,7 @@ A release copied in part lists only the held files during an outage. A file publ
 
 A job that needs public metadata waits for the registry, even to confirm a copy that is already whole. npm versions hold one file, so an npm job confirms its copy from the mirror alone. A file that the public registry removes stays in the mirror, and Écluse keeps listing and serving it.
 
-{{ diagram(name="mirror-completion", alt="Mirror writes and completion, from the shared threat model.") }}
+{{ <diagram name="mirror-completion" alt="Mirror writes and completion, from the shared threat model." /> }}
 
 ## On CodeArtifact, what is tested and what is not {#codeartifact}
 

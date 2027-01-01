@@ -34,7 +34,7 @@ Edge access control and storage-layer scanning remain operator responsibilities.
 The private endpoint C unions first-party store A and mirror B. Public packages enter through Écluse's admission gate.
 The operator keeps C free of direct or transitive public connections, including after startup.
 
-{{ diagram(name="registry-topology", alt="The client reaches the proxy across the operator boundary. The proxy reads C and anonymous public data. First-party A and mirror B supply C, with no public-to-C connection.") }}
+{{ <diagram name="registry-topology" alt="The client reaches the proxy across the operator boundary. The proxy reads C and anonymous public data. First-party A and mirror B supply C, with no public-to-C connection." /> }}
 
 Related threats: [registry collapse](#threat-10), [substitution across origins](#threat-11), [public aggregation bypass](#threat-15), and [upstream impersonation through a compromised CA](#threat-121).
 [Deployment](@/docs/deployment.md#the-recommended-topology) explains the registry configuration.
@@ -45,7 +45,7 @@ A listing combines the caller's authorised private view with admitted public fil
 Response reuse cannot skip the private origin's authorisation.
 A failed private read refuses the request, so a public namesake never replaces a private package during an outage.
 
-{{ diagram(name="metadata-admission", alt="The client requests a listing. The proxy reads the private endpoint with caller credentials, public metadata anonymously, and advisory artifacts independently. It applies admission before merging and encoding.") }}
+{{ <diagram name="metadata-admission" alt="The client requests a listing. The proxy reads the private endpoint with caller credentials, public metadata anonymously, and advisory artifacts independently. It applies admission before merging and encoding." /> }}
 
 Related threats: [resource exhaustion](#threat-2), [private cache disclosure](#threat-9), [rejected files returning during assembly](#threat-116), [compressed response lengths](#threat-119), and [private-namespace shadowing during an outage](#threat-123).
 
@@ -54,7 +54,7 @@ Related threats: [resource exhaustion](#threat-2), [private cache disclosure](#t
 The download path prefers private content. Public fallback needs current admission and a permitted artifact location, and never follows a failed private read.
 An explicit private authentication refusal stops the request. First-party names never fall back to public.
 
-{{ diagram(name="artifact-downloads", alt="The client downloads through the proxy. The proxy prefers the authorised private source, gates a public fallback, and queues an admitted public artifact GET when mirroring is configured.") }}
+{{ <diagram name="artifact-downloads" alt="The client downloads through the proxy. The proxy prefers the authorised private source, gates a public fallback, and queues an admitted public artifact GET when mirroring is configured." /> }}
 
 Related threats: [caller credential disclosure](#threat-4), [SSRF](#threat-5), [first-party dependency confusion](#threat-103), and [private-namespace shadowing during an outage](#threat-123).
 [How it works](@/docs/how-it-works.md#a-request-step-by-step) explains how each ecosystem differs.
@@ -64,7 +64,7 @@ Related threats: [caller credential disclosure](#threat-4), [SSRF](#threat-5), [
 Publication goes to A under the publisher's credential or the configured static publication token.
 The proxy checks the namespace and upload identity before relaying a new release.
 
-{{ diagram(name="first-party-publication", alt="The publisher sends a new npm release, PyPI upload, Cargo crate, or RubyGems gem to the proxy. Authentication, namespace, body, and identity checks precede the credential-bearing relay to first-party store A.") }}
+{{ <diagram name="first-party-publication" alt="The publisher sends a new npm release, PyPI upload, Cargo crate, or RubyGems gem to the proxy. Authentication, namespace, body, and identity checks precede the credential-bearing relay to first-party store A." /> }}
 
 Related threats: [package shadowing](#threat-6) and [misdirected publication credentials](#threat-29).
 
@@ -73,7 +73,7 @@ Related threats: [package shadowing](#threat-6) and [misdirected publication cre
 A queued trigger requests work, but it does not preserve an earlier policy decision.
 The worker checks current admission before new copying and proves completion from the target's own current listing.
 
-{{ diagram(name="mirror-completion", alt="The queue supplies a version trigger. The worker obtains admitted public files, compares them with what B holds, verifies bytes, uploads the missing files to B, and reads B again before acknowledging completion.") }}
+{{ <diagram name="mirror-completion" alt="The queue supplies a version trigger. The worker obtains admitted public files, compares them with what B holds, verifies bytes, uploads the missing files to B, and reads B again before acknowledging completion." /> }}
 
 Related threats: [worker authority](#threat-7), [worker SSRF](#threat-14), [misdirected mirror credentials](#threat-22), and [advisory changes during transfer](#threat-110).
 
@@ -82,7 +82,7 @@ Related threats: [worker authority](#threat-7), [worker SSRF](#threat-14), [misd
 Physical uploads become visible one file at a time. Écluse lists the public registry's files of a half-copied version beside the held ones, and only the held ones while that registry is out.
 The mirror repository is the only record of a copy, so losing nothing else can hide or stall a release.
 
-{{ diagram(name="pypi-inventory", alt="The proxy reads private metadata under the caller's credential and public metadata anonymously. It lists the public release with the files the mirror holds, or the held files alone while the public registry is out.") }}
+{{ <diagram name="pypi-inventory" alt="The proxy reads private metadata under the caller's credential and public metadata anonymously. It lists the public release with the files the mirror holds, or the held files alone while the public registry is out." /> }}
 
 Related threats: [worker authority](#threat-7) and [rejected artifact entries](#threat-116).
 [Mirror completion and recovery](@/docs/mirror-behaviour.md) describes recovery from partial copies.
@@ -92,7 +92,7 @@ Related threats: [worker authority](#threat-7) and [rejected artifact entries](#
 Pilot turns OSV records and independent EPSS scores into per-ecosystem artifacts.
 It reads existing publication metadata before a guarded conditional write. Pilot does not admit packages.
 
-{{ diagram(name="advisory-publication", alt="OSV exports and EPSS scores cross from external sources into Pilot. Pilot reads the existing artifact revision and publication metadata, then conditionally publishes the new artifact to S3.") }}
+{{ <diagram name="advisory-publication" alt="OSV exports and EPSS scores cross from external sources into Pilot. Pilot reads the existing artifact revision and publication metadata, then conditionally publishes the new artifact to S3." /> }}
 
 Related threats: [pathological OSV data](#threat-20), [hostile OSV](#threat-101), [incorrect EPSS scores](#threat-111), [source credential disclosure](#threat-113), and [withdrawn records](#threat-115).
 
@@ -101,7 +101,7 @@ Related threats: [pathological OSV data](#threat-20), [hostile OSV](#threat-101)
 The proxy, worker, and Dredger poll independently. They share the artifact contract and rules, but can hold different generations temporarily.
 A rejected update does not refresh the age of the retained evidence.
 
-{{ diagram(name="advisory-distribution", alt="The advisory store supplies the proxy, worker, and Dredger through separate read-only polling. Each validates and swaps its database, retaining last-good evidence only within its existing age limit.") }}
+{{ <diagram name="advisory-distribution" alt="The advisory store supplies the proxy, worker, and Dredger through separate read-only polling. Each validates and swaps its database, retaining last-good evidence only within its existing age limit." /> }}
 
 Related threats: [tampered databases](#threat-18), [cold-start availability](#threat-106), [stale evidence](#threat-112), and [package identity mismatch](#threat-114).
 
@@ -111,7 +111,7 @@ Dredger applies revocation rules to actual inventories in B and C. Each target n
 First-party names stay protected, and A is not a deletion target. Repeated scans reconcile copies left after failures or older writes.
 A mount that opts `DenyIfYanked` or `DenyIfDeprecated` into revocation also has Dredger read the public registry's current flags, or on RubyGems its list of yanks.
 
-{{ diagram(name="revocation-cleanup", alt="Dredger reads advisories and each target's inventory and consent, and on an opted-in mount the public registry's current flags. It deletes named-denied versions from B, then eligible retained copies from C, under the deletion cap. Publication store A remains outside deletion.") }}
+{{ <diagram name="revocation-cleanup" alt="Dredger reads advisories and each target's inventory and consent, and on an opted-in mount the public registry's current flags. It deletes named-denied versions from B, then eligible retained copies from C, under the deletion cap. Publication store A remains outside deletion." /> }}
 
 Related threats: [mass deletion](#threat-21), [Dredger authority](#threat-26), [private cleanup scope](#threat-107), [partial cleanup](#threat-108), [policy rollout disagreement](#threat-109), and [deletion on a public withdrawal](#threat-124).
 [The Dredger guide](@/docs/dredger.md) describes permissions, preview, and deletion controls.
@@ -122,7 +122,7 @@ Every package decision depends on the image that makes it, so check that image b
 Verify its digest against the publish workflow on `main` and your version's tag. An attestation from
 this repository alone does not show that a release produced it.
 
-{{ diagram(name="build-and-release", alt="The maintainer, agents and apps push commits to CI and version tags to the release builds. CI shares an unsigned cache that the release builds never read. The builds take inputs pinned by hash and hand image archives to the publish job, which signs and pushes them. The operator checks the digest and the signer identity.") }}
+{{ <diagram name="build-and-release" alt="The maintainer, agents and apps push commits to CI and version tags to the release builds. CI shares an unsigned cache that the release builds never read. The builds take inputs pinned by hash and hand image archives to the publish job, which signs and pushes them. The operator checks the digest and the signer identity." /> }}
 
 Related threats: [publication with push access](#threat-125), [a signature over the wrong image](#threat-126), [malicious build inputs](#threat-127), and [misused job permissions](#threat-128).
 [Verifying the image](https://github.com/AlexaDeWit/Ecluse/blob/main/README.md#verifying-the-image) has the commands.
@@ -139,4 +139,4 @@ Each threat carries one status:
 [Security posture](https://github.com/AlexaDeWit/Ecluse/blob/main/docs/architecture/security.md)
 explains the invariants behind the controls.
 
-{{ generated(name="threat-register") }}
+{{ <generated name="threat-register" /> }}

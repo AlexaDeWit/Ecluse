@@ -150,7 +150,8 @@ edited workflow asks for. The one credential here that can push is `GHCR_TOKEN`,
 `release` environment, which GitHub gives to a job only after the approval.
 
 The same two runs showed that refusal before the approval was asked for. They tested a push, not a
-deletion, and nothing that happens before the approval tests `GHCR_TOKEN`. If the role ever
+deletion, and nothing that happens before the approval tests `GHCR_TOKEN`. The v0.5.0 run then
+pushed the image with that token. If the role ever
 goes back to Write, any pushed workflow can push the image, and `authorize` stops every release until
 it is Read again.
 
@@ -323,8 +324,8 @@ A version-based update also waits seven days from its publication before Renovat
 (`minimumReleaseAge`). Renovate withholds it outright rather than raise a PR that reports itself as
 pending. A release yanked shortly after it ships therefore never reaches a branch here. A fix PR
 raised from a vulnerability alert skips that wait, because for a known-vulnerable dependency the
-delay is the greater risk. Hackage and git give Renovate no release date, and it would hold such an
-update for good, so these two skip the wait as well. Renovate therefore proposes the next nixpkgs
+delay is the greater risk. Renovate holds an update for good when it cannot read its release date,
+and Hackage and git give it none, so those two skip the wait as well. Renovate therefore proposes the next nixpkgs
 release as a PR. A nixpkgs release gets security fixes for only about a month after the next one appears, so
 take that PR before the old branch stops moving.
 
@@ -332,7 +333,7 @@ Renovate cannot start a workflow here. An Actions policy on the repository allow
 so every run it triggers ends in `startup_failure` with "Actor is not allowed to trigger Actions
 workflows". Its updates are tested when a maintainer's pull request carries them.
 
-The weekly `flake.lock` refresh is the single dependency-update lever. The flake pins the package set that
+The weekly `flake.lock` refresh moves most dependencies at once. The flake pins the package set that
 supplies both the image's C-library closure and every Haskell dependency, and `cabal.project.freeze`
 is *generated* from that set (`task freeze`). The `freeze-sync` flake check fails CI whenever the
 committed freeze drifts. That refresh sits outside the quarantine. A lock bump carries no publication
@@ -361,8 +362,8 @@ The scans report every finding. The repo hardcodes no ignore list, and acceptanc
 happens in GitHub's security surfaces. Detection is not remediation. The fix for a Haskell advisory
 is a flake-side bump (`flake.lock` or an overlay pin), then `task freeze`. Never hand-edit the
 generated freeze. Renovate's experimental `osvVulnerabilityAlerts` is off. The constraints it writes
-for a fix (`>= X`, or `> X` for a last-affected version) do not parse under the pvp versioning of the
-freeze's regex manager. Renovate's npm semver fallback then rejects any four-part version, so one
+for a fix (`>= X`, or `> X` for a last-affected version) do not parse under the pvp versioning of
+Hackage bounds. Renovate's npm semver fallback then rejects any four-part version, so one
 HSEC fix to a four-part version would halt every Renovate update. The scheduled scan, whose runs are
 observable, is the only Haskell-closure detection arm.
 

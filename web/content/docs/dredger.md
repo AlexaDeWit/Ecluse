@@ -44,7 +44,7 @@ the cache paired with it. Every refusal names the mount key and the reason.
 
 The Dredger takes no ingress. It exposes only `/livez` and `/readyz` on `ECLUSE_SERVER__PORT`.
 
-{{ diagram(name="revocation-cleanup", alt="Dredger reads independent inventories and consent for B and C, applies current revocation rules, and removes eligible copies under the cap. First-party store A remains protected.") }}
+{{ <diagram name="revocation-cleanup" alt="Dredger reads independent inventories and consent for B and C, applies current revocation rules, and removes eligible copies under the cap. First-party store A remains protected." /> }}
 
 ## What one cycle does
 
@@ -493,6 +493,7 @@ candidate cycle:
 | `codeartifact:ListTagsForResource` | Each approved repository ARN | Read consent and cursor tags |
 | `codeartifact:ReadFromRepository` | Each approved repository ARN | Read package metadata for rule evaluation |
 | `codeartifact:DeletePackageVersions` | Package ARNs within each approved target | Delete selected versions |
+| `s3:GetObject` | The objects under `advisories.url`, when you set it | Read the advisory database that the advisory rules decide on |
 
 The mirror worker needs the same token-mint permissions, repository reads for its presence probe, and
 `codeartifact:PublishPackageVersion` on package ARNs. It does not need Dredger's deletion grant.
@@ -501,8 +502,9 @@ On CodeArtifact, Dredger does not need publication permission. See the
 and [token requirements](https://docs.aws.amazon.com/codeartifact/latest/ug/tokens-authentication.html).
 
 Preview needs the listed token-mint and observation permissions independently for both approved
-repositories. Apply the read resource scopes to each repository and its packages. Preview needs
-neither `DeletePackageVersions` nor tag-write permissions on either target.
+repositories. It also reads the advisory database. Apply the read resource scopes to each repository
+and its packages. Preview needs neither `DeletePackageVersions` nor tag-write permissions on either
+target.
 
 The full walk also needs cursor-write permissions when both targets share the mirror's bucket alphabet:
 

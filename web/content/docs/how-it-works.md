@@ -65,7 +65,7 @@ RubyGems clients read a Compact Index directory, per-gem metadata, and gem archi
 Cargo's `/cargo/` registry replaces crates.io and merges private and public crates like the other ecosystems.
 The [Cargo protocol contract](@/docs/protocol-support.md#cargo) defines its discovery and source rules.
 
-{{ diagram(name="metadata-admission", alt="The proxy combines caller-authorised private metadata with admitted anonymous public metadata. First-party names stay private, and response reuse follows fresh private authorisation.", caption="Version discovery and admission. Advisory polling runs independently of each request.") }}
+{{ <diagram name="metadata-admission" alt="The proxy combines caller-authorised private metadata with admitted anonymous public metadata. First-party names stay private, and response reuse follows fresh private authorisation." caption="Version discovery and admission. Advisory polling runs independently of each request." /> }}
 
 1. **The listing.** For npm, PyPI, Cargo, and RubyGems non-first-party names, Écluse fetches private and public metadata in parallel.
    If the private read fails, the listing refuses with `503` or `502` rather than serving public versions alone.
@@ -84,7 +84,7 @@ The [Cargo protocol contract](@/docs/protocol-support.md#cargo) defines its disc
 3. **A publish.** Publishing stays off until you configure a publication target. With one, Écluse
    refuses any name outside the mount's first-party namespaces before it writes upstream.
 
-{{ diagram(name="artifact-downloads", alt="An artifact request prefers the private source. An admitted public fallback delivers the file and queues a version trigger when mirroring is configured.", caption="Downloads and the trigger for background mirroring.") }}
+{{ <diagram name="artifact-downloads" alt="An artifact request prefers the private source. An admitted public fallback delivers the file and queues a version trigger when mirroring is configured." caption="Downloads and the trigger for background mirroring." /> }}
 
 Private versions do not re-enter public admission. Private metadata passes the trusted integrity
 floor, but a conventional private npm artifact hit bypasses that metadata path.

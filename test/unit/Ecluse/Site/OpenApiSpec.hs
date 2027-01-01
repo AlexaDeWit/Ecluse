@@ -4,7 +4,7 @@
 
 module Ecluse.Site.OpenApiSpec (spec) where
 
-import Data.HashMap.Strict.InsOrd qualified as InsOrd
+import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.Text qualified as T
 import Test.Hspec
 

@@ -12,7 +12,6 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (lookup)
 import Network.HTTP.Types
-import Network.HTTP.Types.Header (hETag, hIfMatch, hIfNoneMatch)
 import Network.Wai (queryString, requestHeaders, responseLBS, strictRequestBody)
 import Test.Hspec
 

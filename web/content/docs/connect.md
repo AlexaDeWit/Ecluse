@@ -211,6 +211,6 @@ A failed private authentication check is not a reason to try the public registry
 
 Client configuration selects the proxy. The network policy enforces that choice.
 
-{{ task_link(path="@/docs/move-a-team.md", title="Move a team to Écluse", description="Credentials, lockfiles, refused packages, and a rollout one repository at a time.") }}
+{{ <task_link path="@/docs/move-a-team.md" title="Move a team to Écluse" description="Credentials, lockfiles, refused packages, and a rollout one repository at a time." /> }}
 
-{{ next(path="@/docs/verify.md", title="Verify your deployment") }}
+{{ <next path="@/docs/verify.md" title="Verify your deployment" /> }}

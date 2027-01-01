@@ -116,7 +116,7 @@ one they accepted. If the feed stays down past the maximum advisory age, the adv
 
 ## The recommended topology
 
-{{ diagram(name="registry-topology", alt="The proxy reads trusted endpoint C, which unions first-party A and mirror B. Public packages pass through the proxy admission gate, never directly into C.", caption="The recommended registry roles and their trust boundaries. A and B hold packages. C provides the private read view.") }}
+{{ <diagram name="registry-topology" alt="The proxy reads trusted endpoint C, which unions first-party A and mirror B. Public packages pass through the proxy admission gate, never directly into C." caption="The recommended registry roles and their trust boundaries. A and B hold packages. C provides the private read view." /> }}
 
 The [threat model](@/docs/threat-model.md) follows each operation in its own view, including
 [mirror writes](@/docs/threat-model.md#mirror-writes-and-completion),

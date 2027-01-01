@@ -100,6 +100,8 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
         wire <- withRealWarp app $ \port ->
             withLoopbackSocket port $ \client -> do
                 sendAll client "PUT /first HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n0\r\n\r\nGET /second HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                -- Warp that keeps the connection open then answers the second request and ends, so this fails fast.
+                Socket.shutdown client Socket.ShutdownSend
                 receiveAll client
         readIORef paths `shouldReturn` ["/first"]
         wire `shouldSatisfy` BS.isPrefixOf "HTTP/1.1 500 "

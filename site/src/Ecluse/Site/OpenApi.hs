@@ -12,7 +12,7 @@ schemas, and properties are sorted, so the rendered text is byte-stable.
 -}
 module Ecluse.Site.OpenApi (renderOpenApiPage) where
 
-import Data.HashMap.Strict.InsOrd qualified as InsOrd
+import Data.HashMap.Strict.InsOrd.Compat qualified as InsOrd
 import Data.Text qualified as T
 
 import Data.OpenApi (
