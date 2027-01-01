@@ -3251,7 +3251,7 @@ threats:
       category: tampering
     severity: high
     status: mitigated
-    description: "An npm dependency can name a git repository or a tarball URL instead of a registry version, and a Cargo index row can name a dependency from another registry. A client that installs a package with such a dependency fetches it straight from that source, past the minimum-age quarantine, the advisory rules, the integrity floor and the mirror, and outside any record Écluse keeps. The public npm registry accepts these specs, so a malicious publisher can use one to deliver code that never passes through Écluse, and a first-party publisher can add one by mistake or through a compromised build."
+    description: "An npm dependency can name a git repository or a tarball URL instead of a registry version, and a Cargo index row can name a dependency from another registry. A client that installs a package with such a dependency fetches it straight from that source, past the minimum-age quarantine, the advisory rules, the integrity floor and the mirror, and outside any record Écluse keeps. The public npm registry accepts these specs, so a malicious publisher can use one to deliver code that never passes through Écluse, and a first-party publisher can add one by mistake or through a compromised build. npm and Cargo publication refuse such a release. PyPI publication does not check for it, so that path stays open."
     elements:
       - public-listing
       - public-artifact
