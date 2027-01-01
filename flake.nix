@@ -297,6 +297,15 @@
         # compiler are static, so no second library closure passes the CI cache cap.
         toolHpkgs = pkgs.haskell.packages.ghc910;
 
+        # The set for weeder and stan. cache.nixos.org does not serve these two dependencies
+        # of theirs, so a cold shell builds them. Neither tool needs their docs, and
+        # haddock -j can deadlock (sequentialHaddock above).
+        analysisHpkgs = toolHpkgs.override {
+          overrides = _hself: hsuper:
+            pkgs.lib.genAttrs [ "regex-tdfa" "toml-reader" ]
+              (name: hlib.dontHaddock (hlib.dontCheck hsuper.${name}));
+        };
+
         # The build and CI artifact: ecluse.cabal against the pinned set, not Hackage. The
         # dev shell's cabal stays the inner loop, because Nix rebuilds the whole package.
         ecluseRaw = hpkgs.callCabal2nix "ecluse" ./. { };
@@ -580,8 +589,8 @@
           pkgs.shellcheck
           # Dead-code (weeder) and HIE-based static analysis (stan). Both gate CI
           # through their own jobs, and both are in `task check`.
-          (hlib.justStaticExecutables (hlib.dontCheck toolHpkgs.weeder))
-          (hlib.justStaticExecutables (hlib.dontCheck toolHpkgs.stan))
+          (hlib.justStaticExecutables (hlib.dontCheck analysisHpkgs.weeder))
+          (hlib.justStaticExecutables (hlib.dontCheck analysisHpkgs.stan))
           # Zola builds the static site under web/, and pagefind indexes the built
           # output into the search bundle. Both the publish and the site gate run them.
           pkgs.zola
@@ -593,19 +602,24 @@
         # CI. HLS and ghcid give live feedback, and hoogle and cabal-plan search the
         # API and the build plan (see AGENTS.md).
         ideInputs = [
-          pkgs.haskell-language-server
+          # HLS works only for the compiler it is built with, and pkgs.haskell-language-server
+          # is built with nixpkgs' default GHC. cache.nixos.org serves this one.
+          toolHpkgs.haskell-language-server
           pkgs.ghcid
+          # hoogle and cabal-plan come from nixpkgs' default GHC set. They read only text, and
+          # cache.nixos.org holds their libraries for that set alone.
+          #
           # On aarch64-darwin, GHC keeps unused paths to these two libraries in the
           # binary, and justStaticExecutables rejects the GHC they bring in.
-          (hlib.overrideCabal (hlib.justStaticExecutables toolHpkgs.hoogle) (old: {
+          (hlib.overrideCabal (hlib.justStaticExecutables pkgs.haskellPackages.hoogle) (old: {
             postInstall = (old.postInstall or "") + ''
               remove-references-to \
-                -t ${toolHpkgs.js-jquery.out} \
-                -t ${toolHpkgs.js-flot.out} \
+                -t ${pkgs.haskellPackages.js-jquery.out} \
+                -t ${pkgs.haskellPackages.js-flot.out} \
                 "$out/bin/hoogle"
             '';
           }))
-          (hlib.justStaticExecutables toolHpkgs.cabal-plan)
+          (hlib.justStaticExecutables pkgs.haskellPackages.cabal-plan)
           # The Spec.hs entry points carry `-pgmF hspec-discover`, a source
           # preprocessor GHC shells out to. cabal supplies it during a build through
           # build-tool-depends. HLS runs the same preprocessor when it loads those
