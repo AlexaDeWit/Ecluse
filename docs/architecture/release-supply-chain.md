@@ -122,16 +122,22 @@ commit inside a merged branch, and the workflow files and scripts of any run tha
 through a pull request. The rules on `main` let nobody push to it directly, and ask for an approval
 that an administrator can bypass.
 
-Four limits remain. An administrator's credential passes all of this, and can change every setting
+Three limits remain. An administrator's credential passes all of this, and can change every setting
 on this page. GitHub prefers a tag to a branch of the same name, so someone who pushes a tag named
 `main` can make the call run their own copy, without the check or the environment. If that copy
 names the environment, an approval would give it the registry token. That copy's certificate should
 name the tag and fail verification, which has not been observed. Write access can still edit the
 text of a Release, where operators read the digest to pin, and only an operator who runs the verify
-command would notice. And GitHub documents that a called job may name an environment, and that a job
-waits for the environment it names, but Écluse has not yet watched the two together. The
+command would notice.
+
+The called job does wait for the environment it names. A
+[rehearsal](https://github.com/AlexaDeWit/Ecluse/actions/runs/53020713766)
+stopped there on December 31, 2026, and the
+[v0.5.0 run](https://github.com/AlexaDeWit/Ecluse/actions/runs/53071524712) on January 1, 2027
+(both UTC). A change to the workflow or the environment could undo that, so the
 [runbook](../../runbooks/release.md#3-what-fires-and-where-it-stops) says to cancel a `publish` job
-that starts without waiting, and to rehearse once before the next tag.
+that starts without waiting, and to [rehearse](../../runbooks/release.md#9-rehearsal) after such a
+change.
 
 The environment holds no variables, and one secret, the registry token below.
 
@@ -139,19 +145,20 @@ The environment holds no variables, and one secret, the registry token below.
 
 Only an approved release may push the image, and two settings that the maintainer makes on GitHub
 see to it. The package must give this repository the **Read** role and must not inherit access from it.
-GHCR should then refuse a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an
-edited workflow asks for. The one credential here that can push is then `GHCR_TOKEN`, a secret of the
+GHCR then refuses a push with the `GITHUB_TOKEN` of any workflow run, whatever permission an
+edited workflow asks for. The one credential here that can push is `GHCR_TOKEN`, a secret of the
 `release` environment, which GitHub gives to a job only after the approval.
 
-This follows GitHub's documentation. While the role is still to be set, any pushed workflow can push
-the image, and `authorize` stops every release. No run here has shown the refusal yet, and a rehearsal
-must before the next tag.
+The same two runs showed that refusal before the approval was asked for. They tested a push, not a
+deletion, and nothing that happens before the approval tests `GHCR_TOKEN`. If the role ever
+goes back to Write, any pushed workflow can push the image, and `authorize` stops every release until
+it is Read again.
 
 Until December 2026 the job pushed with its own `GITHUB_TOKEN`. That left no secret to leak, but the
 package had to accept a push from every workflow here. Anyone with write access could publish an
 image under the project's name, unsigned or with a real attestation from another workflow, and could
-delete a released one. The owner chose to prevent that instead of finding and removing such images
-afterwards (#2005).
+delete a released one. A check that finds and removes such images afterwards would leave them to be
+pulled in the meantime, so the settings prevent the push instead.
 
 `publish.yml` checks both halves with [`registry-access.sh`](../../scripts/registry-access.sh), which
 asks GHCR to start an upload and cancels it, so nothing is published:
@@ -167,7 +174,7 @@ before it creates the Release.
 The token has a cost. GHCR takes no personal token but the classic kind, and that covers every
 package of the account, from anywhere. The maintainer keeps one in the environment, with
 `write:packages` alone, and renews it every 90 days. One token per release would leave less time to
-misuse it, but it adds a manual step that can go wrong at every release, so the owner chose the expiry.
+misuse it, but it adds a manual step that can go wrong at every release, so the token expires instead.
 Until a leaked token expires or is deleted, its holder can push images to the account's packages. An
 Écluse image pushed that way still fails the verify command.
 

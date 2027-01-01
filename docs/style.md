@@ -53,7 +53,7 @@ binaries. The rest of this guide covers what a tool can't decide.
   when they simplify. The advanced extensions are opt-in per case, justified in a comment and
   the PR. When two designs work, pick the one needing fewer extensions.
 - **`TemplateHaskell` is limited to `embedFile`** for the embedded default config. Any other use
-  needs repo-owner approval, justified in a comment and the PR.
+  needs a maintainer's approval, justified in a comment and the PR.
 - **`relude` is the prelude**, via cabal mixins. Use `Text`, not `String`: literals are `Text`,
   concatenate with `<>`, print with `putTextLn`. Partial functions are hidden by default, so keep
   them that way (§10). `containers`, `text`, `bytestring`, and `stm` are re-exported.
@@ -146,6 +146,13 @@ hoist it. Two near-identical definitions drift apart, and a fix then lands in on
 hoisted helper moves to the module that owns its main type. When no module owns that type, it moves
 to the nearest common parent area of its callers. Never add a `Utils` or `Common` module to hold it
 (§4.3). Write a second definition only when the existing one does not fit, and say why in the PR.
+This matters most for an invariant that several paths enforce, such as how `latest` resolves in the
+npm filter and in the packument merge, or lossless `Value` passthrough across filter, merge and serve.
+Each path calls the one helper that holds it.
+
+**4.10 Name the boundary for what it is.** "The Handle pattern" is the name for a record of functions
+such as `MetadataClient`, `MirrorQueue` or `CredentialProvider`. Where components meet is an
+"integration boundary", an "interface contract" or an "abstraction boundary".
 
 ---
 

@@ -34,7 +34,7 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000102
     appliesToModel: false
   - id: as-health-probes
-    prose: "`/livez` and `/readyz` answer on the proxy port above every mount and without the edge token, so an orchestrator can probe without a credential. `/readyz` names each configured ecosystem and whether it waits for the advisory database, and `/livez` reports the worker's last poll time. The probes carry no package data, credential or configuration value. The operator keeps the probe paths off a public ingress when that disclosure matters, and the owner accepts it otherwise."
+    prose: "`/livez` and `/readyz` answer on the proxy port above every mount and without the edge token, so an orchestrator can probe without a credential. `/readyz` names each configured ecosystem and whether it waits for the advisory database, and `/livez` reports the worker's last poll time. The probes carry no package data, credential or configuration value. The operator keeps the probe paths off a public ingress when that disclosure matters, and the project accepts it otherwise."
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-000000000103
@@ -83,7 +83,7 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-00000000010f
     appliesToModel: false
   - id: as-availability-follows-private-upstream
-    prose: "Écluse availability follows the private upstream's. A private outage stops every build through the mount, purely public dependencies included, because a failed private read refuses the request rather than serving public content. Readiness stays lenient about public reachability. The owner accepts this residual."
+    prose: "Écluse availability follows the private upstream's. A private outage stops every build through the mount, purely public dependencies included, because a failed private read refuses the request rather than serving public content. Readiness stays lenient about public reachability. The project accepts this residual."
     status: valid
     threats:
       - 86831e7c-7191-4076-b8fb-6375d77b3855
@@ -97,26 +97,26 @@ assumptions:
       - e23cddfe-96d4-47c6-92e0-a961abadb5b3
     appliesToModel: false
   - id: as-registry-server-stamped-fields
-    prose: "The primary registries stamp the publish time and the server-side integrity fields themselves. A publisher cannot forge the publish time, because it is not part of the publish document. Écluse reads registry metadata, so it trusts the registry operator's honesty, and a hostile registry operator is an adversary this model cannot counter, the same class as a malicious npm. A forged publish time would defeat the quarantine. Écluse does not anchor age to its own first observation of a version, because that anchor needs durable state shared across replicas, which conflicts with Écluse's network-broker design, and it would narrow only a surface that already sits outside what Écluse can treat. The central public registries, npmjs, PyPI, crates.io, and rubygems.org among them, are infrastructure every consumer already trusts, and trusting their server-stamped timestamps is the practical choice. The owner accepts this residual risk. This accepted honesty floor includes crates.io pubtime, rubygems.org Compact Index created_at, and registry-computed integrity. Package authors, manifest declarations, and archive code remain untrusted. Missing or invalid pubtime or created_at stays unknown. Cargo adds no independent timestamp attestation, first-observation database, or remote topology introspection."
+    prose: "The primary registries stamp the publish time and the server-side integrity fields themselves. A publisher cannot forge the publish time, because it is not part of the publish document. Écluse reads registry metadata, so it trusts the registry operator's honesty, and a hostile registry operator is an adversary this model cannot counter, the same class as a malicious npm. A forged publish time would defeat the quarantine. Écluse does not anchor age to its own first observation of a version, because that anchor needs durable state shared across replicas, which conflicts with Écluse's network-broker design, and it would narrow only a surface that already sits outside what Écluse can treat. The central public registries, npmjs, PyPI, crates.io, and rubygems.org among them, are infrastructure every consumer already trusts, and trusting their server-stamped timestamps is the practical choice. The project accepts this residual risk. This accepted honesty floor includes crates.io pubtime, rubygems.org Compact Index created_at, and registry-computed integrity. Package authors, manifest declarations, and archive code remain untrusted. Missing or invalid pubtime or created_at stays unknown. Cargo adds no independent timestamp attestation, first-observation database, or remote topology introspection."
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-00000000010c
     appliesToModel: false
   - id: as-registry-upload-dependency-rules
-    prose: "pypi.org refuses an upload whose dependencies name a direct URL reference, and a RubyGems dependency names only a gem and its requirements, never a source. The PyPI and RubyGems adapters project no dependency source into rule evidence for admission, so they block `DenyExternalDependencies` at boot. A consumer installing an admitted public version from those mounts fetches its dependencies through Écluse because of these upstream rules, not because of a rule Écluse runs. A PyPI `publicUpstream` other than pypi.org may not enforce its rule, and Écluse does not check it. crates.io refuses a crate with a dependency from another registry, and the Cargo adapter projects each public index row's dependency registries, so the Cargo mount's shipped `deny-external-dependencies` also checks a `publicUpstream` other than crates.io."
+    prose: "pypi.org refuses an upload whose dependencies name a direct URL reference, and a RubyGems dependency names only a gem and its requirements, never a source. The PyPI and RubyGems adapters project no dependency source into rule evidence for admission, so they block `DenyExternalDependencies` at boot. A consumer installing an admitted public version from those mounts fetches its dependencies through Écluse because of these upstream rules, not because of a rule Écluse runs. A PyPI `publicUpstream` other than pypi.org may not enforce its rule, and Écluse does not check it. First-party PyPI publication does not read an upload's `requires_dist` either, so it relays a release whose dependency names a direct URL. crates.io refuses a crate with a dependency from another registry, and the Cargo adapter projects each public index row's dependency registries, so the Cargo mount's shipped `deny-external-dependencies` also checks a `publicUpstream` other than crates.io."
     status: valid
     threats:
       - 45be3d42-ebb7-498a-8992-c25d6ff106fc
     appliesToModel: false
   - id: as-osv-source-truth
-    prose: "Pilot relies on OSV as the source of vulnerability truth. Configured advisory sources also activate primary MAL denial. OpenSSF false positives can refuse admission and authorise eligible deletion under existing guards. A compromised OSV is a foundational supply-chain compromise that defeats advisory-based rules outright: it can cause false denials and eligible Dredger deletions, or admit a malicious remediation. Transport, parsing, validation, and last-good-database controls handle tampering in transit, malformed payloads, and outages, but they cannot make a hostile source trustworthy. The owner accepts this residual risk."
+    prose: "Pilot relies on OSV as the source of vulnerability truth. Configured advisory sources also activate primary MAL denial. OpenSSF false positives can refuse admission and authorise eligible deletion under existing guards. A compromised OSV is a foundational supply-chain compromise that defeats advisory-based rules outright: it can cause false denials and eligible Dredger deletions, or admit a malicious remediation. Transport, parsing, validation, and last-good-database controls handle tampering in transit, malformed payloads, and outages, but they cannot make a hostile source trustworthy. The project accepts this residual risk."
     status: valid
     threats:
       - 43f60aec-7a7c-4450-8992-ae2b42d20b0f
       - c87367bd-fc3f-4792-94b6-8db459011823
     appliesToModel: false
   - id: as-epss-source-truth
-    prose: Pilot relies on the configured EPSS feed for the truth of its scores, separately from OSV vulnerability records, and adds no independent check of score accuracy. HTTPS, bounded fetching, parsing, and score validation catch transport faults and malformed input, not plausible wrong scores. The owner accepts this residual risk. The acceptance does not cover completeness, availability, or freshness, which other controls handle.
+    prose: Pilot relies on the configured EPSS feed for the truth of its scores, separately from OSV vulnerability records, and adds no independent check of score accuracy. HTTPS, bounded fetching, parsing, and score validation catch transport faults and malformed input, not plausible wrong scores. The project accepts this residual risk. The acceptance does not cover completeness, availability, or freshness, which other controls handle.
     status: valid
     threats:
       - 4d309275-cc3c-43d0-a1a2-f024789e9f17
@@ -140,19 +140,19 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000126
     appliesToModel: false
   - id: as-verdaccio-development-only
-    prose: Verdaccio is a development and test store. Nobody runs a package proxy in front of a package proxy in production, so the exception for the `verdaccio` tag exists on no other tag. Verdaccio serves no marker a protocol read could carry, and no protocol read shows whether the store refills from an uplink, so the operator's `permitDeletion` key is the one evidence of consent and of the store's classification. The owner accepts that a re-pointed `verdaccio` target keeps its consent.
+    prose: Verdaccio is a development and test store. Nobody runs a package proxy in front of a package proxy in production, so the exception for the `verdaccio` tag exists on no other tag. Verdaccio serves no marker a protocol read could carry, and no protocol read shows whether the store refills from an uplink, so the operator's `permitDeletion` key is the one evidence of consent and of the store's classification. The project accepts that a re-pointed `verdaccio` target keeps its consent.
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-000000000127
     appliesToModel: false
   - id: as-cold-start-s3-dependency
-    prose: "A proxy may depend on S3 to load advisories at cold start, without durable local advisory storage or recovery from a retained file. The owner accepts this for availability only. It does not accept stale advisory evidence: past the maximum advisory age, the CVE-blocking path refuses even under `onUnavailable: skip`."
+    prose: "A proxy may depend on S3 to load advisories at cold start, without durable local advisory storage or recovery from a retained file. The project accepts this for availability only. It does not accept stale advisory evidence: past the maximum advisory age, the CVE-blocking path refuses even under `onUnavailable: skip`."
     status: valid
     threats:
       - 6a368fa6-e4c8-446e-8e24-0685bb0980ef
     appliesToModel: false
   - id: as-policy-rollout-convergence
-    prose: "Roles adopt a policy change by eventual consistency, with no coordinated pause and no shared policy authority. The operator follows the documented rollout order: when tightening policy, update admission and writer roles before the Dredger, and when relaxing a deny, update the Dredger before writers rely on the new permission. Limiting a deny to admission relaxes it for the Dredger alone, so it follows the relaxation order, and applying a limited deny at revocation again tightens the Dredger, so the operator pins what must stay and previews the deletions first. A binary that does not know the `appliesTo` key refuses a configuration that carries it, so it cannot delete under a rule the configuration limits to admission. The operations guide also describes the risk of leaving an old Dredger active during a relaxation. Repeated sweeps remove eligible denied copies once roles agree and older writes finish, subject to backend availability and consent, not at once. The owner assesses the loss of the only copy of a version during a rollout as unlikely, without a measured deployment frequency, and accepts it. The acceptance covers rollout disagreement only, not deletion bugs, poisoned advisories, or unauthorised targets."
+    prose: "Roles adopt a policy change by eventual consistency, with no coordinated pause and no shared policy authority. The operator follows the documented rollout order: when tightening policy, update admission and writer roles before the Dredger, and when relaxing a deny, update the Dredger before writers rely on the new permission. Limiting a deny to admission relaxes it for the Dredger alone, so it follows the relaxation order, and applying a limited deny at revocation again tightens the Dredger, so the operator pins what must stay and previews the deletions first. A binary that does not know the `appliesTo` key refuses a configuration that carries it, so it cannot delete under a rule the configuration limits to admission. The operations guide also describes the risk of leaving an old Dredger active during a relaxation. Repeated sweeps remove eligible denied copies once roles agree and older writes finish, subject to backend availability and consent, not at once. Losing the only copy of a version during a rollout is judged unlikely, though no deployment frequency has been measured, so the project accepts it. The acceptance covers rollout disagreement only, not deletion bugs, poisoned advisories, or unauthorised targets."
     status: valid
     threats:
       - 0ec10e5e-0000-4000-8000-00000000010d
@@ -160,7 +160,7 @@ assumptions:
       - f2e4bd60-86cc-4a3d-b94a-5e971c29ae08
     appliesToModel: false
   - id: as-transfer-timing
-    prose: A mirror transfer takes seconds, while new advisory evidence can take hours to reach the proxy. This is the owner's operational expectation, not a measured bound. Admission before advisory evidence exists is a known limit of the model. Écluse adds no last-moment rule check, cancellation barrier, or distributed write coordination for the window between the worker's check and its publish, and later Dredger sweeps reconcile late copies. The owner accepts this window. The acceptance does not promise immediate revocation and does not waive integrity verification, rule precedence, consent, or first-party protection.
+    prose: A mirror transfer takes seconds, while new advisory evidence can take hours to reach the proxy. This is an operational expectation, not a measured bound. Admission before advisory evidence exists is a known limit of the model. Écluse adds no last-moment rule check, cancellation barrier, or distributed write coordination for the window between the worker's check and its publish, and later Dredger sweeps reconcile late copies. The project accepts this window. The acceptance does not promise immediate revocation and does not waive integrity verification, rule precedence, consent, or first-party protection.
     status: unconfirmed
     threats:
       - 1780db57-6b2f-456c-a393-e4e6b8b532f3
@@ -198,13 +198,13 @@ assumptions:
       - 0ec10e5e-0000-4000-8000-000000000129
     appliesToModel: false
   - id: as-operator-advisory-rollback
-    prose: An operator's direct write to the advisory store is the rollback authority, outside Pilot's ordering and size checks. Consumers accept a restored older artifact that passes their verification and maximum push age, and keep no record that would refuse it. Such a restore can re-admit a version a later generation denied, and the mirror worker can then refill a copy the Dredger removed. The owner accepts this consequence of a privileged storage action.
+    prose: An operator's direct write to the advisory store is the rollback authority, outside Pilot's ordering and size checks. Consumers accept a restored older artifact that passes their verification and maximum push age, and keep no record that would refuse it. Such a restore can re-admit a version a later generation denied, and the mirror worker can then refill a copy the Dredger removed. The project accepts this consequence of a privileged storage action.
     status: valid
     threats:
       - b74d9df0-8947-4e67-bf50-1c5e688a09f1
     appliesToModel: false
   - id: as-compression-length-observation
-    prose: No supported deployment gives an attacker both the ability to drive repeated credentialed listing requests from a victim's client and a view of each encrypted response's length. The owner accepts the residual length surface of native metadata gzip on that basis, without padding or private-origin exclusions. An operator who considers that position reachable sets `ECLUSE_SERVER__METADATA_GZIP=false`, which serves every listing in identity coding. That setting governs Écluse's own compression only, not compression by a front proxy.
+    prose: No supported deployment gives an attacker both the ability to drive repeated credentialed listing requests from a victim's client and a view of each encrypted response's length. The project accepts the residual length surface of native metadata gzip on that basis, without padding or private-origin exclusions. An operator who considers that position reachable sets `ECLUSE_SERVER__METADATA_GZIP=false`, which serves every listing in identity coding. That setting governs Écluse's own compression only, not compression by a front proxy.
     status: unconfirmed
     threats:
       - 68f1c8b8-2f55-4969-8036-aeddc439bd1d
@@ -2640,14 +2640,14 @@ mitigations:
       - 0ec10e5e-0000-4000-8000-000000000129
   - id: mit-release-approval
     title: Approval before the release workflow publishes
-    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so the job lives in `main`'s copy of `publish.yml`, where a tag cannot edit the name out. GitHub documents that a called job may name an environment and that a job waits for the one it names. No release has shown the two together yet, so the runbook asks for one rehearsal before the next tag, and says to cancel a publish job that starts without waiting."
+    prose: "The publish job runs in the `release` environment, which waits for a reviewer and admits only `main` and `v*` tags. The Tag Integrity ruleset requires signatures and blocks moving or deleting a tag. The approval protects the workflow as it is written. An environment binds only a job that names it, so the job lives in `main`'s copy of `publish.yml`, where a tag cannot edit the name out. A [rehearsal](https://github.com/AlexaDeWit/Ecluse/actions/runs/53020713766) waited there on December 31, 2026, and the [v0.5.0 run](https://github.com/AlexaDeWit/Ecluse/actions/runs/53071524712) on January 1, 2027 (both UTC). The runbook asks for another rehearsal after the workflow or the environment changes, and says to cancel a publish job that starts without waiting."
     status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
   - id: mit-registry-push-token
     title: Only an approved release can push the image
-    prose: "The maintainer sets the package's role for the repository to Read, after which GHCR should refuse a push with the token of any workflow run, and a deletion with it, because both need a higher role. `publish.yml` pushes with a classic token that only the `release` environment holds, so a job receives it after the approval. Before the approval is asked for, a check from `main` requires GHCR to refuse the workflow's own token, and stops the release when a changed setting lets it push. That refusal has not been observed yet, and the runbook asks for a rehearsal that must show it before the next tag. The check tests a push and not a deletion. A classic token covers every package of the account, so it has `write:packages` alone and expires after 90 days, and the runbook says what to do if it leaks. It is in the environment all the time, so the approval, or an administrator's bypass of it, is what keeps it from an edited workflow on a `v*` tag, and the runbook lists what to check before either. The maintainer moves it from GitHub's token page to the environment in their own browser, and no agent handles it. Until a stolen token expires or is deleted, its holder can push to any package of the account, and an Écluse image pushed that way would still fail verification."
-    status: proposed
+    prose: "The package's role for the repository is Read, so GHCR refuses a push with the token of any workflow run. It should refuse a deletion too, because both need a higher role. `publish.yml` pushes with a classic token that only the `release` environment holds, so a job receives it after the approval. Before the approval is asked for, a check from `main` requires GHCR to refuse the workflow's own token, and stops the release when a changed setting lets it push. A [rehearsal](https://github.com/AlexaDeWit/Ecluse/actions/runs/53020713766) on December 31, 2026 and the [v0.5.0 run](https://github.com/AlexaDeWit/Ecluse/actions/runs/53071524712) on January 1, 2027 (both UTC) showed that refusal. The check tests a push and not a deletion, and it runs before the approval, so it says nothing about the classic token. A classic token covers every package of the account, so it has `write:packages` alone and expires after 90 days, and the runbook says what to do if it leaks. It is in the environment all the time, so the approval, or an administrator's bypass of it, is what keeps it from an edited workflow on a `v*` tag, and the runbook lists what to check before either. The maintainer moves it from GitHub's token page to the environment in their own browser, and no agent handles it. Until a stolen token expires or is deleted, its holder can push to any package of the account, and an Écluse image pushed that way would still fail verification."
+    status: implemented
     threats:
       - 0ec10e5e-0000-4000-8000-00000000012a
       - 0ec10e5e-0000-4000-8000-00000000012d
@@ -2869,7 +2869,7 @@ threats:
       category: information-disclosure
     severity: low
     status: accepted-risk
-    description: An attacker who controls the DNS for an allowlisted host can repoint it at internal addresses. Certificate validation makes the TLS handshake fail, so Écluse sends no request and leaks no data. The success or failure and the timing of the TCP connect and the TLS handshake still form a coarse internal-reachability or port-scan oracle. The oracle covers only allowlisted hosts whose DNS the attacker already controls. The owner accepts this residual.
+    description: An attacker who controls the DNS for an allowlisted host can repoint it at internal addresses. Certificate validation makes the TLS handshake fail, so Écluse sends no request and leaks no data. The success or failure and the timing of the TCP connect and the TLS handshake still form a coarse internal-reachability or port-scan oracle. The oracle covers only allowlisted hosts whose DNS the attacker already controls. The project accepts this residual.
     elements:
       - e4a10f2e-9b48-4173-b2d1-9798f82a347b
       - public-listing
@@ -2951,7 +2951,7 @@ threats:
       category: spoofing
     severity: medium
     status: accepted-risk
-    description: "A name built only from permitted ASCII characters can read as another name to a human: a capital I in place of a lowercase l, rn in place of m, a swapped or doubled letter, a hyphen moved or dropped. The upstream npm namespace already contains such look-alike names, and a first-party publish can introduce one. A reader of a lockfile, a log line, or a review diff resolves the wrong package. No safe look-alike detection can be designed now, because any similarity rule also flags legitimate packages. The owner accepts this risk. The ASCII allowlist keeps every name visible and comparable, first-party namespaces keep the deployment's own names off the public leg, and people review the names in lockfiles and dependency diffs."
+    description: "A name built only from permitted ASCII characters can read as another name to a human: a capital I in place of a lowercase l, rn in place of m, a swapped or doubled letter, a hyphen moved or dropped. The upstream npm namespace already contains such look-alike names, and a first-party publish can introduce one. A reader of a lockfile, a log line, or a review diff resolves the wrong package. No safe look-alike detection can be designed now, because any similarity rule also flags legitimate packages. The project accepts this risk. The ASCII allowlist keeps every name visible and comparable, first-party namespaces keep the deployment's own names off the public leg, and people review the names in lockfiles and dependency diffs."
     elements:
       - 0ec10e5e-0000-4000-8000-000000000040
       - listing-request
@@ -3251,7 +3251,7 @@ threats:
       category: tampering
     severity: high
     status: mitigated
-    description: "An npm dependency can name a git repository or a tarball URL instead of a registry version, and a Cargo index row can name a dependency from another registry. A client that installs a package with such a dependency fetches it straight from that source, past the minimum-age quarantine, the advisory rules, the integrity floor and the mirror, and outside any record Écluse keeps. The public npm registry accepts these specs, so a malicious publisher can use one to deliver code that never passes through Écluse, and a first-party publisher can add one by mistake or through a compromised build."
+    description: "An npm dependency can name a git repository or a tarball URL instead of a registry version, and a Cargo index row can name a dependency from another registry. A client that installs a package with such a dependency fetches it straight from that source, past the minimum-age quarantine, the advisory rules, the integrity floor and the mirror, and outside any record Écluse keeps. The public npm registry accepts these specs, so a malicious publisher can use one to deliver code that never passes through Écluse, and a first-party publisher can add one by mistake or through a compromised build. npm and Cargo publication refuse such a release. PyPI publication does not check for it, so that path stays open."
     elements:
       - public-listing
       - public-artifact
@@ -3289,7 +3289,7 @@ threats:
       category: spoofing
     severity: high
     status: mitigated
-    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions. If the registry accepted a push from it, it could publish an image with a valid attestation from this repository, which an operator who checks only the repository accepts, or delete a released one. A pushed `v*` tag on a commit with an edited `release.yml` would go further if verification trusted the tagged copy, because its attestation names the workflow and the tag. Until the maintainer has set the package's role for this repository to Read, any pushed workflow can publish such an image and delete a released one. After that, what remains open to push access is the text of a published Release, where operators read the digest to pin, and a package under another name in the account. Only an operator who runs the verify command notices an edited digest. A `v*` tag with an edited workflow can also wait on the `release` environment and receive the registry token if somebody approves it without looking. An administrator's credential, or an agent session that acts with it, can merge to `main`, approve the publication and change these settings. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
+    description: "Someone holds a credential that can push to the repository: a stolen token, a compromised app or a hijacked agent session. A pushed branch can carry a workflow of its own that asks for the package and signing permissions. If the registry accepted a push from it, it could publish an image with a valid attestation from this repository, which an operator who checks only the repository accepts, or delete a released one. A pushed `v*` tag on a commit with an edited `release.yml` would go further if verification trusted the tagged copy, because its attestation names the workflow and the tag. If the package's role for this repository were Write, any pushed workflow could publish such an image and delete a released one. The role is Read, which should refuse both, though only the push has been tested. What then remains open to push access is the text of a published Release, where operators read the digest to pin, and a package under another name in the account. Only an operator who runs the verify command notices an edited digest. A `v*` tag with an edited workflow can also wait on the `release` environment and receive the registry token if somebody approves it without looking. An administrator's credential, or an agent session that acts with it, can merge to `main`, approve the publication and change these settings. Écluse holds registry credentials and decides what enters a build, so a hostile image reaches every build behind it."
     elements:
       - build-publish
       - build-image-registry

@@ -5,7 +5,7 @@
 #   - it is named experiment/, probe/ or check/, and nothing was pushed to it for 14 days.
 # An open pull request from or into a branch keeps it, and so does one closed without a merge.
 # main, protected branches, renovate/ and keep/ are never touched. Whatever is left, or in doubt,
-# is listed as undecided for the owner.
+# is listed as undecided for a maintainer.
 #
 # It only lists what it would delete unless DELETE_FINISHED_BRANCHES is "true". Needs REPO
 # (owner/name), and to delete, GH_TOKEN with contents: write and any git repository as the working

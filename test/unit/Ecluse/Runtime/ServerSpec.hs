@@ -614,7 +614,7 @@ composedNpmMountSpec = describe "the composed npm front door (a bare npm mount o
 partialAdvisorySpec :: Spec
 partialAdvisorySpec = describe "two mounts, one advisory database" $ do
     it "serves npm, refuses the PyPI read, and serves it once the PyPI artifact lands" $
-        -- The owner's case: npm synced and the PyPI artifact never arrived. One upstream
+        -- npm synced and the PyPI artifact never arrived. One upstream
         -- serves both documents, so the advisory slot is the only difference between them.
         withRoutedStub upstreamReply $ \stub -> withSweeper $ \deadlines -> do
             (app, handles) <- advisoryApp deadlines (stubLocalhostUrl stub) advisoryPolicy [Npm] False

@@ -2,7 +2,8 @@
 
 How to write prose for Écluse: the operator manual (`web/content/docs/`), the repository's
 Markdown, PR bodies, and issues. [`docs/haddock.md`](haddock.md) owns in-source documentation, and
-[CONTRIBUTING](../CONTRIBUTING.md#pull-requests) owns the PR-body shape. When the floor and the
+[CONTRIBUTING](../CONTRIBUTING.md#pull-requests) owns the PR-body shape and
+[how a decision is recorded](../CONTRIBUTING.md#recording-decisions). When the floor and the
 register below pull against each other, structure wins: move the facts into a table or diagram and
 let the prose shrink.
 

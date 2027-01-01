@@ -872,9 +872,8 @@ each, and the job names the processor it ran on.
 
 - A leg's figure is the median change over its ecosystem's packages, because one package's time can
   double on a shared runner while the others hold.
-- A leg more than `marginPercent` (25%) slower raises a warning. It never fails the job: time budgets
-  once failed on the runner's speed alone, and the owner replaced them with the allocation budgets
-  ([#1486](https://github.com/AlexaDeWit/Ecluse/issues/1486)).
+- A leg more than `marginPercent` (25%) slower raises a warning. It never fails the job, because a time
+  budget can fail on the runner's speed alone. The allocation budgets gate instead.
 - A leg more than the margin faster raises a warning that asks for a recalibration.
 - A processor without a reference gives a notice and no comparison, as on a local x86_64 run.
 
@@ -909,8 +908,6 @@ gh workflow run perf-acceptance.yml --ref <branch>
 ```
 
 The work-per-request run retains every generator, advisory, scaling and complexity assertion.
-The [handoff requirements](../.agents/orchestration-strategy.md#definition-of-done) still require
-work-per-request and default load evidence for changes to npm serving or fetching.
 A later push requires evidence from the new head.
 
 Each workflow puts its report in the GitHub run summary and uploads the listed files on that run's page.
@@ -956,6 +953,27 @@ Read a red result according to its measurement:
   signal, so it never runs on a pull request and never gates a merge. Its scheduled run goes red on these checks.
 
 Corpus pins and capture policy belong in [bench/corpus/pins.json](../bench/corpus/pins.json).
+
+### Performance evidence for a serving change
+
+A change to npm serving or fetching (the serve path or the worker's back-fill) needs both of these
+runs on its head before review, read against main's latest. Dispatching them takes write access, so
+without it, say in the description that they are owed.
+
+```bash
+gh workflow run bench.yml --ref <branch>
+gh workflow run bench-load.yml --ref <branch> -f profile=full -f pod-shape=all
+```
+
+- The load run uses the default knobs, so it is held to the [success floors](#success-floors) and goes
+  red when a pass and its re-run fall below one.
+- The floors sit far below the calibration median, so also read `against-main.md` in each run
+  ([Comparison against main](#comparison-against-main)). It compares time in the benchmarks, and
+  successes and latency in the load test. Judge a row against the rows that the change does not touch.
+- The load report names its processor, so compare its counts only when both runs name the same one.
+  The benchmarks name none.
+- The allocation budgets hold allocation. The `allocation` job also warns when a leg is more than 25%
+  slower than its reference. That warning never blocks the merge, but explain it in the pull request.
 
 ### CPU quotas, processors, and GHC capabilities
 
@@ -1112,11 +1130,7 @@ The full profile now omits the 5% private-copy cases and default restart replays
 They remain available through explicit scenario selection.
 A full run makes one observation for each cell of `bench/load/floors.json`.
 
-The serving handoff requires an explicit full run:
-
-```bash
-gh workflow run bench-load.yml --ref <branch> -f profile=full -f pod-shape=all
-```
+[A serving change](#performance-evidence-for-a-serving-change) needs an explicit full run.
 
 Local callers keep the full selection unless they set `BENCH_LOAD_PROFILE`.
 Capability sweeps retain their explicit scenario selections.
@@ -2331,7 +2345,7 @@ unlisted path runs everything. The static checks run on every PR either way, bec
 build reads the very files such a PR edits, and it fails on a broken internal link or anchor in the site.
 Links in `docs/`, `.agents/` and the root files have no check, so follow them by hand.
 Such a PR uploads no coverage and skips the `codecov-notify` job, so the required
-`codecov/project` status stays pending by design, and the repo owner merges it by administrator
+`codecov/project` status stays pending by design, and a maintainer merges it by administrator
 bypass.
 
 The same script skips the release dry-run for a PR whose paths cannot change the release image. Such
@@ -2365,6 +2379,89 @@ Cancellation stops the command's process group after a two-second grace period.
 
 Each diagnostic command has a five-second deadline and a 201-line output limit.
 `task test-scripts` checks output streaming, exit status, snapshot limits and cancellation without a Haskell build.
+
+### Checking a change locally
+
+CI is the gate for build and test, and it runs the tiers in parallel. What you run locally is for fast
+feedback, so match it to the change: the tests for what you touched, then `task lint` and
+`task format`. Give more to the surfaces where a regression costs the most and a fast unit pass covers
+the least: the parsers and identifier canonicalisation, the credential path, deny-by-default rule
+precedence, and egress.
+
+`task check` is the main local run, for an otherwise idle machine. It has three tiers:
+
+- `cabal-checks` runs `build`, `coverage`, `test-residency`, `test-smoke-obligations`, `doctest`,
+  and `cabal-check`, in that order. `coverage` runs the three unit suites and the integration
+  suite instrumented, so `task check` needs a running Docker daemon and starts the integration
+  containers.
+- `static-checks` runs beside it: format-check, hlint, Semgrep, the workflow, script, SPDX, and
+  manual lints, the script tests, and the site build over placeholder fragments.
+- `analysis-checks` runs after both: dead code (`weeder`) and Haskell static analysis (`stan`).
+
+`task nix-check` is worth a run after you touch the flake or add a module. It catches `-Werror`
+warnings, and a new module that lacks its `git add` or `.cabal` entry, which a plain `task build`
+misses.
+
+When a gate is red, find the cause rather than patching over it. Map the red job to its target in the
+table below and run that one target, not the whole gate. `gh run view <run-id> --log-failed` prints
+the failing log. A push cancels the branch's run in flight, so let one finish if you still need its
+result.
+
+### Gating jobs and required contexts
+
+The gating jobs are the `needs` of the terminal `gate` job in
+[`ci.yml`](../.github/workflows/ci.yml):
+
+| Gating CI job | Display name (`gh pr checks`) | Local command |
+| --- | --- | --- |
+| `changes` | Classify the change | none, it classifies the PR's changed paths |
+| `build` | Build & compile checks (all targets, residency, doctest) | `task build test-residency test-smoke-obligations doctest cabal-check` |
+| `allocation` | Allocation budgets (committed captures) | `task perf-allocation` |
+| `coverage` | Coverage (`<suite>`) for the core unit and integration legs, and Coverage (ecluse-runtime-unit, ecluse-unit) | `task coverage-unit SUITE=<suite>` per suite, or `task coverage-integration` (Docker) for the integration leg |
+| `codecov-notify` | Codecov uploads and statuses | none, it uploads the legs' reports and releases the Codecov statuses |
+| `static-checks` | Static checks (format, lint, Semgrep, workflows, site) | `task static-checks` (also in `task check`) |
+| `docs` | Haddock builds | `task nix-check`, which builds the same three flake checks |
+| `e2e-prepare` | Prepare E2E image and plan | `task test-e2e-prepare` |
+| `e2e-conformance` | Conformance (`<subject>`), one leg per subject | `task test-e2e-load test-e2e-<subject>` (Docker) |
+| `e2e` | E2E execution completeness | `task test-e2e-audit`, then `task test-e2e-<ecosystem>-completion` over the unit and integration reports |
+| `backend-conformance` | Conformance (package stores verdaccio, codeartifact) | `task test-conformance-verdaccio`, then `task test-conformance-codeartifact` (Docker) |
+| `analysis` | Dead-code and static analysis (weeder, stan) | `task analysis-checks` (also in `task check`) |
+| `release-dry-run` | Release dry-run / Build image (`<arch>`), one leg per architecture | `task docker-build`, then `task sbom`, for the host's architecture |
+| `release-dry-run-assemble` | Release dry-run (multi-arch index) | none, it needs the image archives and SBOMs of both architectures |
+| `release-dry-run-boot` | Release dry-run (start `<arch>`), one leg per architecture | none, it starts each built image with `--version` |
+| `release-compare` | Image comparison (`<arch>`), one leg per architecture, skipped on a pull request. A difference passes with a warning | `bash scripts/image-archive.sh compare <first-archive> <second-archive>` |
+| `gate` | CI gate | none, green when every gating job above passed or the change classifier skipped it |
+
+Read a pull request's gate with `gh pr checks`, which prints the display names above. Do not trust the
+exit code of `gh run watch`: it can be 0 on a failed run. `gh pr checks --watch` exits at once with "no
+checks reported" when it starts before GitHub attaches checks to a new head, so wait for the first
+check before you start it.
+
+The ruleset on `main` requires three contexts: `CI gate`, `codecov/project`, and `Semgrep OSS`.
+Code scanning posts `Semgrep OSS` from the SARIF file the `static-checks` job uploads. A pending or odd
+Codecov status does not hold a review. The `gate` job does need the `Codecov uploads and statuses` job:
+when the coverage legs pass and that job fails to upload the reports or release the statuses, the gate
+is red.
+
+### Jobs that do not gate
+
+Four jobs of the CI workflow are absent from the `needs` of the `gate` job:
+
+| CI job | Display name (`gh pr checks`) | Runs on | Local command |
+| --- | --- | --- | --- |
+| `smoke` | Smoke tests (live registries, non-gating) | main pushes, the nightly schedule and manual dispatches | `task test-smoke` |
+| `grype` | Vulnerability scan (grype, report-only) | the nightly schedule and a manual dispatch | `task scan`, for the host's architecture |
+| `release-dry-run-install` | Release dry-run / Install through the image (`<arch>`) | whenever the release dry-run runs | none, it runs `scripts/install-check.sh` on each built image (Docker, live registries) |
+| `release-rebuild` | Release rebuild / Build image (`<arch>`) | main pushes, the nightly schedule and manual dispatches | none. Its failure skips `release-compare`, and the gate counts that skip as a failure |
+
+A pull request skips `smoke`, `grype` and `release-rebuild`. For one that changes dependencies or the
+image, dispatch the CI workflow on the branch (`gh workflow run ci.yml --ref <branch>`) so that `grype`
+runs. Read any run that was asked for before review, and give the reason
+for accepting a red result.
+
+[`claude-review.yml`](../.github/workflows/claude-review.yml) posts an advisory review on a pull request
+from the maintainer's or Renovate's account when it opens ready, reopens or leaves draft, not on each
+push. Its findings are annotations on the commit it reviewed.
 
 ## Coverage: Codecov
 

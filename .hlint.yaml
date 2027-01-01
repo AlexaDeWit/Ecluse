@@ -10,7 +10,7 @@
 #
 # To permit a banned function in one module, add that module to the rule's
 # `within:` list with a comment saying why it is safe there. Never relax a rule
-# globally without the repo owner's sign-off.
+# globally without a maintainer's agreement.
 
 # --- Partial functions: banned everywhere -----------------------------------
 - functions:

@@ -267,9 +267,8 @@ fixed bound through the same renderer. PyPI `1.19.0` and `1.19` identify the sam
 `v1.2.0` identifies served `1.2.0`, while public npm parsing remains strict. Semver build metadata
 remains part of exact fix identity, even though precedence ignores it. RubyGems uses its canonical
 token spelling. Unparseable fixes retain literal matching and conservative affected membership.
-This replaces the earlier raw-string decision (#1574). Wire versions and artifact URLs retain their
-published text. The rule decides range membership
-in Haskell with the same per-ecosystem ordering as
+Wire versions and artifact URLs retain their published text. The rule decides range membership in
+Haskell with the same per-ecosystem ordering as
 [`compareVersions`](registry-model.md#the-internal-domain-model). Every unprovable comparison counts
 as affected, so the lane only opens on evidence.
 
