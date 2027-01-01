@@ -167,7 +167,7 @@ uploadRoute =
         "Relays a bounded multipart upload after authentication and first-party name validation. \
         \Only `:action=file_upload` is relayed: another action answers `501`, and a missing or repeated one answers `400`. \
         \The `content` part's file name must name the declared project at the declared `version`, or the upload answers `400`. \
-        \So does a `requires_dist` that names a URL or is not a PEP 508 version requirement."
+        \So does a `requires_dist` that names a URL or cannot be read as a version requirement."
         Nothing
         pypiUploadContract
 

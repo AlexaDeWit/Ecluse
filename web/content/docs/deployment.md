@@ -435,9 +435,9 @@ relay forwards, within the configured first-party scopes and what the static tok
 this is not the preferred deployment. The relay forwards an npm document with exactly one
 version filed under its own `version` field, a non-empty `_attachments` object, every tag on that
 version, no repeated key, and no installable dependency on a git source, a remote tarball URL or an unsupported scheme. It forwards a PyPI upload with one `:action=file_upload` part and a
-`content` file name that names the declared project and version, and no `requires_dist` that names a
-URL. The boot refuses a static publication token without `ECLUSE_SERVER__AUTH_TOKEN`
-(`PublishStaticCredentialNeedsEdge`), because an open edge would let any client publish under it.
+`content` file name that names the declared project and version, and only `requires_dist`
+values that read as version requirements and name no URL. The boot refuses a static publication
+token without `ECLUSE_SERVER__AUTH_TOKEN` (`PublishStaticCredentialNeedsEdge`), because an open edge would let any client publish under it.
 Without a static publication token, a closed-edge publish forwards the edge token unchanged.
 
 `ECLUSE_MOUNTS__NPM__FIRST_PARTY` names the scopes you own, and only a name under one of them may be

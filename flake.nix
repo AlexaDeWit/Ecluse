@@ -562,8 +562,8 @@
           pkgs.hlint
           # Run the >>> examples in Haddock comments as tests (`task doctest`),
           # on the unit file `cabal repl` writes. Must come from the same GHC 9.10
-          # set as the compiler it stands in for. See docs/haddock.md → "Examples that
-          # run".
+          # set as the compiler, because it loads the packages that compiler built.
+          # See docs/haddock.md → "Examples that run".
           toolHpkgs.doctest
           # Convert HPC coverage output (.tix/.mix) to Codecov JSON for the
           # `coverage` target (see CONTRIBUTING.md → "Coverage").

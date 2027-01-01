@@ -14,14 +14,14 @@ import Ecluse.Core.Text (isAsciiAlphaNum)
 
 {- | Refuse a @requires_dist@ value that names a URL, which a client would fetch from outside this proxy.
 Anything that is not plainly a name with a version requirement is refused too. A marker names no source, so it
-passes unread, apart from a line break that could start another field in a store's metadata file.
+passes unread. A line break is refused anywhere, because a store may copy the value into a file of header lines.
 -}
 checkRequirement :: Text -> Either ParseError ()
 checkRequirement raw = do
     let (name, afterName) = T.span nameChar (T.strip raw)
     whenLeft_ (projectName name) (const (parseRefusal (unreadableRequirement Nothing)))
     let unreadable = parseRefusal (unreadableRequirement (Just name))
-    when (T.any (`elem` ("\r\n" :: String)) afterName) unreadable
+    when (T.any (`elem` ("\r\n" :: String)) raw) unreadable
     requirement <- maybe unreadable Right (afterExtras (T.stripStart afterName))
     if "@" `T.isPrefixOf` requirement
         then parseRefusal ("the upload's dependency '" <> name <> "' in requires_dist names a URL, which a client would fetch from outside this proxy: depend on a version this proxy serves")
@@ -44,11 +44,11 @@ afterExtras text = case T.stripPrefix "[" text of
         guard (T.all (\c -> nameChar c || c == ',' || isSpace c) extras)
         T.stripStart <$> T.stripPrefix "]" closed
 
--- Comma-separated comparisons, which older tools wrap in parentheses. Python's packaging library allows none, and a trailing comma.
+-- Comma-separated comparisons, which older tools wrap in parentheses. Python's packaging library also reads one trailing comma.
 isVersionRequirement :: Text -> Bool
-isVersionRequirement text = all isComparison (filter (not . T.null) (map T.strip (T.splitOn "," bare)))
+isVersionRequirement text = T.null bare || all (isComparison . T.strip) (T.splitOn "," (fromMaybe bare (T.stripSuffix "," bare)))
   where
-    bare = fromMaybe text (T.stripSuffix ")" =<< T.stripPrefix "(" text)
+    bare = T.strip (fromMaybe text (T.stripSuffix ")" =<< T.stripPrefix "(" text))
 
 isComparison :: Text -> Bool
 isComparison text = case mapMaybe (`T.stripPrefix` text) ["===", "==", "~=", "!=", "<=", ">=", "<", ">"] of
