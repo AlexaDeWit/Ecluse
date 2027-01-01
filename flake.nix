@@ -35,7 +35,9 @@
         hackageNoCheck = hself: pkg: ver: sha256:
           hlib.dontCheck (hself.callHackageDirect { inherit pkg ver sha256; } { });
 
-        # True when pkg's output differs from the binary-cached base set's.
+        # True when pkg's output differs from the base set's. It reads a base package as served
+        # by cache.nixos.org, which since nixos-26.11 holds only part of the GHC 9.10 set.
+        # upstreamSuitesOverlay names the rest, because evaluation cannot ask the cache.
         builtFromSource = name: pkg:
           let served = builtins.tryEval (pkgs.haskell.packages.ghc910.${name}.outPath or null);
           in !(served.success && served.value == pkg.outPath);
@@ -152,36 +154,59 @@
               "sha256-YEisxkGAkr5MipjVxya0K7DGD60quAXU2vYQ5tZYW1s=";
           };
 
-        # Upstream suites are not ours to run. CI builds these from source, and
-        # noUpstreamSuites fails evaluation when one is missing.
+        # Upstream suites are not ours to run. CI builds these from source. noUpstreamSuites
+        # fails evaluation when one that an overlay changes is missing. It cannot see a base
+        # package that cache.nixos.org lacks. After a change of nixpkgs release, a dry run of
+        # checks.docs and checks.freeze-sync on an empty store lists what this set builds.
         upstreamSuitesOverlay = _hself: hsuper:
           pkgs.lib.genAttrs [
             "adjunctions"
             "aeson-pretty"
+            "appar"
             "async"
             "atomic-counter"
+            "atomic-primops"
             "attoparsec"
             "attoparsec-aeson"
             "auto-update"
             "autodocodec"
             "autodocodec-openapi3"
+            "base-compat-batteries"
+            "base16"
             "binary-conduit"
+            "bindings-DSL"
             "bitvec"
             "bsb-http-chunked"
+            "byteorder"
+            "bzlib"
             "bzlib-conduit"
             "cache"
             "cborg"
             "concurrent-output"
             "conduit"
             "conduit-extra"
+            "cookie"
+            "crypto-api"
+            "cryptohash-md5"
+            "crypton-asn1-encoding"
+            "crypton-asn1-parse"
+            "crypton-asn1-types"
             "crypton-connection"
+            "crypton-pem"
             "crypton-socks"
+            "cvss"
+            "digest"
             "directory-ospath-streaming"
+            "easy-file"
+            "ech-config"
             "either"
             "fast-logger"
             "free"
+            "generics-sop"
+            "half"
             "hedgehog"
             "hs-opentelemetry-api"
+            "hs-opentelemetry-api-types"
             "hs-opentelemetry-exporter-handle"
             "hs-opentelemetry-exporter-in-memory"
             "hs-opentelemetry-exporter-otlp"
@@ -189,6 +214,7 @@
             "hs-opentelemetry-instrumentation-conduit"
             "hs-opentelemetry-instrumentation-http-client"
             "hs-opentelemetry-instrumentation-wai"
+            "hs-opentelemetry-otlp"
             "hs-opentelemetry-propagator-b3"
             "hs-opentelemetry-propagator-datadog"
             "hs-opentelemetry-propagator-jaeger"
@@ -199,9 +225,11 @@
             "hspec-hedgehog"
             "hspec-wai"
             "http-date"
+            "http-media"
             "http-types"
             "http2"
             "indexed-traversable-instances"
+            "infinite-list"
             "ini"
             "insert-ordered-containers"
             "integer-logarithms"
@@ -211,17 +239,36 @@
             "katip"
             "keys"
             "lens"
+            "lens-family"
+            "lens-family-core"
             "libyaml"
+            "lzma"
             "megaparsec"
+            "microlens"
             "microlens-aeson"
+            "microlens-contra"
+            "microlens-ghc"
+            "microlens-mtl"
             "microlens-platform"
             "microlens-pro"
+            "microlens-th"
+            "mime-types"
             "mono-traversable"
+            "mtl-compat"
             "network-bsd"
+            "network-byte-order"
+            "network-control"
             "openapi3"
+            "optics-core"
             "optics-extra"
+            "optics-th"
             "pointed"
+            "proto-lens"
+            "proto-lens-runtime"
+            "psqueues"
+            "pureMD5"
             "quickcheck-instances"
+            "ram"
             "rebase"
             "regression-simple"
             "relude"
@@ -229,14 +276,26 @@
             "retry"
             "semialign"
             "semigroupoids"
+            "semigroups"
             "simple-sendfile"
+            "sop-core"
             "sqlite-simple"
             "streaming-commons"
             "string-conv"
+            "tar"
+            "tasty-bench"
             "tasty-bench-fit"
+            "thread-utils-context"
+            "thread-utils-finalizers"
+            "time-hourglass"
+            "toml-parser"
             "typed-process"
+            "universe-base"
+            "unix-time"
             "unliftio"
+            "uuid"
             "validation-selective"
+            "validity"
             "validity-scientific"
             "vault"
             "vector-algorithms"
@@ -248,7 +307,10 @@
             "wai-logger"
             "warp"
             "witherable"
+            "word8"
             "xml-conduit"
+            "xml-types"
+            "xz"
             "yaml"
             "zip-stream"
           ] (name: hlib.dontCheck hsuper.${name});
@@ -271,7 +333,8 @@
         });
 
         # Only libraries whose output differs from the base set's take the two
-        # overrides, so no path cache.nixos.org serves changes.
+        # overrides, so no path cache.nixos.org serves changes. dontCheck above makes
+        # the output of each library it names differ.
         sequentialBuildOverlay = _hself: hsuper:
           builtins.mapAttrs (name: pkg:
             if (pkg.isHaskellLibrary or false) && builtFromSource name pkg
@@ -293,14 +356,14 @@
           ];
         };
 
-        # The unmodified, binary-cached set, on the app's compiler. Tools not coupled to the
-        # compiler are static, so no second library closure passes the CI cache cap.
+        # The unmodified set, on the app's compiler. Tools not coupled to the compiler are
+        # static, so no second library closure passes the CI cache cap.
         toolHpkgs = pkgs.haskell.packages.ghc910;
 
-        # The set for weeder and stan. cache.nixos.org does not serve these two dependencies
-        # of theirs, so a cold shell builds them. Neither tool needs their docs, and
-        # haddock -j can deadlock (sequentialHaddock above).
-        analysisHpkgs = toolHpkgs.override {
+        # The set for weeder. cache.nixos.org does not serve these two dependencies of its own,
+        # so a cold shell builds them. It does not need their docs, and haddock -j can
+        # deadlock (sequentialHaddock above).
+        weederHpkgs = toolHpkgs.override {
           overrides = _hself: hsuper:
             pkgs.lib.genAttrs [ "regex-tdfa" "toml-reader" ]
               (name: hlib.dontHaddock (hlib.dontCheck hsuper.${name}));
@@ -589,8 +652,8 @@
           pkgs.shellcheck
           # Dead-code (weeder) and HIE-based static analysis (stan). Both gate CI
           # through their own jobs, and both are in `task check`.
-          (hlib.justStaticExecutables (hlib.dontCheck analysisHpkgs.weeder))
-          (hlib.justStaticExecutables (hlib.dontCheck analysisHpkgs.stan))
+          (hlib.justStaticExecutables (hlib.dontCheck weederHpkgs.weeder))
+          (hlib.justStaticExecutables (hlib.dontCheck toolHpkgs.stan))
           # Zola builds the static site under web/, and pagefind indexes the built
           # output into the search bundle. Both the publish and the site gate run them.
           pkgs.zola
