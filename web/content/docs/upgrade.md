@@ -39,7 +39,7 @@ Upgrade soon if any mount sets `publicationTarget`. When an upload's chunked bod
 
 **What changes**
 
-- A response over 64 KiB no longer hangs on a new HTTP/2 connection. In 0.5.0 and older, a connection's first requests could stop after 64 KiB and wait until the time limit cut them. About 1 in 100 did so in our tests. HTTP/1.1 was not affected. The fix comes from newer releases of the HTTP server libraries, warp 3.5 and http2 5.5.
+- A response over 64 KiB no longer hangs on a new HTTP/2 connection. In 0.5.0 and older, a connection's first requests could stop after 64 KiB and wait until the time limit cut them. About 1 in 100 new connections did so in our tests. HTTP/1.1 was not affected. The fix comes from newer releases of the HTTP server libraries, warp 3.5 and http2 5.5.
 - A client that sends its request headers very slowly over HTTP/1.1 is no longer cut off after 30 seconds. Any byte now keeps its connection open, as any frame does over HTTP/2, so let the proxy or load balancer in front of Écluse time out slow clients ([What the edge provides](@/docs/deployment.md#edge-and-listener)).
 - The image's C libraries come from NixOS 26.11, because 26.05 gets no more security fixes.
 - The library that does the TLS cryptography moves from crypton 2.2.9 to 2.2.11, with the security fixes its authors made in between. None of them is known to affect Écluse.

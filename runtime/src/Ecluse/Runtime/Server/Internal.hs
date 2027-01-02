@@ -313,7 +313,7 @@ runWarp logEnv listener cfg getApp = do
     app <- getApp cfg
     withInteractiveHalt defaultInteractiveHalt (serveBound logEnv listener (listenerSettings cfg) app)
 
--- | The @warp@ settings every listener runs under.
+-- | The @warp@ settings 'runWarp' serves under.
 listenerSettings :: ServerConfig -> Warp.Settings
 listenerSettings cfg =
     Warp.setPort (scPort cfg)
@@ -322,8 +322,8 @@ listenerSettings cfg =
         . Warp.setServerName ""
         . Warp.setInstallShutdownHandler installShutdownHandler
         . Warp.setGracefulShutdownTimeout (Just timeoutSecs)
-        -- Any read keeps an HTTP/1.1 connection open. At warp's 2 KiB a smaller request answered
-        -- within a second does not count as activity, so warp closes connections that are in use.
+        -- Count every read of an HTTP/1.1 connection in use as activity. At warp's default of 2 KiB
+        -- a smaller request answered within a second does not count, and warp closes the connection.
         . Warp.setSlowlorisSize 1
         . Warp.setOnException (scOnException cfg)
         -- Defence in depth for a fault with no mount context, from a middleware or

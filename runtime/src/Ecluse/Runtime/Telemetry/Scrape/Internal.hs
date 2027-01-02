@@ -168,6 +168,8 @@ runScrapeListener logEnv listener scrape bound =
             -- An empty server name, as on the proxy listener, so a scrape does not name the warp version.
             . Warp.setServerName ""
             . Warp.setHost (fromString (toString (slHost listener)))
+            -- Every read counts as activity, as on the proxy listener. Otherwise warp closes a scraper's connection in use.
+            . Warp.setSlowlorisSize 1
             . Warp.setBeforeMainLoop (say InfoS (boundMessage listener) >> putMVar bound ())
             $ Warp.defaultSettings
 
