@@ -143,7 +143,8 @@ what a stopped one left.
 
 `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT` bounds the drain at 30 seconds by default. **Set the
 platform's termination grace period above it**, so the orchestrator does not `SIGKILL` mid-drain.
-On Kubernetes that is `terminationGracePeriodSeconds`. Leave 5 more seconds with telemetry on, the
+On Kubernetes that is `terminationGracePeriodSeconds`. Leave 3 more seconds, because closing the
+connections still open when the timeout expires can take 2, and another 5 with telemetry on, the
 longest its last export may take.
 
 To cut a drain short in a container, send `SIGKILL`. Écluse handles each signal once and leaves a
@@ -156,7 +157,7 @@ arrives, and load balancers learn of the removal later. A client routed to the p
 its connection refused. A `preStop` sleep holds the signal back until routing catches up. The image ships no shell or
 `sleep` binary, so use the built-in sleep action (`lifecycle.preStop.sleep.seconds`, Kubernetes
 1.30 and later) rather than an `exec` hook. Set
-`terminationGracePeriodSeconds` above the sleep, the drain timeout and those 5 seconds together.
+`terminationGracePeriodSeconds` above the sleep, the drain timeout and those extra seconds together.
 
 ## Exit codes
 

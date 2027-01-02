@@ -17,12 +17,15 @@ import Network.HTTP.Client (defaultManagerSettings, newManager)
 import Network.HTTP.Semantics (tokenFoldedKey)
 import Network.HTTP.Types (HeaderName, Method, ResponseHeaders, hContentLength, methodGet, methodHead, status200, status500)
 import Network.HTTP2.Client qualified as H2
+import Network.HTTP2.Frame qualified as Frame
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
 import Network.Wai (Application, defaultRequest, getRequestBodyChunk, rawPathInfo, remoteHost, responseLBS, responseStream)
+import Network.Wai.Handler.Warp qualified as Warp
 import Test.Hspec
 import UnliftIO (timeout)
 import UnliftIO.Async (link, withAsync)
+import UnliftIO.Concurrent (threadDelay)
 import UnliftIO.Exception (bracket, throwIO, tryAny)
 
 import Ecluse.Core.Security (BodyLimit (MetadataBodyLimit), boundedRead)
@@ -30,9 +33,10 @@ import Ecluse.Core.Server.Admission (newServeAdmissionTuned, withOverflow, withS
 import Ecluse.Core.Server.Admission.Overflow (newOverflowTuned)
 import Ecluse.Core.Server.Context (ServeRuntime)
 import Ecluse.Core.Server.Pipeline.Shared (shedMessage, shedStatus, withMetadataAdmission)
-import Ecluse.Runtime.Server.Internal (logOverrun, mkServerConfig, servedLimits, serverMiddleware)
+import Ecluse.Runtime.Server.Internal (listenerSettings, logOverrun, mkServerConfig, servedLimits, serverMiddleware)
 import Ecluse.Runtime.Server.Middleware (Overrun (Overrun), RequestLimits (rlDownload, rlRequest))
 import Ecluse.Runtime.Telemetry (telemetryDisabled)
+import Ecluse.Runtime.Telemetry.Scrape.Internal (ScrapeListener (ScrapeListener), scrapeSettings)
 import Ecluse.Runtime.Test.Server (withProductionListener)
 import Ecluse.Runtime.Test.Support (newTestEnvLogging)
 import Ecluse.Test.Deadline (withSweeper)
@@ -76,6 +80,28 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
                                     lookup "connection" headers `shouldBe` Nothing
                                     body <- boundedRead (MetadataBodyLimit 1024) (H2.getResponseBodyChunk response)
                                     body `shouldBe` Right (BS.length (encodeUtf8 shedMessage), encodeUtf8 shedMessage)
+
+    it "finishes every HTTP/2 response asked for while the client's SETTINGS take effect" $
+        -- http2 before 5.5.1 could open a stream without the window that those SETTINGS grant, and then
+        -- its body never came. That takes a race, so one connection proves little and the test uses 100.
+        withRealWarp (\_ respond -> respond (responseLBS status200 [] "body")) $ \port ->
+            replicateM_ 100 $
+                withLoopbackSocket port $ \client -> do
+                    let streams = [1, 3 .. 79]
+                    sendAll client (requestsAroundSettings streams)
+                    ended <- replicateM (length streams) (nextEndedStream client)
+                    sort ended `shouldBe` streams
+
+    for_ [("proxy", listenerSettings (mkServerConfig [])), ("metrics", scrapeSettings (ScrapeListener "127.0.0.1" 0))] $ \(name, shipped) ->
+        it ("keeps an HTTP/1.1 connection to the " <> name <> " listener open past the idle limit while small requests use it") $ do
+            let settings = Warp.setTimeout 2 (Warp.setInstallShutdownHandler (const pass) shipped)
+            Warp.testWithApplicationSettings settings (pure (\_ respond -> respond (responseLBS status200 [] "ok"))) $ \port ->
+                withLoopbackSocket port $ \client ->
+                    replicateM_ 30 $ do
+                        sendAll client "GET / HTTP/1.1\r\nHost: e\r\n\r\n"
+                        answer <- recv client 4096
+                        answer `shouldSatisfy` BS.isPrefixOf "HTTP/1.1 200"
+                        threadDelay 100_000
 
     it "finishes two streamed refusals on one reusable connection" $
         withPastCapResponse $ \headers -> do
@@ -264,6 +290,35 @@ pipelined version method app =
             sendAll client (method <> " / " <> version <> "\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\nGET / " <> version <> "\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
             Socket.shutdown client Socket.ShutdownSend
             receiveAll client
+
+{- | A new HTTP/2 connection's bytes: a stream window of zero, then one GET per stream with the window
+that replaces the zero halfway through them.
+-}
+requestsAroundSettings :: [Frame.StreamId] -> ByteString
+requestsAroundSettings streams =
+    Frame.connectionPreface <> mconcat (streamWindow 0 : map rootRequest early <> [streamWindow 65535] <> map rootRequest late)
+  where
+    (early, late) = splitAt (length streams `div` 2) streams
+    streamWindow size = Frame.encodeFrame (Frame.encodeInfo id 0) (Frame.SettingsFrame [(Frame.SettingsInitialWindowSize, size)])
+    rootRequest = flip Frame.encodeFrame (Frame.HeadersFrame Nothing getRoot) . Frame.encodeInfo (Frame.setEndStream . Frame.setEndHeader)
+    -- HPACK: ":method: GET", ":path: /" and ":scheme: http" from the static table, then ":authority: e".
+    getRoot = "\x82\x84\x86\x41\x01\&e"
+
+-- | Read frames until one ends a stream, and name that stream.
+nextEndedStream :: Socket.Socket -> IO Frame.StreamId
+nextEndedStream client = do
+    (kind, header) <- Frame.decodeFrameHeader <$> receiveExactly Frame.frameHeaderLength
+    void (receiveExactly (Frame.payloadLength header))
+    if kind `elem` [Frame.FrameHeaders, Frame.FrameData] && Frame.testEndStream (Frame.flags header)
+        then pure (Frame.streamId header)
+        else nextEndedStream client
+  where
+    receiveExactly size
+        | size <= 0 = pure ""
+        | otherwise = do
+            chunk <- recv client size
+            when (BS.null chunk) (expectationFailure "the server closed the connection early")
+            (chunk <>) <$> receiveExactly (size - BS.length chunk)
 
 withLoopbackSocket :: Int -> (Socket.Socket -> IO a) -> IO a
 withLoopbackSocket port action =

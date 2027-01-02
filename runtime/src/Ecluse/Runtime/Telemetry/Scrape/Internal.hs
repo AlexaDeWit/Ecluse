@@ -18,6 +18,7 @@ module Ecluse.Runtime.Telemetry.Scrape.Internal (
     scrapeListenerFrom,
     scrapeListenerWarnings,
     scrapeApplication,
+    scrapeSettings,
     withScrapeListener,
 ) where
 
@@ -162,17 +163,21 @@ runScrapeListener logEnv listener scrape bound =
     Warp.runSettings settings (scrapeApplication scrape)
         `catchAny` (say ErrorS . failedMessage listener)
   where
-    settings :: Warp.Settings
-    settings =
-        Warp.setPort (slPort listener)
-            -- An empty server name, as on the proxy listener, so a scrape does not name the warp version.
-            . Warp.setServerName ""
-            . Warp.setHost (fromString (toString (slHost listener)))
-            . Warp.setBeforeMainLoop (say InfoS (boundMessage listener) >> putMVar bound ())
-            $ Warp.defaultSettings
+    settings = Warp.setBeforeMainLoop (say InfoS (boundMessage listener) >> putMVar bound ()) (scrapeSettings listener)
 
     say :: Severity -> Text -> IO ()
     say = scrapeLog logEnv
+
+-- | The @warp@ settings of the dedicated listener.
+scrapeSettings :: ScrapeListener -> Warp.Settings
+scrapeSettings listener =
+    Warp.setPort (slPort listener)
+        -- An empty server name, as on the proxy listener, so a scrape does not name the warp version.
+        . Warp.setServerName ""
+        . Warp.setHost (fromString (toString (slHost listener)))
+        -- Every read counts as activity, as on the proxy listener. Otherwise warp closes a scraper's connection in use.
+        . Warp.setSlowlorisSize 1
+        $ Warp.defaultSettings
 
 -- The @module@ key names the public module, not this one, because operators filter on it.
 scrapeLog :: LogEnv -> Severity -> Text -> IO ()

@@ -681,7 +681,7 @@ library
     , versions                        ^>=6.0
     , wai                             ^>=3.2
     , wai-extra                       ^>=3.1
-    , warp                            ^>=3.4
+    , warp                            ^>=3.5.1
     , conduit                         ^>=1.3
     , http-conduit                    ^>=2.3
     , zip-stream                      ^>=0.2
@@ -810,7 +810,7 @@ library ecluse-runtime
     , unliftio                        ^>=0.2.25
     , vector                          ^>=0.13
     , wai                             ^>=3.2
-    , warp                            ^>=3.4
+    , warp                            ^>=3.5.1
 
 executable ecluse
   import:         shared
@@ -1044,7 +1044,7 @@ library ecluse-test-support
     , vector            ^>=0.13
     , wai               ^>=3.2
     , wai-extra         ^>=3.1
-    , warp              ^>=3.4
+    , warp              ^>=3.5.1
     , zip-stream        ^>=0.2
     , text-short        ^>=0.1.6
     -- The advisory fixtures serve their EPSS feeds gzipped, as the publisher does.
@@ -1172,7 +1172,7 @@ library ecluse-runtime-test-support
     , unix              ^>=2.8
     , unliftio          ^>=0.2.25
     , wai               ^>=3.2
-    , warp              ^>=3.4
+    , warp              ^>=3.5.1
 
 -- Core unit tests: cover every Ecluse.Core.* module. Pure, fast, deterministic. Gating.
 -- MUST NOT list the `ecluse` app library in build-depends. That absence enforces the
@@ -1502,7 +1502,7 @@ test-suite ecluse-core-unit
     , http-client-tls   >=0.3.6.2 && <0.5
     , crypton-connection ^>=0.4
     , http-types        ^>=0.12
-    , http2             >=5.4.9 && <5.5
+    , http2             ^>=5.5.1
     , iproute           ^>=1.7
     , katip             ^>=0.8.8
     , ram               ^>=0.22
@@ -1530,7 +1530,7 @@ test-suite ecluse-core-unit
     , versions          ^>=6.0
     , wai               ^>=3.2
     , wai-extra         ^>=3.1
-    , warp              ^>=3.4
+    , warp              ^>=3.5.1
     -- Test-only: a gzipped body proves the bounded metadata read bounds DECOMPRESSED
     -- bytes. The fixture is a small compressed blob that inflates past the cap.
     -- `zlib` is already in the resolved build plan, as a transitive dependency, so
@@ -1659,7 +1659,7 @@ test-suite ecluse-unit
     , unliftio          ^>=0.2.25
     , wai               ^>=3.2
     , wai-extra         ^>=3.1
-    , warp              ^>=3.4
+    , warp              ^>=3.5.1
     , sqlite-simple     ^>=0.4
     , directory         ^>=1.3
     , filepath          ^>=1.4 || ^>=1.5
@@ -1754,8 +1754,8 @@ test-suite ecluse-runtime-unit
     , http-client       ^>=0.7
     , http-client-tls   >=0.3.6 && <0.5
     , http-types        ^>=0.12
-    , http-semantics    ^>=0.4
-    , http2             >=5.4.9 && <5.5
+    , http-semantics    ^>=0.5
+    , http2             ^>=5.5.1
     , hs-opentelemetry-api  ^>=1.0
     , hs-opentelemetry-exporter-in-memory  ^>=1.0
     , hs-opentelemetry-instrumentation-http-client  ^>=1.0
@@ -1773,7 +1773,7 @@ test-suite ecluse-runtime-unit
     , vector            ^>=0.13
     , wai               ^>=3.2
     , wai-extra         ^>=3.1
-    , warp              ^>=3.4
+    , warp              ^>=3.5.1
 
 -- Integration tests: exercise the real request path against in-process servers
 -- (and, where they land, AWS-backed code against a ministack container via
@@ -1848,7 +1848,7 @@ test-suite ecluse-integration
     , unordered-containers  ^>=0.2
     , wai              ^>=3.2
     , wai-extra        ^>=3.1
-    , warp             ^>=3.4
+    , warp             ^>=3.5.1
     -- Test-only: the scheduled Pilot case serves its own gzipped EPSS feed.
     , zlib             ^>=0.7
 
@@ -1921,7 +1921,7 @@ test-suite ecluse-residency
     , universe-base    ^>=1.1
     , wai              ^>=3.2
     , wai-extra        ^>=3.1
-    , warp             ^>=3.4
+    , warp             ^>=3.5.1
 
 -- Smoke tests: live calls to the public npm, PyPI, Cargo and RubyGems registries to
 -- validate our JSON and protocol handling. ALLOWED TO FAIL by design, and non-gating,
@@ -2067,7 +2067,7 @@ library ecluse-e2e-test-support
     , ecluse:ecluse-runtime
     , wai ^>=3.2
     , wai-extra ^>=3.1
-    , warp ^>=3.4
+    , warp ^>=3.5.1
     , aeson          >=2.2 && <2.4
     , bytestring     ^>=0.12
     , containers     ^>=0.7
@@ -2380,7 +2380,7 @@ benchmark ecluse-bench
     , time             ^>=1.12
     , unliftio         ^>=0.2.25
     , wai              ^>=3.2
-    , warp             ^>=3.4
+    , warp             ^>=3.5.1
     , zlib             ^>=0.7
 
 -- The load tool links the composed application without entering the shipped library closure.
@@ -2467,7 +2467,7 @@ executable bench-load
     , unix             ^>=2.8
     , unliftio         ^>=0.2.25
     , wai              ^>=3.2
-    , warp             ^>=3.4
+    , warp             ^>=3.5.1
 
 -- Pure load-report arithmetic, pod shapes, success floors, and verdicts, shared by the bench-load
 -- executable and the bench-report tools. Live probes, sockets, and process orchestration remain in

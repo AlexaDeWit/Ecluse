@@ -61,25 +61,32 @@
           value;
 
         # warp's HTTP stack, ahead of the base set for upstream's transport fixes. These stay on
-        # the release lines that warp 3.4 admits.
+        # the release lines that warp 3.5 admits.
         transportOverlay = hself: _hsuper:
           let fromHackage = hackageNoCheck hself;
           in {
-            # At least 3.4.23. Earlier releases read what follows a malformed chunked body
-            # as the next request on the connection.
-            warp = fromHackage "warp" "3.4.23"
-              "sha256-DU2KOch/nKGIj0/JLpKfC5v2SlRkQutQwGkzzzZUhwg=";
-            http2 = fromHackage "http2" "5.4.14"
-              "sha256-4LuEwCjPiyM04KCE+daaVHCg2Cq7eBVq82b0Jk/B9wM=";
-            http-semantics = fromHackage "http-semantics" "0.4.2"
-              "sha256-S/14+gi+H4KTZEAKrx8TJgZgZHgsnFvDbYLG97J1xXs=";
+            # At least 3.5.1. Earlier 3.5 releases, and 3.4 before 3.4.23, read what follows a
+            # malformed chunked body as the next request on the connection.
+            warp = fromHackage "warp" "3.5.2"
+              "sha256-p31TBsovi0GXCEMqyjRF4p1FEQbxOHLBD8ChjfOnGaw=";
+            # At least 5.5.1. Earlier releases can open a stream without the window that the
+            # client's SETTINGS grant, and a response over 64 KiB on it then never finishes.
+            http2 = fromHackage "http2" "5.5.4"
+              "sha256-UXgDPi5Ok/F3A64xxXV1Ikyx3zd5g5ybjwfy6cddNK4=";
+            http-semantics = fromHackage "http-semantics" "0.5.2"
+              "sha256-3PL0w4FM3BiIq1eisbKCiY1Yu5QOclDGXiuDTbEwkW4=";
+            network-control = fromHackage "network-control" "0.2.0"
+              "sha256-WnUnwj/vW0J1X8GC1gyhK9t3beSW+Fz61B1lE7Cp2GY=";
+            network-byte-order = fromHackage "network-byte-order" "0.1.10"
+              "sha256-cp6JaoYVMAICNdFZM84SU9Q12paC+aGefFNKc/KKYLg=";
+            simple-sendfile = fromHackage "simple-sendfile" "0.2.34"
+              "sha256-RvG3/G+nRqDqetUFcBnlMQuY9yLdgKnno/x4rqLuda4=";
             time-manager = fromHackage "time-manager" "0.5.4"
               "sha256-sRtHxl6P2ixjuHwR/i8+268xbtnKZmFFTqmKnelejYE=";
             network = fromHackage "network" "3.2.18.0"
               "sha256-Y7xV0SsmsgRYLE6A966YwIZidYVzNP7fjlT19j4v7JA=";
-            # 0.1.4 changes how the GC counts receive buffers, so take it with a load test.
-            recv = fromHackage "recv" "0.1.3"
-              "sha256-Vu7uYcxXE9Yu7vT6l1xwyIjj2/fC/phFjL0gFoLjomk=";
+            recv = fromHackage "recv" "0.1.4"
+              "sha256-IdWyTARIC0o8jdPihho1RxRZmNNr1svrgJ7cSEOjDIE=";
           };
 
         # The base set builds a development snapshot of amazonka. These are the 2.1 release:
