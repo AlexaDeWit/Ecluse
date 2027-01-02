@@ -143,9 +143,9 @@ what a stopped one left.
 
 `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT` bounds the drain at 30 seconds by default. **Set the
 platform's termination grace period above it**, so the orchestrator does not `SIGKILL` mid-drain.
-On Kubernetes that is `terminationGracePeriodSeconds`. Leave 2 more seconds for the connections
-that Écluse cuts when the timeout expires, and another 5 with telemetry on, the longest its last
-export may take.
+On Kubernetes that is `terminationGracePeriodSeconds`. Leave 3 more seconds, because closing the
+connections still open when the timeout expires can take 2, and another 5 with telemetry on, the
+longest its last export may take.
 
 To cut a drain short in a container, send `SIGKILL`. Écluse handles each signal once and leaves a
 second one of the same kind to the operating system. That stops a process running directly on a

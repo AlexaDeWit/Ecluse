@@ -45,7 +45,7 @@ import Network.HTTP.Types (Header, Status, status200, status304, status404)
 import Network.HTTP.Types.Header (hContentLength, hContentType, hETag, hIfNoneMatch)
 import Network.Socket (Socket, close, setCloseOnExecIfNeeded, withFdSocket)
 import Network.Wai (Application, Response, responseLBS)
-import Network.Wai.Handler.Warp (Port, defaultSettings, defaultShouldDisplayException, runSettingsSocket)
+import Network.Wai.Handler.Warp (Port, Settings, defaultSettings, defaultShouldDisplayException, runSettingsSocket, setSlowlorisSize)
 import System.IO.Error (ioeGetErrorType, isAlreadyInUseError)
 import UnliftIO (bracket, catch, evaluate, onException, throwIO, tryIO)
 import UnliftIO.Async (link, mapConcurrently_, withAsync)
@@ -103,8 +103,12 @@ withLoopbackStub app use = do
     bracket loopbackListeners (traverse_ close . snd) $ \(port, listeners) -> do
         -- The measured proxy is a child process, so it must not inherit a listener.
         traverse_ (`withFdSocket` setCloseOnExecIfNeeded) listeners
-        withAsync (mapConcurrently_ (\listener -> runSettingsSocket defaultSettings listener reported) listeners) $ \server ->
+        withAsync (mapConcurrently_ (\listener -> runSettingsSocket stubSettings listener reported) listeners) $ \server ->
             link server >> use port
+
+-- Every read counts as activity. Otherwise warp closes the proxy's pooled connections in use, mid-measurement.
+stubSettings :: Settings
+stubSettings = setSlowlorisSize 1 defaultSettings
 
 -- One free port at 127.0.0.1, bound at ::1 as well unless the host has no IPv6 loopback.
 loopbackListeners :: IO (Port, [Socket])

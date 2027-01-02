@@ -35,7 +35,7 @@ Upgrade soon if any mount sets `publicationTarget`. When an upload's chunked bod
 
 - Check who issued the TLS certificates of your own registries and endpoints. The image follows Mozilla's list of certificate authorities, which dropped five roots: Buypass Class 2 Root CA, Buypass Class 3 Root CA, Certigna Root CA, QuoVadis Root CA 1 G3 and QuoVadis Root CA 3 G3. A store whose certificate comes from one of them needs [your own CA bundle](@/docs/deployment.md#trusted-certificate-authorities).
 - Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`, and so does one with a `requires_dist` value that is not a package name and an optional version requirement. Publish the helper to your registry and depend on its version.
-- Make the termination grace period at least 2 seconds longer than `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT`, and 7 with telemetry on. A stop that cuts connections can now take those 2 seconds more ([Graceful shutdown](@/docs/operations.md#graceful-shutdown-and-pod-drain)).
+- Make the termination grace period at least 3 seconds longer than `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT`, and 8 with telemetry on. A stop that has to cut connections can now take 2 seconds longer than that timeout ([Graceful shutdown](@/docs/operations.md#graceful-shutdown-and-pod-drain)).
 
 **What changes**
 
@@ -46,7 +46,7 @@ Upgrade soon if any mount sets `publicationTarget`. When an upload's chunked bod
 
 **To go back to 0.5.0**
 
-Start the older image with the same settings. The request smuggling fault comes back with it.
+Start the older image with the same settings. The request smuggling fault and the HTTP/2 hang come back with it.
 
 ## 0.5.0 {#v0-5-0}
 
