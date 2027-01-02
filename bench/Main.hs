@@ -33,7 +33,7 @@ import Ecluse.Test.EcosystemBench (EcosystemBench (..), ecosystemBenches)
 import Ecluse.Test.Registry.Metadata.Fetch (captureChunks)
 import Ecluse.Test.Server.Transform (serveDocumentBytes)
 import Ecluse.Test.Support (expectRight)
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, Timeout (NoTimeout), localOption, testGroup)
 import Test.Tasty.Bench (bgroup, defaultMain)
 import Test.Tasty.HUnit (testCase, (@?=))
 
@@ -47,7 +47,8 @@ main = do
     ColdReadBench.withBenchmarks ecosystems $ \coldReads ->
         AdvisoryRulesBench.withBenchmarks ecosystems $ \advisoryRules ->
             SweepBench.withBenchmarks ecosystems $ \dredgerScale ->
-                defaultMain
+                -- tasty-bench stops a bench at 100 seconds by default, and a paced sweep runs for up to 20 minutes.
+                defaultMain . map (localOption NoTimeout) $
                     [ bgroup
                         (toString tierName)
                         (map fullBenchmarkContract ecosystems <> coldReads <> digests <> gzipped <> packed <> advisoryRules <> [StreamBench.benchmarks, cacheBenchmarks])
