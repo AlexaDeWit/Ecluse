@@ -18,24 +18,32 @@ To check a new version against your settings before you roll it out, run its ima
 ```bash
 docker run --rm --env-file ecluse.env \
   -v "$PWD/config.yaml:/etc/ecluse/config.yaml:ro" \
-  ghcr.io/alexadewit/ecluse:0.5.0 check-config
+  ghcr.io/alexadewit/ecluse:0.5.1 check-config
 ```
 
 Mount your secret files too when you use the `_FILE` settings, and pass the memory and CPU limits of your deployment. It exits with `0` when the settings are valid, and prints a warning for each role that would refuse them. It cannot see cloud permissions, network rules or the state of your registries.
 
-## After 0.5.0 {#after-0-5-0}
+## 0.5.1 {#v0-5-1}
 
-These changes are on `main` and ship with the next release.
+Upgrade soon if any mount sets `publicationTarget`. When an upload's chunked body has a chunk size that Écluse cannot read, 0.5.0 and older keep reading the connection and answer what follows as a new request. An attacker can use that to choose the answer to another client's request (request smuggling). 0.5.1 closes the connection after such a body.
+
+- **Who is affected:** any proxy with a `publicationTarget`. A client needs no credential, because the fault comes before your registry checks who is publishing. On npm it must name a package that your `firstParty` list covers, which is no secret. If you set [`ECLUSE_SERVER__AUTH_TOKEN`](@/docs/deployment.md#edge-authentication-and-client-credentials), the client needs that token.
+- **What it takes:** a proxy or load balancer in front of Écluse that passes the malformed body on and shares its connections to Écluse between clients. nginx 1.30.9, HAProxy 3.5.2, Traefik 3.8.3 and Envoy 1.40.2 refused each malformed body tried against them. AWS Application Load Balancer has not been tested, so do not count on it to refuse them.
+- **If you cannot upgrade yet:** turn publishing off in the settings of your proxies. Remove `publicationTarget` from every mount there, and every `ECLUSE_MOUNTS__<ECOSYSTEM>__PUBLICATION_TARGET__*` variable. Once they restart, the proxies answer every upload with `405`. A URL left behind keeps uploads on and the fault with them, and any other one left behind can stop the boot. If your roles share one document, give the proxies their own copy. Keep `publicationTarget` in the Dredger's, because the Dredger uses it to refuse a setup where it could delete your own packages.
 
 **Before you roll**
 
 - Check who issued the TLS certificates of your own registries and endpoints. The image follows Mozilla's list of certificate authorities, which dropped five roots: Buypass Class 2 Root CA, Buypass Class 3 Root CA, Certigna Root CA, QuoVadis Root CA 1 G3 and QuoVadis Root CA 3 G3. A store whose certificate comes from one of them needs [your own CA bundle](@/docs/deployment.md#trusted-certificate-authorities).
-- Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`. Publish the helper to your registry and depend on its version.
+- Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`, and so does one with a `requires_dist` value that is not a package name and an optional version requirement. Publish the helper to your registry and depend on its version.
 
 **What changes**
 
-- Écluse closes the connection after it refuses a malformed request body. It used to read what followed that body as the next request.
 - The image's C libraries come from NixOS 26.11, because 26.05 gets no more security fixes.
+- The library that does the TLS cryptography moves from crypton 2.2.9 to 2.2.11, with the security fixes its authors made in between. None of them is known to affect Écluse.
+
+**To go back to 0.5.0**
+
+Start the older image with the same settings. The request smuggling fault comes back with it.
 
 ## 0.5.0 {#v0-5-0}
 
