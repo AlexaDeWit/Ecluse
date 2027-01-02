@@ -18,6 +18,7 @@ module Ecluse.Runtime.Server.Internal (
 
     -- * Running the server
     runWarp,
+    listenerSettings,
     serveBound,
     proxyListener,
     serverModule,
@@ -310,21 +311,27 @@ finish in-flight requests within 'scDrainTimeout'. On a TTY, Ctrl-D halts at onc
 runWarp :: LogEnv -> Text -> ServerConfig -> (ServerConfig -> IO Application) -> IO ()
 runWarp logEnv listener cfg getApp = do
     app <- getApp cfg
-    withInteractiveHalt defaultInteractiveHalt (serveBound logEnv listener settings app)
+    withInteractiveHalt defaultInteractiveHalt (serveBound logEnv listener (listenerSettings cfg) app)
+
+-- | The @warp@ settings every listener runs under.
+listenerSettings :: ServerConfig -> Warp.Settings
+listenerSettings cfg =
+    Warp.setPort (scPort cfg)
+        -- An empty name omits the Server header over HTTP/1.1 and leaves it empty over HTTP/2,
+        -- so no response names the warp version.
+        . Warp.setServerName ""
+        . Warp.setInstallShutdownHandler installShutdownHandler
+        . Warp.setGracefulShutdownTimeout (Just timeoutSecs)
+        -- Any read keeps an HTTP/1.1 connection open. At warp's 2 KiB a smaller request answered
+        -- within a second does not count as activity, so warp closes connections that are in use.
+        . Warp.setSlowlorisSize 1
+        . Warp.setOnException (scOnException cfg)
+        -- Defence in depth for a fault with no mount context, from a middleware or
+        -- warp itself: a neutral 500 with no detail. A handler escape never gets here.
+        . Warp.setOnExceptionResponse (const onExceptionResponse)
+        $ Warp.defaultSettings
   where
     ShutdownDrainTimeout timeoutSecs = scDrainTimeout cfg
-    settings =
-        Warp.setPort (scPort cfg)
-            -- An empty name omits the Server header over HTTP/1.1 and leaves it empty over HTTP/2,
-            -- so no response names the warp version.
-            . Warp.setServerName ""
-            . Warp.setInstallShutdownHandler installShutdownHandler
-            . Warp.setGracefulShutdownTimeout (Just timeoutSecs)
-            . Warp.setOnException (scOnException cfg)
-            -- Defence in depth for a fault with no mount context, from a middleware or
-            -- warp itself: a neutral 500 with no detail. A handler escape never gets here.
-            . Warp.setOnExceptionResponse (const onExceptionResponse)
-            $ Warp.defaultSettings
 
 -- | Bind as 'Warp.runSettings' does, log the bound port, then serve.
 serveBound :: LogEnv -> Text -> Warp.Settings -> Application -> IO ()

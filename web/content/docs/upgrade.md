@@ -35,9 +35,12 @@ Upgrade soon if any mount sets `publicationTarget`. When an upload's chunked bod
 
 - Check who issued the TLS certificates of your own registries and endpoints. The image follows Mozilla's list of certificate authorities, which dropped five roots: Buypass Class 2 Root CA, Buypass Class 3 Root CA, Certigna Root CA, QuoVadis Root CA 1 G3 and QuoVadis Root CA 3 G3. A store whose certificate comes from one of them needs [your own CA bundle](@/docs/deployment.md#trusted-certificate-authorities).
 - Look for a dependency with a URL, such as `helper @ https://example.com/helper.tar.gz`, in the Python packages that you publish through Écluse. An upload that declares one now answers `400`, and so does one with a `requires_dist` value that is not a package name and an optional version requirement. Publish the helper to your registry and depend on its version.
+- Make the termination grace period at least 2 seconds longer than `ECLUSE_SERVER__SHUTDOWN_DRAIN_TIMEOUT`, and 7 with telemetry on. A stop that cuts connections can now take those 2 seconds more ([Graceful shutdown](@/docs/operations.md#graceful-shutdown-and-pod-drain)).
 
 **What changes**
 
+- A response over 64 KiB no longer hangs on a new HTTP/2 connection. In 0.5.0 and older, a connection's first requests could stop after 64 KiB and wait until the time limit cut them. About 1 in 100 did so in our tests. HTTP/1.1 was not affected. The fix comes from newer releases of the HTTP server libraries, warp 3.5 and http2 5.5.
+- A client that sends its request headers very slowly over HTTP/1.1 is no longer cut off after 30 seconds. Any byte now keeps its connection open, as any frame does over HTTP/2, so let the proxy or load balancer in front of Écluse time out slow clients ([What the edge provides](@/docs/deployment.md#edge-and-listener)).
 - The image's C libraries come from NixOS 26.11, because 26.05 gets no more security fixes.
 - The library that does the TLS cryptography moves from crypton 2.2.9 to 2.2.11, with the security fixes its authors made in between. None of them is known to affect Écluse.
 

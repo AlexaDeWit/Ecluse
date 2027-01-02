@@ -345,8 +345,8 @@ The refresh does not move the Hackage releases that the overlay in `flake.nix` p
 set: the TLS and X.509 libraries, warp and its HTTP/2 stack, and the AWS bindings, among others.
 Renovate lists their newer releases on its Dependency Dashboard, and keeps a fix within a pinned
 series apart from a newer series. Read that list before a release. These upstreams announce some
-security fixes only in a changelog, without an HSEC advisory, and then no scan reports them. TLS,
-crypton and warp stay on the 2.4, 2.2 and 3.4 series while upstream backports fixes to them.
+security fixes only in a changelog, without an HSEC advisory, and then no scan reports them. TLS
+and crypton stay on the 2.4 and 2.2 series while upstream backports fixes to them.
 
 **Detection, OSV/HSEC (the Haskell-closure authority).** HSEC advisories (the Haskell Security
 Response Team database) are exported to [OSV.dev](https://osv.dev). The default GitHub Advisory
