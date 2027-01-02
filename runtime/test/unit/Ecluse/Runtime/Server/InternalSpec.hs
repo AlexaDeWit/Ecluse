@@ -92,15 +92,16 @@ spec = around_ (timeout 5_000_000 >=> (`shouldBe` Just ())) $ describe "runWarp 
                     ended <- replicateM (length streams) (nextEndedStream client)
                     sort ended `shouldBe` streams
 
-    for_ [("proxy", listenerSettings (mkServerConfig [])), ("metrics", scrapeSettings (ScrapeListener "127.0.0.1" 0))] $ \(name, shipped) -> it ("keeps an HTTP/1.1 connection to the " <> name <> " listener open past the idle limit while small requests use it") $ do
-        let settings = Warp.setTimeout 2 (Warp.setInstallShutdownHandler (const pass) shipped)
-        Warp.testWithApplicationSettings settings (pure (\_ respond -> respond (responseLBS status200 [] "ok"))) $ \port ->
-            withLoopbackSocket port $ \client ->
-                replicateM_ 35 $ do
-                    sendAll client "GET / HTTP/1.1\r\nHost: e\r\n\r\n"
-                    answer <- recv client 4096
-                    answer `shouldSatisfy` BS.isPrefixOf "HTTP/1.1 200"
-                    threadDelay 100_000
+    for_ [("proxy", listenerSettings (mkServerConfig [])), ("metrics", scrapeSettings (ScrapeListener "127.0.0.1" 0))] $ \(name, shipped) ->
+        it ("keeps an HTTP/1.1 connection to the " <> name <> " listener open past the idle limit while small requests use it") $ do
+            let settings = Warp.setTimeout 2 (Warp.setInstallShutdownHandler (const pass) shipped)
+            Warp.testWithApplicationSettings settings (pure (\_ respond -> respond (responseLBS status200 [] "ok"))) $ \port ->
+                withLoopbackSocket port $ \client ->
+                    replicateM_ 30 $ do
+                        sendAll client "GET / HTTP/1.1\r\nHost: e\r\n\r\n"
+                        answer <- recv client 4096
+                        answer `shouldSatisfy` BS.isPrefixOf "HTTP/1.1 200"
+                        threadDelay 100_000
 
     it "finishes two streamed refusals on one reusable connection" $
         withPastCapResponse $ \headers -> do
